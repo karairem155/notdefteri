@@ -135,6 +135,16 @@ input, textarea { font: inherit; -webkit-user-select: text; user-select: text; }
 .layer-objects.editing { pointer-events: auto; }
 .layer-ink { touch-action: none; }
 .layer-ink.disabled { pointer-events: none; }
+/* Lazer işaretçi: mürekkebin üstünde, dokunulmaz; sayfaya hiçbir şey yazmaz. */
+.page-stack > .layer-lazer { pointer-events: none; z-index: 1; }
+/* Daireyle seç: halkanın yanında kısa süre duran "Seç" düğmesi (ink.js halkaDugmesi; ekranda sabit boy). */
+.page-stack > .halka-sec { width: auto; height: auto; z-index: 8; transform-origin: top left; padding: 7px 16px; border: 0; border-radius: 999px;
+  background: #fff; color: #172a45; font: 600 15px/1.2 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  box-shadow: 0 6px 18px rgba(23, 42, 69, 0.22), 0 0 0 1px rgba(23, 42, 69, 0.1); cursor: pointer; touch-action: none; pointer-events: auto;
+  animation: halka-sec-gel 0.18s ease-out, halka-sec-git 0.35s ease-in 2.25s forwards; }
+.page-stack > .halka-sec:active { background: #eef1f6; }
+@keyframes halka-sec-gel { from { opacity: 0; } to { opacity: 1; } }
+@keyframes halka-sec-git { to { opacity: 0; } }
 .layer-covers { pointer-events: none; }
 .layer-covers > * { pointer-events: auto; }
 .layer-covers.capture { pointer-events: auto; touch-action: none; }
@@ -807,6 +817,9 @@ body { background: var(--desk); color: #fff; }
 .sp-seg button { flex: 1; border: 0; background: transparent; color: rgba(255, 255, 255, 0.85); padding: 11px 6px; cursor: pointer; font-size: 15px; }
 .sp-seg button + button { border-left: 1px solid rgba(255, 255, 255, 0.14); }
 .sp-seg button.active { background: rgba(242, 122, 176, 0.35); color: #fff; }
+.sp-seg.kp-cizgi-turu button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.sp-seg.kp-cizgi-turu svg { flex: none; opacity: 0.8; }
+.lazer-renkler { margin-top: 10px; }
 .cp-alpha { display: flex; align-items: center; gap: 12px; }
 .cp-alpha .sp-range { flex: 1; }
 .cp-alpha-value { border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 10px; padding: 8px 12px; min-width: 70px; text-align: center; font-size: 15px; }

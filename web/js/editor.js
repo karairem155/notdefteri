@@ -6,12 +6,12 @@ import { store, TOOLS, uid, COVER_PRESETS, SEKME_TURLERI } from "./store.js";
 import { h, svgIcon, iconButton, openModal, closeModal, actionSheet, promptDialog, confirmDialog, toast, pickFile, pickFiles, formatPt, pressable, popoverMenu } from "./ui.js";
 import { renderBackground, paintPaper, drawImageURL, pdfPageImage, pdfTextLines, pdfTextItems, PAPER_COLOR } from "./paper.js";
 import { pomodoroBaslat, pomodoroAcik, pomodoroKapat, pomodoroHapi } from "./pomodoro.js";
-import { InkCanvas, drawStroke, renderStrokesToDataURL, orderForDrawing, strokeHits, desenYenilemeBagla, gecmiseEkle, gecmisVarliklari } from "./ink.js";
+import { InkCanvas, drawStroke, renderStrokesToDataURL, orderForDrawing, strokeHits, desenYenilemeBagla, gecmiseEkle, gecmisVarliklari, CIZGILI_UCLAR } from "./ink.js";
 import { openAddPageSheet, openPageSizeSheet, shrinkImage } from "./addpage.js";
 import { createCurlFlip, createCoverAnim } from "./curl.js";
 import { coverBitmap, coverElement, sameCover, takeCoverOpening, openCoverFit } from "./covers.js";
 import { attachEditorGestures } from "./gestures.js";
-import { penPanel, eraserPanel, shapesPanel, selectionPanel, yaziPanel, favoritesPanel, colorPanel, stickerPanel, mediaPanel, textPanel, pageColorPanel } from "./panels.js";
+import { penPanel, eraserPanel, shapesPanel, selectionPanel, yaziPanel, favoritesPanel, colorPanel, stickerPanel, mediaPanel, textPanel, pageColorPanel, lazerPanel } from "./panels.js";
 import { exportPanel } from "./export.js";
 import { openStickerMaker } from "./stickermaker.js";
 import { ceviriGoster, ceviriKartiKapat, cevir, hedefDil, DILLER } from "./ceviri.js";
@@ -183,6 +183,10 @@ export function kalemCubugu(tur, renk = "#172A45") {
     kement: () => govde() + `<path d="M5 38 L12.8 13 H19.2 L27 38 Z" fill="url(#${id}g)" ${cizgi}/>`
       + `<path d="M12.8 13 L16 3.5 L19.2 13 Z" fill="#8a919e"/>`
       + `<ellipse cx="16" cy="27" rx="6.6" ry="3.6" fill="none" stroke="#6e7684" stroke-width="1.1" stroke-dasharray="2 1.7"/>`,
+    // Lazer işaretçi: koyu sunum kalemi başlığı, ucunda parlayan ışık.
+    lazer: () => govde(40) + `<path d="M6 41 L9 22 H23 L26 41 Z" fill="#2b3038"/><rect x="10.5" y="25" width="11" height="2.2" rx="1.1" fill="rgba(255,255,255,0.22)"/>`
+      + `<circle cx="16" cy="13" r="8.5" fill="${renk}" opacity="0.18"/><circle cx="16" cy="13" r="5.4" fill="${renk}" opacity="0.35"/>`
+      + `<circle cx="16" cy="13" r="3.2" fill="${renk}"/><circle cx="15.1" cy="12.1" r="1.1" fill="#fff" opacity="0.9"/>`,
     // Cetvel: düz şerit, çentikler.
     // Şekiller ve cetvel: cetvelin üstünde üçgen ve daire (yalnız cetvel çizilince "şekiller" bulunamıyordu).
     cetvel: () => `<rect x="5.5" y="16" width="21" height="94" rx="2" fill="url(#${id}g)" ${cizgi}/>`
@@ -856,6 +860,9 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       highlightRange: () => store.settings.fosforluAralik || [3, 18],
       onTextStroke: (satir) => fosforluCevir(page, stack, satir),
       karalamaSilme: () => store.settings.karalamaSilme !== false,
+      daireSecim: () => store.settings.daireSecim !== false,
+      kursunEgim: () => store.settings.kursunEgim !== false,
+      lazer: () => store.settings.lazer,
       onKaralamaSildi: (sayi) => toast(`Karalama ${sayi} çizgiyi sildi · Geri almak için ⟲`),
       strokeEtiketi: () => (recording && recording.state === "recording" ? { ses: recording._kimlik, t: Date.now() - recording._baslangic } : null),
       soluk: (stroke) => !!(oynatici.id && stroke.ses === oynatici.id && stroke.t > oynatici.audio.currentTime * 1000),
@@ -2233,7 +2240,8 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       const dx = (konum ? konum.x : page.size.w / 2) - (minX + maxX) / 2;
       const dy = (konum ? konum.y : page.size.h / 2) - (minY + maxY) / 2;
       ink.pushHistory();
-      const copies = clipboard.strokes.map((s) => ({ ...s, id: uid(), points: s.points.map(([x, y, p]) => [Math.round((x + dx) * 10) / 10, Math.round((y + dy) * 10) / 10, p]) }));
+      // Basınç ve (kurşunda) eğim olduğu gibi kalır: yalnız x, y kayar.
+      const copies = clipboard.strokes.map((s) => ({ ...s, id: uid(), points: s.points.map((q) => { const r = q.slice(); r[0] = Math.round((q[0] + dx) * 10) / 10; r[1] = Math.round((q[1] + dy) * 10) / 10; return r; }) }));
       page.strokes.push(...copies);
       ink.selection = { ids: new Set(copies.map((c) => c.id)) };
       ink.redraw();
@@ -2439,7 +2447,13 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
   function penMatches(pen) {
     return pen.tool === tool.tool && pen.color.toUpperCase() === (tool.color || "").toUpperCase() && Math.abs(pen.width - tool.width) < 0.01
       && Math.abs((pen.alpha == null ? 1 : pen.alpha) - (tool.alpha == null ? 1 : tool.alpha)) < 0.01
-      && (pen.tool !== "desen" || (pen.desen || "kalp") === (tool.desen || "kalp"));
+      && (pen.tool !== "desen" || (pen.desen || "kalp") === (tool.desen || "kalp"))
+      && cizgiTuruOf(pen) === cizgiTuruOf(tool);
+  }
+
+  /** Kesik/noktalı yalnız destekleyen uçlarda sayılır; ötekiler (fırça, desen) hep düz. */
+  function cizgiTuruOf(t) {
+    return t.cizgiTuru && t.cizgiTuru !== "duz" && CIZGILI_UCLAR.has(t.tool) ? t.cizgiTuru : "duz";
   }
 
   const YAZAN_UCLAR = new Set(["pen", "pencil", "fineliner", "dolma", "firca", "desen"]);
@@ -2556,6 +2570,9 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
           if (activeInk && activeInk.selectionBounds()) { const stack = stage.querySelector(".page-stack:not(.static)"); openSelectionPanel(activeInk, stack, pages().find((p) => inks.get(p.id) === activeInk)); return; }
           secimMenusu(secimHedefi(e));
         } },
+      // Lazer işaretçi: sunum/anlatım; iz ya da nokta sayfaya yazılmaz. Tekrar dokun: kip ve renk.
+      { tur: "lazer", ad: "Lazer işaretçi", secili: tool.tool === "lazer", renk: (s.lazer && s.lazer.renk) || "#FF3B30",
+        onTap: () => { if (tool.tool === "lazer") openLazerPanel(); else selectTool("lazer"); } },
       { tur: "cetvel", ad: "Şekiller ve cetvel", secili: tool.tool === "shape" || !!ruler,
         onTap: () => { if (tool.tool !== "shape" && !ruler) selectTool("shape"); openShapesPanel(); } }
     ];
@@ -2625,7 +2642,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
           popoverMenu((e && e.currentTarget) || bench.querySelector(".kk-daha"), [
             enDar ? { title: "Renkler", icon: "palette", onSelect: () => openColorPanel() } : null,
             dar ? { title: "Favori Kalemler", icon: "star", onSelect: openFavoritesPanel } : null,
-            ...menudeki.map((c) => ({ title: { fosforlu: "Fosforlu Kalem", kursun: "Kurşun Kalem", cetvel: "Şekiller ve Cetvel" }[c.tur] || c.ad, icon: { fosforlu: "highlighter", kursun: "tipPencil", cetvel: "shapesTool" }[c.tur] || "pen", onSelect: () => c.onTap() })),
+            ...menudeki.map((c) => ({ title: { fosforlu: "Fosforlu Kalem", kursun: "Kurşun Kalem", cetvel: "Şekiller ve Cetvel", lazer: "Lazer İşaretçi" }[c.tur] || c.ad, icon: { fosforlu: "highlighter", kursun: "tipPencil", cetvel: "shapesTool", lazer: "lazer" }[c.tur] || "pen", onSelect: () => c.onTap() })),
             { title: "Fotoğraf ve Dosya", icon: "mediaTool", onSelect: openMediaPanel },
             kayitta ? null : { title: "Metin ve Ses", icon: "textTool", onSelect: openTextPanel },
             { title: "Çıkartmalar", icon: "stickersTool", onSelect: openStickerPanel },
@@ -2965,7 +2982,8 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       if (editingObjects) setEditing(false);
       tool = { tool: pen.tool, color: pen.color, width: pen.width, alpha: pen.alpha == null ? 1 : pen.alpha };
       if (pen.tool === "desen") tool.desen = pen.desen || "kalp";
-      lastPen = { ...tool }; 
+      if (cizgiTuruOf(pen) !== "duz") tool.cizgiTuru = pen.cizgiTuru;
+      lastPen = { ...tool };
       toolMemory[groupOf(pen.tool)] = { ...tool }; clearSelections(); renderBench(); renderTopbar(); applyModes();
     },
     penMatches,
@@ -3038,6 +3056,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
   function openPenPanel() { if (!isInking() && !isFrosted()) selectTool("pen"); mountPanel(penPanel(panelCtx), "pen"); }
   function openEraserPanel() { mountPanel(eraserPanel(panelCtx), "eraser"); }
   function openShapesPanel() { mountPanel(shapesPanel(panelCtx), "shapes"); }
+  function openLazerPanel() { mountPanel(lazerPanel(panelCtx), "lazer"); }
   function openFavoritesPanel() { mountPanel(favoritesPanel(panelCtx), "favorites"); }
   function openColorPanel(opts) { mountPanel(colorPanel(panelCtx, opts || {}), "color"); }
   function openSelectionPanel(ink, stack, page) {
@@ -3050,7 +3069,8 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
   function addCurrentToFavorites() {
     if (!usesColor()) { toast("Önce bir kalem seç"); return; }
     const uc = tool.tool === "shape" ? "pen" : tool.tool;
-    const eklendi = store.addPen({ tool: uc, color: tool.color, width: tool.width, alpha: tool.alpha == null ? 1 : tool.alpha, ...(uc === "desen" ? { desen: tool.desen || "kalp" } : {}), name: autoPenName() });
+    const cizgi = cizgiTuruOf({ tool: uc, cizgiTuru: tool.cizgiTuru });
+    const eklendi = store.addPen({ tool: uc, color: tool.color, width: tool.width, alpha: tool.alpha == null ? 1 : tool.alpha, ...(uc === "desen" ? { desen: tool.desen || "kalp" } : {}), ...(cizgi !== "duz" ? { cizgiTuru: cizgi } : {}), name: autoPenName() });
     toast(eklendi ? "Favorilere eklendi" : "Bu kalem zaten favorilerde");
     renderBench();
     renderTopbar();
@@ -3093,7 +3113,8 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       pts.push([26 + u * 268, 36 + Math.sin(u * Math.PI * 2.6) * 16 * (1 - u * 0.35), 0.18 + 0.72 * Math.sin(u * Math.PI)]);
     }
     const uc = t.tool === "shape" ? "pen" : t.tool;
-    drawStroke(g, { tool: uc, color: t.color, width: uc === "highlighter" ? Math.min(26, t.width) : t.width, alpha: t.alpha == null ? 1 : t.alpha, desen: t.desen, pressure: !!store.settings.pressureWidth, points: pts });
+    const cizgi = cizgiTuruOf({ tool: uc, cizgiTuru: t.cizgiTuru });
+    drawStroke(g, { tool: uc, color: t.color, width: uc === "highlighter" ? Math.min(26, t.width) : t.width, alpha: t.alpha == null ? 1 : t.alpha, desen: t.desen, pressure: !!store.settings.pressureWidth, points: pts, ...(cizgi !== "duz" ? { cizgiTuru: cizgi } : {}) });
   }
 
   /** Otomatik ad: araç + kalınlık; aynı ad varsa numara eklenir. Uzun basıp değiştirilebilir. */

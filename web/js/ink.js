@@ -20,6 +20,15 @@ const PIXEL_BUDGET = 14e6;   // bir sayfa tuvali için en çok piksel (bellek s�
 const MAX_SIDE = 4000;       // iOS'ta bir tuvalin kenarı 4096'yı aşamaz; aşarsa tuval boş kalır
 const HOLD_MS = 600;         // şekil düzeltme için sabit tutma süresi
 const HOLD_TOLERANCE = 10;   // kalem ucu ekranda bu kadar pikselden az kıpırdıyorsa "duruyor" sayılır
+// Lazer işaretçi: iz kalem kalkınca LAZER_BEKLE ms durur, LAZER_SOLMA ms'de tamamen kaybolur.
+// Ayrı bir üst tuvale çizilir; sayfaya, geri al yığınına ve kayda hiç girmez.
+const LAZER_BEKLE = 600;
+const LAZER_SOLMA = 1050;
+// Daireyle seç: halka kapatılıp kalem kalkınca "Seç" düğmesi bu kadar ms görünür.
+const HALKA_SURE = 2600;
+const HALKA_UCLARI = new Set(["pen", "fineliner", "dolma", "firca", "pencil"]);
+// Kesik/noktalı çizgi seçeneği olan uçlar (şekil aracı "pen" olarak çizer).
+export const CIZGILI_UCLAR = new Set(["pen", "fineliner", "dolma", "pencil", "highlighter"]);
 
 export class InkCanvas {
   /**
@@ -84,7 +93,11 @@ export class InkCanvas {
     c.addEventListener("pointermove", (e) => this.onMove(e));
     c.addEventListener("pointerup", (e) => this.onUp(e));
     c.addEventListener("pointercancel", (e) => this.onUp(e));
-    c.addEventListener("pointerleave", (e) => { if (this.live) this.onUp(e); });
+    c.addEventListener("pointerleave", (e) => {
+      if (this.live) this.onUp(e);
+      // Fareyle / Pencil'ın havada gezinmesiyle gösterilen lazer noktası tuvalden çıkınca söner.
+      if (this.lazerUc && this.lazerUc.havada) { this.lazerUc.bitis = performance.now(); this.lazerCiz(); }
+    });
   }
 
   fingerAction() {
@@ -100,13 +113,22 @@ export class InkCanvas {
   /** Bu dokunuş için etkin araç: parmak silgi ayarındaysa parmak siler, kalem çizer. */
   toolFor(e) {
     const tool = this.options.getTool();
-    if (e.pointerType === "touch" && this.fingerAction() === "erase" && tool.tool !== "lasso") return { ...tool, tool: "eraser" };
+    if (e.pointerType === "touch" && this.fingerAction() === "erase" && tool.tool !== "lasso" && tool.tool !== "lazer") return { ...tool, tool: "eraser" };
     return tool;
   }
 
+  /**
+   * Sayfa noktası [x, y, basınç] ya da kurşun kalem eğimle gölgelerken [x, y, basınç, eğim].
+   * Eğim: kalemin kâğıtla açısı (radyan; π/2 dik, 0 yatık). Yalnız Apple Pencil'da ve
+   * yalnız onDown'da egimKaydet açıldıysa yazılır; fare ve parmakta hiç yoktur.
+   */
   rawPoint(e) {
     const p = this.options.toPageCoords(e);
     const pressure = e.pointerType === "pen" ? Math.max(0.05, e.pressure || 0.5) : 0.5;
+    if (this.egimKaydet && e.pointerType === "pen") {
+      const a = egimAcisi(e);
+      if (a != null) return [p.x, p.y, pressure, a];
+    }
     return [p.x, p.y, pressure];
   }
 
@@ -114,11 +136,22 @@ export class InkCanvas {
     if (!this.accepts(e) || this.activePointer !== null) return;
     const tool = this.toolFor(e);
     if (!tool || tool.tool === "frosted") return;
+    // Yeni dokunuş "Seç" önerisini kapatır: yazmaya devam eden kullanıcının önünde durmasın.
+    if (this.halka) this.halkaKapat();
+    // Daireyle yapılan seçim kalem aracındayken duruyor: seçimin dışına dokunmak yalnız seçimi bırakır.
+    if (this.selection && this.halkaSecimi && tool.tool !== "lasso") {
+      this.halkaSecimi = false;
+      e.preventDefault();
+      this.clearSelection();
+      return;
+    }
     this.activePointer = e.pointerId;
     this.activeTool = tool.tool;
     try { this.canvas.setPointerCapture(e.pointerId); } catch (_) { /* sentetik olaylarda yakalama olmayabilir */ }
     e.preventDefault();
+    this.egimKaydet = tool.tool === "pencil" && e.pointerType === "pen" && !!(this.options.kursunEgim && this.options.kursunEgim());
     const p = this.rawPoint(e);
+    if (tool.tool === "lazer") { this.lazerBasla(p); return; }
     if (tool.tool === "eraser") {
       const prefs = this.options.eraser ? this.options.eraser() : {};
       if (prefs.mode === "area") { this.areaErase = [p[0], p[1]]; this.lasso = [[p[0], p[1]]]; this.redrawWithLive(); return; }
@@ -129,6 +162,7 @@ export class InkCanvas {
       this.shapeStart = [p[0], p[1]];
       this.shapeKind = tool.shape || "line";
       this.strokeStyle = { tool: "pen", color: tool.color, width: tool.width, pressure: false, alpha: tool.alpha == null ? 1 : tool.alpha };
+      if (tool.cizgiTuru && tool.cizgiTuru !== "duz") this.strokeStyle.cizgiTuru = tool.cizgiTuru;
       this.rulerLine = null;
       this.textLine = null;
       this.liveTarget = this;
@@ -149,6 +183,8 @@ export class InkCanvas {
     this.strokeStyle = { tool: tool.tool, color: tool.color, width: tool.width, pressure: usePressure, alpha: tool.alpha == null ? 1 : tool.alpha };
     // Desen kalemi: seçilen desen çizgiye yazılmıyordu, her çizgi varsayılan kalple basılıyordu.
     if (tool.tool === "desen") this.strokeStyle.desen = tool.desen || "kalp";
+    // Kesik / noktalı: yalnız destekleyen uçlarda (fırça ve desene geçince eski seçim taşınmasın).
+    if (tool.cizgiTuru && tool.cizgiTuru !== "duz" && CIZGILI_UCLAR.has(tool.tool)) this.strokeStyle.cizgiTuru = tool.cizgiTuru;
     this.suzgec = kalemSuzgeci(this.options.smoothing ? this.options.smoothing() : 2, p[0], p[1], e.timeStamp || performance.now(), this.viewScale || 1);
     this.rulerLine = this.rulerFor(p);
     this.textLine = this.rulerLine ? null : this.textLineFor(p, tool);
@@ -158,8 +194,27 @@ export class InkCanvas {
   }
 
   onMove(e) {
-    if (e.pointerId !== this.activePointer) return;
+    if (e.pointerId !== this.activePointer) {
+      // Lazer nokta kipinde fare ya da havada gezen Pencil (hover) da noktayı taşır.
+      if (this.activePointer === null && e.pointerType !== "touch" && !e.buttons) {
+        const t = this.options.getTool();
+        if (t && t.tool === "lazer" && this.lazerAyar().kip === "nokta") {
+          const p = this.rawPoint(e);
+          this.lazerUc = { x: p[0], y: p[1], bitis: null, havada: true };
+          this.lazerCiz();
+        } else if (this.lazerUc && this.lazerUc.havada && this.lazerUc.bitis == null) {
+          this.lazerUc.bitis = performance.now();
+          this.lazerCiz();
+        }
+      }
+      return;
+    }
     e.preventDefault();
+    if (this.activeTool === "lazer") {
+      const coalesced = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+      for (const ev of (coalesced && coalesced.length ? coalesced : [e])) this.lazerEkle(this.rawPoint(ev));
+      return;
+    }
     if (this.activeTool === "eraser") {
       if (this.areaErase) {
         const p = this.rawPoint(e);
@@ -195,7 +250,7 @@ export class InkCanvas {
       const raw = this.rawPoint(ev);
       // Stabilizatör (zamana göre): yavaşken titreme alınır, yazı hızında harf boyu korunur.
       const [fx, fy] = this.suzgec ? this.suzgec.ekle(raw[0], raw[1], ev.timeStamp || performance.now()) : raw;
-      const snapped = this.snap([fx, fy, raw[2]]);
+      const snapped = this.snap(raw.length > 3 ? [fx, fy, raw[2], raw[3]] : [fx, fy, raw[2]]);
       const sx = snapped[0];
       const sy = snapped[1];
       // Çift sayfada çizgi ciltten öbür sayfaya geçer: orada yeni bir çizgi olarak devam eder.
@@ -208,11 +263,11 @@ export class InkCanvas {
       if (target !== this.liveTarget) {
         this.liveTarget.finishLive();
         this.liveTarget = target;
-        target.startExternalLive(this.strokeStyle, round([sx + offset, sy, raw[2]]));
+        target.startExternalLive(this.strokeStyle, round([sx + offset, sy, raw[2], raw[3]]));
         touched.add(target);
         continue;
       }
-      if (target.addLivePoint(round([sx + offset, sy, raw[2]]))) touched.add(target);
+      if (target.addLivePoint(round([sx + offset, sy, raw[2], raw[3]]))) touched.add(target);
     }
     const sonOlay = events[events.length - 1];
     this.rearmHoldIfMoved([sonOlay.clientX, sonOlay.clientY]);
@@ -224,6 +279,7 @@ export class InkCanvas {
     this.activePointer = null;
     this.disarmHold();
     try { this.canvas.releasePointerCapture(e.pointerId); } catch (_) { /* yok sayılır */ }
+    if (this.activeTool === "lazer") { this.lazerBitir(); return; }
     if (this.activeTool === "eraser") {
       if (this.areaErase) {
         this.areaErase = null;
@@ -250,11 +306,13 @@ export class InkCanvas {
       // yoksa hafif biten harfin ucu kalınlaşır.
       const pts = this.live.points;
       const basinc = pts.length && pts[pts.length - 1][2] != null ? pts[pts.length - 1][2] : son[2];
-      for (const [x, y] of this.suzgec.ucaYetis(uc[0], uc[1])) this.addLivePoint(round([x, y, basinc]));
+      // Eğim de son gerçek değerden (kalkış olayının eğimi kalem kâğıttan ayrılırken bozuk gelebilir).
+      const egim = pts.length ? pts[pts.length - 1][3] : undefined;
+      for (const [x, y] of this.suzgec.ucaYetis(uc[0], uc[1])) this.addLivePoint(round([x, y, basinc, egim]));
       // addLivePoint MIN_STEP'ten yakın noktayı atlıyor: uç 1.2 birime kadar geride kalıyordu.
       // Eski süzgeçte kalan seviyede (İpek, gamma 0) v109'la birebir kalsın diye eklenmiyor.
       if (this.suzgec.ayar.gamma) {
-        const sonNokta = pts[pts.length - 1], ucNokta = round([uc[0], uc[1], basinc]);
+        const sonNokta = pts[pts.length - 1], ucNokta = round([uc[0], uc[1], basinc, egim]);
         if (Math.hypot(ucNokta[0] - sonNokta[0], ucNokta[1] - sonNokta[1]) > 0.15) pts.push(ucNokta);
       }
     }
@@ -308,14 +366,19 @@ export class InkCanvas {
     return { y: best.y, x0: best.line.x, x1: best.line.x + best.line.w, width };
   }
 
+  /** Cetvele / PDF satırına yapıştırır; basınç ve (varsa) eğim olduğu gibi kalır. */
   snap(p) {
     if (this.rulerLine) {
       const { edge, dir } = this.rulerLine;
       const t = (p[0] - edge.x) * dir.x + (p[1] - edge.y) * dir.y;
-      return [edge.x + dir.x * t, edge.y + dir.y * t, p[2]];
+      const q = p.slice();
+      q[0] = edge.x + dir.x * t; q[1] = edge.y + dir.y * t;
+      return q;
     }
     if (this.textLine) {
-      return [Math.min(Math.max(p[0], this.textLine.x0), this.textLine.x1), this.textLine.y, p[2]];
+      const q = p.slice();
+      q[0] = Math.min(Math.max(p[0], this.textLine.x0), this.textLine.x1); q[1] = this.textLine.y;
+      return q;
     }
     return p;
   }
@@ -393,6 +456,7 @@ export class InkCanvas {
     this.live = { id: uid(), tool: style.tool, color: style.color, width, pressure: style.pressure, points: [firstPoint] };
     if (style.alpha != null && style.alpha < 1) this.live.alpha = style.alpha;
     if (style.desen) this.live.desen = style.desen;
+    if (style.cizgiTuru) this.live.cizgiTuru = style.cizgiTuru;
   }
 
   /** Nokta ekler; eklendiyse true. Şekle dönüştürülmüş çizgiye nokta eklenince serbest çizime dönülür. */
@@ -452,15 +516,79 @@ export class InkCanvas {
     delete stroke.shapeAnchor;
     delete stroke.shapeUniform;
     if (stroke.points.length === 1) {
-      const [x, y, p] = stroke.points[0];
-      stroke.points.push([x + 0.4, y + 0.4, p]);
+      const q = stroke.points[0].slice();
+      q[0] += 0.4; q[1] += 0.4;
+      stroke.points.push(q);
     }
     // Ses kaydı sürüyorsa çizgi kaydın o anına bağlanır (sesle eşli not).
     if (this.options.strokeEtiketi) { const etiket = this.options.strokeEtiketi(); if (etiket) Object.assign(stroke, etiket); }
-    this.pushHistory();
+    const adim = this.pushHistory();
     this.page.strokes.push(stroke);
     this.redraw();
     this.commit();
+    // Daireyle seç: halka normal mürekkep olarak kaydedildi; içinde çizgi varsa yanında "Seç" önerilir.
+    // Şekle dönüşmüş (basılı tutulmuş) çizgi ve karalama buraya gelmez (karalama yukarıda döndü).
+    if (!stroke.sekil && HALKA_UCLARI.has(stroke.tool) && this.options.daireSecim && this.options.daireSecim()) this.halkaDene(stroke, adim);
+  }
+
+  // ---- daireyle seç (Goodnotes gibi) ----
+
+  /** Kapalı halkanın içinde başka çizgi varsa çizginin ucunun yanında kısa süre "Seç" düğmesi gösterir. */
+  halkaDene(stroke, adim) {
+    const genislik = this.canvas.getBoundingClientRect().width;
+    if (!genislik) return;
+    const ekranOlcek = genislik / this.page.size.w;
+    const ids = halkaIcindekiler(stroke, this.page.strokes, ekranOlcek);
+    if (!ids) return;
+    this.halkaDugmesi(stroke, adim, ekranOlcek);
+  }
+
+  halkaDugmesi(stroke, adim, ekranOlcek) {
+    this.halkaKapat();
+    const stack = this.canvas.parentElement;
+    if (!stack || typeof document === "undefined") return;
+    const son = stroke.points[stroke.points.length - 1];
+    const kutu = kutuBul(stroke.points, 0);
+    // Düğme halkanın sağ üst köşesinin hemen dışında, sayfadan taşmadan; ekranda hep aynı boyda.
+    const ters = 1 / Math.max(0.05, ekranOlcek);
+    const x = Math.min(Math.max(kutu.x1 + 6 * ters, 4 * ters), this.page.size.w - 64 * ters);
+    const y = Math.min(Math.max(Math.min(son[1], kutu.y0) - 36 * ters, 4 * ters), this.page.size.h - 40 * ters);
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "halka-sec";
+    btn.setAttribute("aria-label", "Halkanın içini seç");
+    btn.textContent = "Seç";
+    Object.assign(btn.style, { left: x + "px", top: y + "px", transform: `scale(${ters})` });
+    const sec = (e) => { e.preventDefault(); e.stopPropagation(); this.halkaSec(); };
+    btn.addEventListener("pointerdown", sec);
+    btn.addEventListener("click", sec);
+    stack.append(btn);
+    this.halka = { btn, id: stroke.id, polygon: stroke.points.map((q) => [q[0], q[1]]), adim, zamanlayici: setTimeout(() => this.halkaKapat(), HALKA_SURE) };
+  }
+
+  halkaKapat() {
+    const hk = this.halka;
+    if (!hk) return;
+    this.halka = null;
+    clearTimeout(hk.zamanlayici);
+    hk.btn.remove();
+  }
+
+  /** "Seç"e dokunuldu: halka silinir (geri al'da da görünmez), içindekiler kement gibi seçilir. */
+  halkaSec() {
+    const hk = this.halka;
+    if (!hk) return;
+    this.halkaKapat();
+    if (!this.page.strokes.some((s) => s.id === hk.id)) return;
+    // Halkayı ekleyen adım hâlâ en üstteyse onu geri çekeriz: Geri Al halkayı geri getirmesin.
+    const g = this.undoStack;
+    if (hk.adim && g[g.length - 1] === hk.adim) g.pop();
+    else this.pushHistory();
+    this.page.strokes = this.page.strokes.filter((s) => s.id !== hk.id);
+    this.commit();
+    this.lasso = hk.polygon;
+    this.finishLasso();
+    this.halkaSecimi = !!this.selection;
   }
 
   // ---- silgi ----
@@ -477,11 +605,12 @@ export class InkCanvas {
     if (prefs.mode === "pixel") {
       after = [];
       for (const stroke of before) {
-        if (skip(stroke) || !strokeHits(stroke, point, radius + stroke.width / 2)) { after.push(stroke); continue; }
-        for (const piece of cutStroke(stroke, point, radius + stroke.width / 2)) after.push(piece);
+        const r = radius + cizgiYariGenisligi(stroke);
+        if (skip(stroke) || !strokeHits(stroke, point, r)) { after.push(stroke); continue; }
+        for (const piece of cutStroke(stroke, point, r)) after.push(piece);
       }
     } else {
-      after = before.filter((stroke) => skip(stroke) || !strokeHits(stroke, point, radius + stroke.width / 2));
+      after = before.filter((stroke) => skip(stroke) || !strokeHits(stroke, point, radius + cizgiYariGenisligi(stroke)));
     }
     if (after.length !== before.length || after.some((s, i) => s !== before[i])) {
       if (!this.eraseSession.removed) {
@@ -529,6 +658,7 @@ export class InkCanvas {
   }
 
   clearSelection() {
+    this.halkaSecimi = false;
     if (!this.selection) return;
     this.selection = null;
     this.redraw();
@@ -542,12 +672,16 @@ export class InkCanvas {
     const rad = rotate * Math.PI / 180;
     const cos = Math.cos(rad), sin = Math.sin(rad);
     for (const stroke of strokes) {
-      stroke.points = stroke.points.map(([x, y, p]) => {
-        let px = x - center.x, py = y - center.y;
+      stroke.points = stroke.points.map((q) => {
+        let px = q[0] - center.x, py = q[1] - center.y;
         px *= scale; py *= scale;
         const rx = px * cos - py * sin;
         const ry = px * sin + py * cos;
-        return [Math.round((rx + center.x + dx) * 10) / 10, Math.round((ry + center.y + dy) * 10) / 10, p];
+        // Basınç ve (kurşunda) eğim olduğu gibi kalır.
+        const r = q.slice();
+        r[0] = Math.round((rx + center.x + dx) * 10) / 10;
+        r[1] = Math.round((ry + center.y + dy) * 10) / 10;
+        return r;
       });
       if (scale !== 1) stroke.width = Math.max(0.5, Math.round(stroke.width * scale * 10) / 10);
     }
@@ -652,7 +786,7 @@ export class InkCanvas {
     const strokes = this.selectedStrokes();
     if (!strokes.length) return;
     this.pushHistory();
-    const copies = strokes.map((s) => ({ ...s, id: uid(), points: s.points.map(([x, y, p]) => [x + 24, y + 24, p]) }));
+    const copies = strokes.map((s) => ({ ...s, id: uid(), points: s.points.map((q) => { const r = q.slice(); r[0] += 24; r[1] += 24; return r; }) }));
     this.page.strokes.push(...copies);
     this.selection = { ids: new Set(copies.map((c) => c.id)) };
     this.redraw();
@@ -710,7 +844,7 @@ export class InkCanvas {
   }
 
   pushHistory() {
-    gecmiseEkle(this.gecmis, this.page);
+    return gecmiseEkle(this.gecmis, this.page);
   }
 
   get canUndo() { return this.undoStack.length > 0; }
@@ -796,6 +930,120 @@ export class InkCanvas {
       ctx.restore();
     }
   }
+
+  // ---- lazer işaretçi (sunum / anlatım) ----
+  // Sayfanın verisine, geri al yığınına ve kayda hiç dokunmaz: yalnız mürekkep tuvalinin üstündeki
+  // ayrı, dokunulmaz bir tuvale çizilir ve kendiliğinden söner.
+
+  lazerAyar() {
+    const a = this.options.lazer ? this.options.lazer() : null;
+    return { kip: a && a.kip === "nokta" ? "nokta" : "iz", renk: (a && a.renk) || "#FF3B30" };
+  }
+
+  lazerBasla(p) {
+    const { kip } = this.lazerAyar();
+    this.lazerUc = { x: p[0], y: p[1], bitis: null, havada: false };
+    if (kip === "iz") {
+      this.lazerIz = { noktalar: [[p[0], p[1]]], bitis: null };
+      (this.lazerIzler || (this.lazerIzler = [])).push(this.lazerIz);
+    }
+    this.lazerCiz();
+  }
+
+  lazerEkle(p) {
+    if (!this.lazerUc) return;
+    this.lazerUc.x = p[0];
+    this.lazerUc.y = p[1];
+    if (this.lazerIz) {
+      const n = this.lazerIz.noktalar;
+      const son = n[n.length - 1];
+      if (Math.hypot(p[0] - son[0], p[1] - son[1]) >= (this.minStep || MIN_STEP)) n.push([p[0], p[1]]);
+    }
+    this.lazerCiz();
+  }
+
+  lazerBitir() {
+    const t = performance.now();
+    if (this.lazerIz) { this.lazerIz.bitis = t; this.lazerIz = null; }
+    if (this.lazerUc) this.lazerUc.bitis = t;
+    this.lazerCiz();
+  }
+
+  /** Mürekkep tuvalinin üstündeki lazer tuvali (ilk kullanımda kurulur, boyutu mürekkep tuvaliyle aynı). */
+  lazerTuvali() {
+    if (typeof document === "undefined") return null;
+    let c = this.lazerCanvas;
+    if (!c || !c.isConnected) {
+      c = document.createElement("canvas");
+      c.className = "layer-lazer";
+      c.setAttribute("aria-hidden", "true");
+      if (!this.canvas.parentElement) return null;
+      this.canvas.after(c);
+      this.lazerCanvas = c;
+    }
+    const s = this.canvas.style;
+    if (c.width !== this.canvas.width || c.height !== this.canvas.height) { c.width = this.canvas.width; c.height = this.canvas.height; }
+    if (c.style.width !== s.width) c.style.width = s.width;
+    if (c.style.height !== s.height) c.style.height = s.height;
+    if (c.style.transform !== s.transform) { c.style.transform = s.transform; c.style.transformOrigin = "top left"; }
+    return c;
+  }
+
+  /** Bir kare çizer; sönmemiş bir şey kaldıysa bir sonraki kareyi ister. */
+  lazerCiz() {
+    if (this.lazerKare) return;
+    const kare = () => {
+      this.lazerKare = 0;
+      const c = this.lazerTuvali();
+      if (!c) return;
+      const g = c.getContext("2d");
+      const now = performance.now();
+      const solma = (bitis, bekle, sure) => (bitis == null ? 1 : Math.max(0, 1 - Math.max(0, now - bitis - bekle) / (sure - bekle)));
+      this.lazerIzler = (this.lazerIzler || []).filter((iz) => solma(iz.bitis, LAZER_BEKLE, LAZER_SOLMA) > 0);
+      if (this.lazerUc && solma(this.lazerUc.bitis, this.lazerUc.havada ? 0 : 150, this.lazerUc.havada ? 250 : 450) <= 0) this.lazerUc = null;
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.clearRect(0, 0, c.width, c.height);
+      g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      const { renk } = this.lazerAyar();
+      // Parlama: gölge bulanıklığı tuval pikselinde, dönüşümden etkilenmez; ölçekle çarpılır.
+      const parla = (bulanik) => { g.shadowColor = renk; g.shadowBlur = bulanik * this.dpr; };
+      g.lineCap = "round";
+      g.lineJoin = "round";
+      for (const iz of this.lazerIzler) {
+        if (iz.noktalar.length < 2) continue;
+        g.globalAlpha = solma(iz.bitis, LAZER_BEKLE, LAZER_SOLMA);
+        parla(10);
+        g.strokeStyle = renk;
+        g.lineWidth = 4.5;
+        tracePath(g, iz.noktalar);
+        g.stroke();
+        g.shadowBlur = 0;
+        g.strokeStyle = "rgba(255,255,255,0.85)";
+        g.lineWidth = 1.6;
+        g.stroke();
+      }
+      if (this.lazerUc) {
+        const u = this.lazerUc;
+        g.globalAlpha = solma(u.bitis, u.havada ? 0 : 150, u.havada ? 250 : 450);
+        parla(16);
+        g.fillStyle = renk;
+        g.beginPath();
+        g.arc(u.x, u.y, 6, 0, Math.PI * 2);
+        g.fill();
+        g.shadowBlur = 0;
+        g.fillStyle = "rgba(255,255,255,0.9)";
+        g.beginPath();
+        g.arc(u.x, u.y, 2.4, 0, Math.PI * 2);
+        g.fill();
+      }
+      g.globalAlpha = 1;
+      g.shadowBlur = 0;
+      // Basılıyken iz ya da uç duruyorsa yeni hareket çizdirir; yalnız sönme sürerken kare kare ilerlenir.
+      const soniyor = this.lazerIzler.some((iz) => iz.bitis != null) || (this.lazerUc && this.lazerUc.bitis != null);
+      if (soniyor) this.lazerKare = requestAnimationFrame(kare);
+    };
+    this.lazerKare = requestAnimationFrame(kare);
+  }
 }
 
 // ---- birleşik geri al adımı (v118) ----
@@ -848,7 +1096,54 @@ export function gecmisVarliklari(gecmis, hedef = new Set()) {
 }
 
 function round(p) {
-  return [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10, Math.round(p[2] * 100) / 100];
+  const r = [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10, Math.round(p[2] * 100) / 100];
+  if (p[3] != null) r.push(Math.round(p[3] * 100) / 100);   // kurşun kalemin eğimi (radyan)
+  return r;
+}
+
+/**
+ * Kalemin kâğıtla açısı (radyan; π/2 dik, 0 yatık) ya da bilinmiyorsa null.
+ * altitudeAngle (Safari/Chrome) ve tiltX/tiltY (eski iPadOS Safari) ikisi de okunur; birini
+ * varsayılan değerle (π/2, 0) dolduran tarayıcı da olduğu için en yatık olanı alınır.
+ */
+export function egimAcisi(e) {
+  let a = null;
+  // Ucu kâğıda değen kalem tam yatamaz (en az ~10°): 0 açı ve ±90° eğim "bilgi yok" demek.
+  // WebKit eğimi verilmeyen olayda tiltX'i 90 bildiriyor; bu "yatık" sayılsaydı her çizgi gölgelenirdi.
+  if (typeof e.altitudeAngle === "number" && Number.isFinite(e.altitudeAngle) && e.altitudeAngle > 0.02) a = e.altitudeAngle;
+  const tx = Number(e.tiltX) || 0, ty = Number(e.tiltY) || 0;
+  if ((tx || ty) && Math.abs(tx) < 89.5 && Math.abs(ty) < 89.5) {
+    const tan = Math.hypot(Math.tan((Math.min(89.9, Math.abs(tx)) * Math.PI) / 180), Math.tan((Math.min(89.9, Math.abs(ty)) * Math.PI) / 180));
+    const b = Math.atan2(1, tan);
+    a = a == null ? b : Math.min(a, b);
+  }
+  if (a == null) return null;
+  return Math.max(0, Math.min(Math.PI / 2, a));
+}
+
+// Eğimle gölgeleme eşikleri (kalemin kâğıtla açısı). El yazısında kalem ~40–60° tutulur:
+// gölge 34°'nin altında başlıyor ki yazarken çizgi kalınlaşmasın; 14°'de tam gölge.
+const EGIM_BASLA = 0.6;
+const EGIM_TAM = 0.25;
+const GOLGE_GENIS = 7;   // tam gölgede çizgi bu kadar kat genişler
+
+/** 0 (normal çizgi) – 1 (tam yatık, en geniş ve açık gölge). */
+function golgeOrani(a) {
+  if (a == null) return 0;
+  return Math.max(0, Math.min(1, (EGIM_BASLA - a) / (EGIM_BASLA - EGIM_TAM)));
+}
+
+/** Eğimle gölgeleyen kurşun kalem çizgisi mi (en az bir noktası gölge eşiğinin altında). */
+function egimliKursun(stroke) {
+  return stroke.tool === "pencil" && stroke.points.some((p) => p[3] != null && p[3] < EGIM_BASLA);
+}
+
+/** Silgi ve isabet için çizginin yarı kalınlığı: gölgeleyen kurşunda en geniş yeri. */
+function cizgiYariGenisligi(stroke) {
+  if (!egimliKursun(stroke)) return stroke.width / 2;
+  let enYatik = Math.PI / 2;
+  for (const p of stroke.points) if (p[3] != null && p[3] < enYatik) enYatik = p[3];
+  return (stroke.width * (1 + GOLGE_GENIS * (Math.ceil(golgeOrani(enYatik) * 8) / 8))) / 2;
 }
 
 function styleFor(ctx, stroke) {
@@ -1085,7 +1380,19 @@ export function drawStroke(ctx, stroke) {
   if (pts.length < 2) return;
   if (stroke.tool === "desen") { desenCiz(ctx, stroke); return; }
   styleFor(ctx, stroke);
-  if ((!stroke.pressure && !DEGISKEN_UC.has(stroke.tool)) || stroke.tool === "highlighter") {
+  const kesik = cizgiDeseni(stroke);
+  if (kesik) {
+    // Kesik / noktalı: basınçlı dolgu yerine sabit kalınlıklı tek yol (desen yol boyunca kesintisiz akar).
+    ctx.lineWidth = kesik.genislik;
+    if (stroke.cizgiTuru === "noktali" && stroke.tool !== "highlighter") ctx.lineCap = "round";
+    ctx.setLineDash(kesik.desen);
+    ctx.lineDashOffset = 0;
+    tracePath(ctx, pts);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  } else if (egimliKursun(stroke)) {
+    kursunGolgesi(ctx, stroke);
+  } else if ((!stroke.pressure && !DEGISKEN_UC.has(stroke.tool)) || stroke.tool === "highlighter") {
     ctx.lineWidth = baseWidth(stroke);
     tracePath(ctx, pts);
     ctx.stroke();
@@ -1098,6 +1405,161 @@ export function drawStroke(ctx, stroke) {
   }
   ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = "source-over";
+}
+
+/** Kesik/noktalı çizginin sabit kalınlığı: basınçlı ve değişken uçlarda ortalama kalınlık. */
+function sabitGenislik(stroke) {
+  const w = baseWidth(stroke);
+  if (stroke.tool === "dolma") return w * 0.6;
+  if (stroke.tool === "firca") return w * 0.85;
+  if (stroke.pressure && stroke.tool !== "highlighter") {
+    let t = 0;
+    for (const p of stroke.points) t += p[2] == null ? 0.5 : p[2];
+    return widthAt(stroke, t / Math.max(1, stroke.points.length));
+  }
+  return w;
+}
+
+/**
+ * Kesik ya da noktalı çizginin deseni (sayfa biriminde) ya da düz çizgide null.
+ * Yuvarlak uçta her parça iki yandan yarım kalınlık uzar: boşluğa kalınlık eklenir ki aralık görünsün.
+ */
+export function cizgiDeseni(stroke) {
+  const tur = stroke.cizgiTuru;
+  if (tur !== "kesik" && tur !== "noktali") return null;
+  if (stroke.tool === "desen") return null;
+  const g = sabitGenislik(stroke);
+  const duz = stroke.tool === "highlighter";   // fosforlunun ucu düz (butt)
+  if (tur === "kesik") return { genislik: g, desen: duz ? [g * 1.2, g * 0.8] : [Math.max(4, g * 2.5), Math.max(4, g * 2.2) + g] };
+  return { genislik: g, desen: duz ? [g * 0.35, g * 0.65] : [0.01, g + Math.max(3, g * 1.2)] };
+}
+
+// ---- eğimle gölgeleyen kurşun kalem ----
+// Kalem yatırıldıkça çizgi genişler ve açılır (grafitin yan yüzü gibi); gölge grenli doku.
+// Çizgi kenarları kalınlığa göre kaydırılmış tek bir dolgu: saydam parçalar üst üste binip koyu
+// düğüm ya da basamak yapmasın (parça parça çizim basamaklı ve kutu uçlu görünüyordu).
+const grenler = new Map();   // renk -> desen tuvali
+function grenDokusu(renk) {
+  if (typeof document === "undefined") return null;
+  let c = grenler.get(renk);
+  if (c) return c;
+  c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const g = c.getContext("2d");
+  // Sabit tohumlu sözde rastgele: aynı çizgi her çizimde aynı görünsün.
+  let s = 1234567;
+  const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+  g.fillStyle = renk;
+  for (let i = 0; i < 64 * 64 * 0.55; i++) {
+    g.globalAlpha = 0.25 + rnd() * 0.75;
+    g.fillRect(Math.floor(rnd() * 64), Math.floor(rnd() * 64), 1, 1);
+  }
+  if (grenler.size > 24) grenler.delete(grenler.keys().next().value);
+  grenler.set(renk, c);
+  return c;
+}
+
+/**
+ * Gölgeleyen kurşunun nokta başına yarıçapı ve çizginin opaklık çarpanı.
+ * Eğim sensörü titrek: ±3 noktalık ortalama; uçlarda gölge daralarak başlar ve biter.
+ * Opaklık tek: tek dolgu olduğu için çizginin ortalama yatıklığından (basınç koyulaştırır).
+ */
+export function kursunGolgeOlcusu(stroke) {
+  const pts = stroke.points;
+  const n = pts.length;
+  const w = baseWidth(stroke);
+  const rad = new Array(n);
+  let toplam = 0, basinc = 0;
+  for (let i = 0; i < n; i++) {
+    let t = 0, k = 0;
+    for (let j = Math.max(0, i - 3); j <= Math.min(n - 1, i + 3); j++) { t += golgeOrani(pts[j][3]); k++; }
+    const uc = n > 6 ? Math.min(1, (i + 1) / 4, (n - i) / 4) : 1;
+    const o = (t / k) * (0.35 + 0.65 * uc);
+    const p = pts[i][2] == null ? 0.5 : pts[i][2];
+    rad[i] = ((stroke.pressure ? widthAt(stroke, p) : w) * (1 + GOLGE_GENIS * o)) / 2;
+    toplam += t / k;
+    basinc += p;
+  }
+  const oOrt = toplam / Math.max(1, n);
+  const alfa = (1 - 0.62 * oOrt) * Math.min(1, 0.55 + (basinc / Math.max(1, n)) * 0.9);
+  return { rad, oOrt, alfa };
+}
+
+function kursunGolgesi(ctx, stroke) {
+  const pts = stroke.points;
+  const n = pts.length;
+  const { rad, oOrt, alfa } = kursunGolgeOlcusu(stroke);
+  // Kenarlar: drawPressureStroke'taki gibi, noktanın normali boyunca yarıçap kadar.
+  const sol = [], sag = [];
+  for (let i = 0; i < n; i++) {
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
+    let dx = b[0] - a[0], dy = b[1] - a[1];
+    const len = Math.hypot(dx, dy);
+    if (!len) { dx = 1; dy = 0; } else { dx /= len; dy /= len; }
+    sol.push([pts[i][0] - dy * rad[i], pts[i][1] + dx * rad[i]]);
+    sag.push([pts[i][0] + dy * rad[i], pts[i][1] - dx * rad[i]]);
+  }
+  sag.reverse();
+  const yol = () => {
+    ctx.beginPath();
+    curveThrough(ctx, sol, true);
+    // Uçlar yarım daire: kutu gibi kesik uç olmasın.
+    ctx.arc(pts[n - 1][0], pts[n - 1][1], rad[n - 1], Math.atan2(sol[n - 1][1] - pts[n - 1][1], sol[n - 1][0] - pts[n - 1][0]), Math.atan2(sag[0][1] - pts[n - 1][1], sag[0][0] - pts[n - 1][0]), true);
+    curveThrough(ctx, sag, false);
+    ctx.arc(pts[0][0], pts[0][1], rad[0], Math.atan2(sag[n - 1][1] - pts[0][1], sag[n - 1][0] - pts[0][0]), Math.atan2(sol[0][1] - pts[0][1], sol[0][0] - pts[0][0]), true);
+    ctx.closePath();
+  };
+  const temelAlfa = ctx.globalAlpha;
+  const doku = oOrt >= 0.2 ? grenDokusu(stroke.color) : null;
+  let desen = null;
+  if (doku && ctx.createPattern) {
+    desen = ctx.createPattern(doku, "repeat");
+    if (desen && desen.setTransform && typeof DOMMatrix !== "undefined") desen.setTransform(new DOMMatrix([0.5, 0, 0, 0.5, 0, 0]));
+  }
+  yol();
+  ctx.fillStyle = stroke.color;
+  if (desen) {
+    // Altta yumuşak düz ton, üstünde grafit greni (yalnız gren statik gibi görünüyordu).
+    ctx.globalAlpha = temelAlfa * alfa * 0.5;
+    ctx.fill();
+    ctx.globalAlpha = temelAlfa * alfa;
+    ctx.fillStyle = desen;
+    ctx.fill();
+  } else {
+    ctx.globalAlpha = temelAlfa * alfa;
+    ctx.fill();
+  }
+  ctx.fillStyle = stroke.color;
+}
+
+/**
+ * Daireyle seç: çizgi kapalı bir halka mı ve içinde başka çizgi var mı. Varsa seçilecek
+ * kimlikler (Set), yoksa null. ekranOlcek: sayfa biriminden ekran pikseline.
+ * Halka: uçları birbirine yakın (ya da sonu başlangıcın üstünden geçmiş), ekranda en az 40 px,
+ * alanı kutusunun en az %30'u (gidip gelen çizgi ve zikzak elenir).
+ */
+export function halkaIcindekiler(stroke, strokes, ekranOlcek = 1) {
+  const pts = stroke.points;
+  if (pts.length < 8) return null;
+  const k = kutuBul(pts, 0);
+  const gen = k.x1 - k.x0, boy = k.y1 - k.y0;
+  const kosegen = Math.hypot(gen, boy);
+  if (kosegen * ekranOlcek < 40 || Math.min(gen, boy) * ekranOlcek < 16) return null;
+  const ilk = pts[0];
+  let enYakin = Infinity;
+  for (let i = Math.floor(pts.length * 0.65); i < pts.length; i++) enYakin = Math.min(enYakin, Math.hypot(pts[i][0] - ilk[0], pts[i][1] - ilk[1]));
+  if (enYakin > Math.max(12 / ekranOlcek, kosegen * 0.16)) return null;
+  let alan = 0;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) alan += (pts[j][0] + pts[i][0]) * (pts[j][1] - pts[i][1]);
+  if (Math.abs(alan) / 2 < gen * boy * 0.3) return null;
+  const ids = new Set();
+  for (const s of strokes) {
+    if (s.id === stroke.id) continue;
+    let ic = 0;
+    for (const p of s.points) if (pointInPolygon(p, pts)) ic++;
+    if (ic >= Math.max(1, s.points.length * 0.5)) ids.add(s.id);
+  }
+  return ids.size ? ids : null;
 }
 
 function drawHighlight(ctx, stroke) {
