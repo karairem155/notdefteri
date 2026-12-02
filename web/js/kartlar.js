@@ -36,6 +36,14 @@ export function kartlarAc({ notebook, mevcutSayfa, onJump }) {
   function veriYaz(degistir) {
     store.mutate(nbId, (n) => degistir(kartVerisiHazirla(n)));
   }
+  /**
+   * Tekrar ilerlemesi (puan, ilerlemeyi sıfırlama) defterin içeriği sayılmaz: defterin düzenlenme
+   * tarihi değişmez, sürüm alınmaz (store.sessizYaz). Kayıt yine diske gider, kapanınca kaybolmaz.
+   */
+  function ilerlemeYaz(degistir) {
+    if (store.sessizYaz) store.sessizYaz(nbId, (n) => degistir(kartVerisiHazirla(n)));
+    else veriYaz(degistir);
+  }
 
   // ---------------- ana görünüm ----------------
 
@@ -84,7 +92,7 @@ export function kartlarAc({ notebook, mevcutSayfa, onJump }) {
       { title: "Yalnız Bu Kartı Çalış", icon: "play", onSelect: () => calis([k]) },
       k.pageId ? { title: "Sayfaya Git", icon: "forward", onSelect: () => { kapat(); onJump(k.pageId); } } : null,
       k.tur === "elle" ? { title: "Düzenle", icon: "edit", onSelect: () => kartFormu(k) } : null,
-      k.durum ? { title: "İlerlemeyi Sıfırla", icon: "undoTool", onSelect: () => { veriYaz((v) => { delete v.durum[k.id]; }); ana(); } } : null,
+      k.durum ? { title: "İlerlemeyi Sıfırla", icon: "undoTool", onSelect: () => { ilerlemeYaz((v) => { delete v.durum[k.id]; }); ana(); } } : null,
       k.tur === "ortu"
         ? { title: "Desteden Çıkar", icon: "close", destructive: true, onSelect: () => { veriYaz((v) => { if (!v.haric.includes(k.id)) v.haric.push(k.id); delete v.durum[k.id]; }); ana(); } }
         : { title: "Kartı Sil", icon: "trash", destructive: true, onSelect: () => confirmDialog("Kart silinsin mi?", "Soru, cevap ve tekrar geçmişi silinir.", "Sil", () => {
@@ -179,7 +187,7 @@ export function kartlarAc({ notebook, mevcutSayfa, onJump }) {
 
     const puanVer = (k, not) => {
       const yeni = puanla(k.durum, not, Date.now());
-      veriYaz((v) => { v.durum[k.id] = yeni; });
+      ilerlemeYaz((v) => { v.durum[k.id] = yeni; });
       sira.shift();
       if (not < 3) { sonuc.tekrar++; sira.push({ ...k, durum: yeni }); }   // aynı oturumda yine gelir
       else { sonuc.bildi++; bitti++; }

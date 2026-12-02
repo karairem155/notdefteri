@@ -49,18 +49,79 @@ export function cizgiAyari(ayar) {
  * Sayfanın derin kopyası: sayfa, çizgi, nesne ve örtü kimlikleri yenilenir; nesne grupları kendi
  * aralarında yeni grup kimliğiyle kalır. Varlık başvuruları (templateAsset, pdf.asset, object.asset)
  * AYNEN kalır: dosyalar bütün defterlerin ortak deposunda, kopya aynı dosyayı gösterir.
+ *
+ * Kimliğe bağlı başvurular kopyanın içinde yeni kimliklere çevrilir:
+ * - Ses notu sırasında yazılan çizgiler (`stroke.ses` = ses nesnesinin kimliği): ses nesnesi bu
+ *   sayfadaysa kopyadaki yeni ses nesnesini gösterir (yoksa yazı-ses eşleşmesi kopuyordu). Ses başka
+ *   sayfadaysa başvuru olduğu gibi kalır.
+ * - Sayfanın kendisine giden bağlantı (`baglanti.sayfa` = bu sayfa) kopyanın kendisine döner;
+ *   `hedefDefter` verilirse bağlantının defteri de o olur. Başka sayfalara giden bağlantılar (ör.
+ *   planlayıcıda öteki aylar) kaynak sayfaları göstermeye devam eder: o sayfalar yerinde duruyor.
  */
-export function sayfaKopyasi(page, uid) {
+export function sayfaKopyasi(page, uid, { hedefDefter = null } = {}) {
   const kopya = structuredClone(page);
   kopya.id = uid();
   const gruplar = new Map();
+  const nesneler = new Map();   // eski nesne kimliği -> yeni
   for (const s of kopya.strokes || []) s.id = uid();
   for (const o of kopya.objects || []) {
+    const eski = o.id;
     o.id = uid();
+    if (eski != null) nesneler.set(eski, o.id);
     if (o.grup) { if (!gruplar.has(o.grup)) gruplar.set(o.grup, uid()); o.grup = gruplar.get(o.grup); }
+  }
+  for (const s of kopya.strokes || []) if (s.ses != null && nesneler.has(s.ses)) s.ses = nesneler.get(s.ses);
+  for (const o of kopya.objects || []) {
+    const b = o.baglanti;
+    if (b && b.tur === "sayfa" && b.sayfa === page.id) { b.sayfa = kopya.id; if (hedefDefter) b.defter = hedefDefter; }
   }
   for (const c of kopya.covers || []) c.id = uid();
   return kopya;
+}
+
+/**
+ * Başka deftere TAŞINAN sayfanın bilgi kartı verisi (nb.kartlar) onunla gider: örtü kartlarının
+ * ilerlemesi ("o:sayfa:örtü" anahtarları; taşımada sayfa ve örtü kimlikleri aynı kalıyor), desteden
+ * çıkarılmış örtüler ve o sayfaya bağlı elle kartlar (ilerlemeleriyle). Kaynakta sahipsiz kalmazlar.
+ * Defterleri yerinde değiştirir; taşınan kayıt sayısını döndürür.
+ */
+export function kartVerisiniTasi(kaynak, hedef, sayfaId) {
+  const k = kaynak && kaynak.kartlar;
+  if (!k || !hedef) return 0;
+  const onek = `o:${sayfaId}:`;
+  const hk = (hedef.kartlar = { ...(hedef.kartlar || {}) });
+  hk.elle = Array.isArray(hk.elle) ? hk.elle : [];
+  hk.durum = hk.durum && typeof hk.durum === "object" ? hk.durum : {};
+  hk.haric = Array.isArray(hk.haric) ? hk.haric : [];
+  let sayi = 0;
+  const durum = k.durum && typeof k.durum === "object" ? k.durum : {};
+  for (const anahtar of Object.keys(durum)) {
+    if (!anahtar.startsWith(onek)) continue;
+    hk.durum[anahtar] = durum[anahtar];
+    delete durum[anahtar];
+    sayi++;
+  }
+  if (Array.isArray(k.haric)) {
+    const giden = k.haric.filter((a) => typeof a === "string" && a.startsWith(onek));
+    if (giden.length) {
+      k.haric = k.haric.filter((a) => !giden.includes(a));
+      for (const a of giden) if (!hk.haric.includes(a)) hk.haric.push(a);
+      sayi += giden.length;
+    }
+  }
+  if (Array.isArray(k.elle)) {
+    const giden = k.elle.filter((e) => e && e.pageId === sayfaId);
+    if (giden.length) {
+      k.elle = k.elle.filter((e) => !(e && e.pageId === sayfaId));
+      for (const e of giden) {
+        hk.elle.push(e);
+        const anahtar = `e:${e.id}`;
+        if (durum[anahtar]) { hk.durum[anahtar] = durum[anahtar]; delete durum[anahtar]; }
+      }
+      sayi += giden.length;
+    }
+  }
+  return sayi;
 }
 
 /** Sayfanın kullandığı dosya kimlikleri (temizlikte silinmemesi gerekenler). */
@@ -111,15 +172,46 @@ export function kenarVar(page) {
   return k.sol > 0.5 || k.sag > 0.5 || k.ust > 0.5 || k.alt > 0.5;
 }
 
+/** İstenen boşluğun kaydedilecek hâli (tam sayı nokta, eksi yok). */
+export function kenarTemiz(yeni) {
+  const y = { sol: 0, sag: 0, ust: 0, alt: 0 };
+  for (const k of Object.keys(y)) y[k] = Math.max(0, Math.round(Number(yeni && yeni[k]) || 0));
+  return y;
+}
+
+/** Sayfanın arkasında kendi ölçüsünde duran bir içerik (PDF ya da şablon görseli) var mı. */
+export function kenarIcerikli(page) {
+  return !!(page && (page.pdf || page.templateAsset));
+}
+
+/**
+ * Bu boşluk bu sayfaya uygulanabilir mi. Kenar boşluğu yalnız PDF ya da şablon görseli olan
+ * sayfalarda anlamlı: yazı içerikle birlikte kayar, içeriğe göre yeri değişmez. Desenli (çizgili,
+ * kareli, planlayıcı…) sayfada desen bütün sayfayı kaplar ve yeni boyda yeniden çizilir; yazıyı
+ * kaydırmak el yazısını çizgilerin arasına düşürür, planlayıcı bağlantılarını çizimden kaydırır.
+ * Eski sürümde desenli sayfaya eklenmiş boşluk yalnız KALDIRILABİLİR (kaldırınca yazı desene oturur).
+ */
+export function kenarUygulanabilir(page, yeni) {
+  if (kenarIcerikli(page)) return true;
+  const y = kenarTemiz(yeni);
+  return kenarVar(page) && !y.sol && !y.sag && !y.ust && !y.alt;
+}
+
+/** Sayfanın boşluğu zaten bu mu (değişiklik yok). */
+export function kenarAyni(page, yeni) {
+  const e = kenarOku(page), y = kenarTemiz(yeni);
+  return e.sol === y.sol && e.sag === y.sag && e.ust === y.ust && e.alt === y.alt;
+}
+
 /**
  * Kenar boşluğunu değiştirir (sayfayı yerinde günceller). İçerik alanının boyu değişmez; sayfa
  * kenarlar kadar büyür/küçülür, yazı, nesne ve örtüler içerik alanıyla birlikte kayar. Boşluk
  * küçülünce dışarıda kalan yazı silinmez (boşluk yeniden açılınca görünür).
+ * Hangi sayfaya uygulanacağına çağıran karar verir (bkz. kenarUygulanabilir).
  */
 export function kenarUygula(page, yeni) {
   const eski = kenarOku(page);
-  const y = { sol: 0, sag: 0, ust: 0, alt: 0 };
-  for (const k of Object.keys(y)) y[k] = Math.max(0, Math.round(Number(yeni && yeni[k]) || 0));
+  const y = kenarTemiz(yeni);
   const icW = page.size.w - eski.sol - eski.sag;
   const icH = page.size.h - eski.ust - eski.alt;
   const dx = y.sol - eski.sol, dy = y.ust - eski.ust;

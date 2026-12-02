@@ -89,6 +89,113 @@ S.kenarUygula(pdfSayfa, {});
 dene("boşluk kaldırılınca her şey ilk hâline döner", pdfSayfa.size.w === 595 && pdfSayfa.size.h === 842 && !pdfSayfa.kenar && !pdfSayfa.pdf.alan
   && pdfSayfa.strokes[0].points[0][0] === 10 && pdfSayfa.objects[0].rect.x === 1 && !S.kenarVar(pdfSayfa));
 
+// ── İnceleyici 7: kopyada sesli yazı ve kendine bağlantı ──
+const sesliSayfa = {
+  id: "pS", paper: "ruled", size: { w: 595, h: 842 },
+  strokes: [{ id: "s1", points: [[1, 1, 1]], ses: "a1", t: 1200 }, { id: "s2", points: [[2, 2, 1]], ses: "baskaSayfadakiSes", t: 50 }, { id: "s3", points: [[3, 3, 1]] }],
+  objects: [{ id: "a1", kind: "audio", asset: "sesA", rect: { x: 0, y: 0, w: 190, h: 48 } },
+    { id: "l1", kind: "link", rect: { x: 0, y: 0, w: 24, h: 24 }, baglanti: { tur: "sayfa", defter: "nA", sayfa: "pS" } },
+    { id: "l2", kind: "link", rect: { x: 0, y: 0, w: 24, h: 24 }, baglanti: { tur: "sayfa", defter: "nA", sayfa: "pDiger" } }],
+  covers: []
+};
+const sesKopya = S.sayfaKopyasi(sesliSayfa, uid, { hedefDefter: "nB" });
+const yeniSes = sesKopya.objects.find((o) => o.kind === "audio");
+dene("kopyada sesli yazı yeni ses nesnesini gösterir", yeniSes.id !== "a1" && sesKopya.strokes[0].ses === yeniSes.id && sesKopya.strokes[0].t === 1200);
+dene("başka sayfadaki sese bağlı yazı ve sessiz yazı değişmez", sesKopya.strokes[1].ses === "baskaSayfadakiSes" && sesKopya.strokes[2].ses === undefined);
+dene("sayfanın kendine bağlantısı kopyaya ve hedef deftere döner", sesKopya.objects[1].baglanti.sayfa === sesKopya.id && sesKopya.objects[1].baglanti.defter === "nB");
+dene("başka sayfaya bağlantı kaynağı göstermeye devam eder", sesKopya.objects[2].baglanti.sayfa === "pDiger" && sesKopya.objects[2].baglanti.defter === "nA");
+dene("kaynakta sesli yazı ve bağlantı değişmez", sesliSayfa.strokes[0].ses === "a1" && sesliSayfa.objects[1].baglanti.sayfa === "pS");
+dene("hedef defter verilmeden kendine bağlantının defteri değişmez", S.sayfaKopyasi(sesliSayfa, uid).objects[1].baglanti.defter === "nA");
+
+// ── Taşınan sayfanın bilgi kartı verisi ──
+const kaynakNb = { kartlar: {
+  elle: [{ id: "e1", soru: "s", cevap: "c", pageId: "pT" }, { id: "e2", soru: "s2", cevap: "c2", pageId: "pX" }, { id: "e3", soru: "s3", cevap: "c3", pageId: null }],
+  durum: { "o:pT:c1": { aralik: 6 }, "o:pX:c9": { aralik: 1 }, "e:e1": { aralik: 3 }, "e:e2": { aralik: 2 } },
+  haric: ["o:pT:c2", "o:pX:c8"] } };
+const hedefNb = { kartlar: { elle: [], durum: { "o:pZ:c0": { aralik: 1 } }, haric: [] } };
+const tasinan = S.kartVerisiniTasi(kaynakNb, hedefNb, "pT");
+dene("taşınan sayfanın örtü ilerlemesi, çıkarılan örtüsü ve elle kartı hedefe geçer",
+  tasinan === 3 && hedefNb.kartlar.durum["o:pT:c1"].aralik === 6 && hedefNb.kartlar.haric.includes("o:pT:c2") && hedefNb.kartlar.elle.some((e) => e.id === "e1") && hedefNb.kartlar.durum["e:e1"].aralik === 3);
+dene("kaynakta yalnız öteki sayfaların kartları kalır",
+  !kaynakNb.kartlar.durum["o:pT:c1"] && !kaynakNb.kartlar.durum["e:e1"] && kaynakNb.kartlar.durum["o:pX:c9"] && kaynakNb.kartlar.durum["e:e2"]
+  && JSON.stringify(kaynakNb.kartlar.haric) === JSON.stringify(["o:pX:c8"]) && kaynakNb.kartlar.elle.map((e) => e.id).join() === "e2,e3");
+dene("hedefin kendi ilerlemesi korunur", hedefNb.kartlar.durum["o:pZ:c0"].aralik === 1);
+dene("kart verisi olmayan defterde sorun çıkmaz", S.kartVerisiniTasi({}, { pages: [] }, "pT") === 0);
+const bosHedef = {};
+S.kartVerisiniTasi({ kartlar: { durum: { "o:pQ:c": { aralik: 1 } } } }, bosHedef, "pQ");
+dene("kart verisi olmayan hedefte yapı kurulur", bosHedef.kartlar.durum["o:pQ:c"].aralik === 1 && Array.isArray(bosHedef.kartlar.elle) && Array.isArray(bosHedef.kartlar.haric));
+
+// ── İnceleyici 6: kenar boşluğu yalnız PDF / şablon görselli sayfaya ──
+const desenli = { id: "pD", paper: "ruled", size: { w: 595, h: 842 }, strokes: [], objects: [], covers: [] };
+dene("PDF ve şablon görselli sayfaya kenar uygulanabilir",
+  S.kenarUygulanabilir({ ...desenli, pdf: { asset: "x", index: 0 } }, { sag: 100 }) && S.kenarUygulanabilir({ ...desenli, templateAsset: "t" }, { sol: 40 }));
+dene("desenli sayfaya kenar uygulanmaz", !S.kenarUygulanabilir(desenli, { sag: 100 }) && !S.kenarUygulanabilir(desenli, {}));
+const eskiDesenli = { ...desenli, kenar: { sol: 40, sag: 0, ust: 20, alt: 0 } };
+dene("eski sürümde desenli sayfaya eklenmiş boşluk yalnız kaldırılabilir", S.kenarUygulanabilir(eskiDesenli, {}) && !S.kenarUygulanabilir(eskiDesenli, { sol: 60 }));
+dene("aynı boşluk değişiklik sayılmaz (yuvarlanmış)", S.kenarAyni(eskiDesenli, { sol: 40.3, ust: 19.8 }) && !S.kenarAyni(eskiDesenli, { sol: 41, ust: 20 }) && S.kenarAyni(desenli, {}));
+
+// store.kenarAyarla / duplicatePage / sayfayiDeftereAktar / sessizYaz: veritabanı ve sürüm taslakla.
+const yazilan = [], surumler = [];
+const storeTest = oku("store.js")
+  .replace(/^import \{ db \} from "\.\/db\.js";$/m, "const db = globalThis.__db;")
+  .replace(/^import \{ surumAl, surumVarliklari, surumleriSil \} from "\.\/surum\.js";$/m, "const { surumAl, surumVarliklari, surumleriSil } = globalThis.__surum;")
+  .replace('from "./sayfaislem.js"', `from "${islemUrl}"`)
+  .replace('from "./planlayici.js"', `from "${planUrl}"`);
+globalThis.__db = { put: async (depo, kayit) => { yazilan.push({ depo, kayit: JSON.parse(JSON.stringify(kayit)) }); }, getAll: async () => [], get: async () => null, delete: async () => {}, setSetting: async () => {} };
+globalThis.__surum = { surumAl: async (nb, o) => { surumler.push({ veri: JSON.parse(JSON.stringify(nb)), ...o }); return true; }, surumVarliklari: async () => new Set(), surumleriSil: async () => {} };
+const { store: ST } = await import(dataUrl(storeTest));
+const sayfaYap = (id, ek = {}) => ({ id, paper: "ruled", templateAsset: null, pdf: null, size: { w: 595, h: 842 }, strokes: [{ id: id + "s", points: [[10, 10, 1]] }], objects: [], covers: [], ...ek });
+const nbK = { id: "nK", title: "K", updatedAt: 1, pages: [sayfaYap("k1", { pdf: { asset: "pdf", index: 0 } }), sayfaYap("k2"), sayfaYap("k3", { templateAsset: "sbl" }), sayfaYap("k4", { plan: { tur: "ay" } })] };
+ST.notebooks = [nbK];
+let sonuc = ST.kenarAyarla("nK", "k1", { sag: 200 }, true);
+dene("bütün sayfalara kenar: PDF ve şablon görselli 2 sayfa, desenli 2 sayfa atlanır", sonuc.uygulanan === 2 && sonuc.atlanan === 2);
+dene("desenli sayfalarda yazı ve ölçü yerinde", nbK.pages[1].size.w === 595 && !nbK.pages[1].kenar && nbK.pages[3].size.w === 595 && nbK.pages[1].strokes[0].points[0][0] === 10);
+dene("PDF ve şablon görselli sayfalar genişler", nbK.pages[0].size.w === 795 && nbK.pages[2].size.w === 795);
+dene("kenardan önce sürüm alınır (zorla, değişiklikten önceki hâl)", surumler.length === 1 && surumler[0].zorla === true && surumler[0].veri.pages[0].size.w === 595);
+sonuc = ST.kenarAyarla("nK", "k1", { sag: 200 }, true);
+dene("değişmeyen boşlukta sürüm ve kayıt yok", sonuc.uygulanan === 0 && surumler.length === 1);
+sonuc = ST.kenarAyarla("nK", "k2", { sag: 200 }, false);
+dene("tek desenli sayfaya kenar: hiçbir şey değişmez", sonuc.uygulanan === 0 && sonuc.atlanan === 1 && nbK.pages[1].size.w === 595);
+
+// duplicatePage: sesli yazı yeni sesi gösterir
+const nbD = { id: "nD", title: "D", updatedAt: 1, pages: [structuredClone(sesliSayfa)] };
+ST.notebooks.push(nbD);
+const kopyaId = ST.duplicatePage("nD", "pS");
+const dk = nbD.pages.find((p) => p.id === kopyaId);
+dene("Sayfayı Çoğalt: sesli yazı kopyadaki sesi gösterir", dk && dk.strokes[0].ses === dk.objects.find((o) => o.kind === "audio").id && dk.strokes[0].ses !== "a1");
+dene("Sayfayı Çoğalt: kendine bağlantı kopyaya, defter aynı", dk.objects[1].baglanti.sayfa === dk.id && dk.objects[1].baglanti.defter === "nD");
+
+// sayfayiDeftereAktar (taşı): kart verisi sayfayla gider
+const nbA = { id: "nA2", title: "A", updatedAt: 1, pages: [sayfaYap("t1", { covers: [{ id: "c1", rect: { x: 0, y: 0, w: 10, h: 10 } }] }), sayfaYap("t2")],
+  kartlar: { elle: [{ id: "e1", soru: "s", cevap: "c", pageId: "t1" }], durum: { "o:t1:c1": { aralik: 6 }, "o:t2:c5": { aralik: 2 }, "e:e1": { aralik: 3 } }, haric: [] } };
+const nbB = { id: "nB2", title: "B", updatedAt: 1, pages: [sayfaYap("u1")] };
+ST.notebooks.push(nbA, nbB);
+const tasinanId = ST.sayfayiDeftereAktar("nA2", "t1", "nB2", { tasi: true });
+dene("taşınan sayfa hedefte, kimliği aynı", tasinanId === "t1" && nbB.pages.some((p) => p.id === "t1") && !nbA.pages.some((p) => p.id === "t1"));
+dene("taşınan sayfanın kart ilerlemesi hedefte, kaynakta yalnız kalan sayfanınki",
+  nbB.kartlar && nbB.kartlar.durum["o:t1:c1"].aralik === 6 && nbB.kartlar.durum["e:e1"] && nbB.kartlar.elle.length === 1
+  && !nbA.kartlar.durum["o:t1:c1"] && nbA.kartlar.durum["o:t2:c5"] && nbA.kartlar.elle.length === 0);
+const kopyaAktar = ST.sayfayiDeftereAktar("nD", "pS", "nB2", { tasi: false });
+const ak = nbB.pages.find((p) => p.id === kopyaAktar);
+dene("başka deftere kopya: sesli yazı ve kendine bağlantı kopyayı gösterir", ak && ak.strokes[0].ses === ak.objects[0].id && ak.objects[1].baglanti.sayfa === ak.id && ak.objects[1].baglanti.defter === "nB2");
+
+// sessizYaz: updatedAt değişmez, sürüm alınmaz, yine diske yazılır
+const nbS = { id: "nS", title: "S", updatedAt: 111, pages: [sayfaYap("s1")] };
+ST.notebooks.push(nbS);
+let degisimSayisi = 0;
+ST.addEventListener("change", () => { degisimSayisi++; });
+const surumOnce = surumler.length, yaziOnce = yazilan.length;
+ST.sessizYaz("nS", (n) => { n.kartlar = { elle: [], durum: { "o:s1:c": { aralik: 1 } }, haric: [] }; });
+dene("puan kaydı defterin düzenlenme tarihini değiştirmez, change yaymaz", nbS.updatedAt === 111 && degisimSayisi === 0);
+await new Promise((r) => setTimeout(r, 650));
+dene("puan kaydı 500 ms içinde diske yazılır, sürüm alınmaz",
+  (() => { const nS = yazilan.slice(yaziOnce).filter((y) => y.kayit.id === "nS"); return nS.length === 1 && nS[0].kayit.kartlar.durum["o:s1:c"] && nS[0].kayit.updatedAt === 111; })()
+  && surumler.slice(surumOnce).every((s) => s.veri.id !== "nS"));
+ST.sessizYaz("nS", (n) => { n.kartlar.durum["o:s1:c"].aralik = 2; });
+await ST.flush();
+dene("arka plana geçince (flush) bekleyen puan kaydı yazılır", yazilan.at(-1).kayit.kartlar.durum["o:s1:c"].aralik === 2);
+for (const t of ST.saveTimers.values()) clearTimeout(t);
+
 // ── 3.6 planlayıcı ──
 const t = (s) => PL.tarihCoz(s);
 dene("ISO hafta: 4 Oca 2027 = 1", PL.isoHafta(t("2027-01-04")) === 1);

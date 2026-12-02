@@ -2,7 +2,7 @@
 // her sayfa kendi şablonunu, boyutunu, çizimini, nesnelerini ve örtülerini taşır.
 import { db } from "./db.js";
 import { surumAl, surumVarliklari, surumleriSil } from "./surum.js";
-import { cizgiAyari, sayfaKopyasi, baglantilariYonlendir, kenarUygula } from "./sayfaislem.js";
+import { cizgiAyari, sayfaKopyasi, baglantilariYonlendir, kenarUygula, kenarUygulanabilir, kenarAyni, kartVerisiniTasi } from "./sayfaislem.js";
 import { planlayiciSayfalari } from "./planlayici.js";
 
 export const A4 = { w: 595, h: 842 };
@@ -396,12 +396,26 @@ class Store extends EventTarget {
     this.emit("change", { notebookId });
   }
 
-  persist(notebook, immediate = false) {
+  /**
+   * Defterin içeriği sayılmayan veriyi yazar (bilgi kartı puanı gibi): `updatedAt` değişmez
+   * (defter "Düzenlenme" sırasında başa çıkmaz, "bugün düzenlenen"e girmez), sürüm alınmaz,
+   * "change" yayılmaz. Kayıt yine 500 ms içinde diske gider; uygulama arka plana geçince flush yazar.
+   * Bekleyen olağan bir kayıt varsa ona dokunulmaz: o da bütün defteri (bu veriyle) yazacak.
+   */
+  sessizYaz(notebookId, change) {
+    const notebook = this.notebook(notebookId);
+    if (!notebook) return;
+    change(notebook);
+    if (this.saveTimers.has(notebook.id)) return;
+    this.persist(notebook, false, { surum: false });
+  }
+
+  persist(notebook, immediate = false, { surum = true } = {}) {
     const existing = this.saveTimers.get(notebook.id);
     if (existing) clearTimeout(existing);
     const save = () => {
       this.saveTimers.delete(notebook.id);
-      db.put("notebooks", notebook).then(() => surumAl(notebook)).catch((error) => {
+      db.put("notebooks", notebook).then(() => (surum ? surumAl(notebook) : false)).catch((error) => {
         console.error("Kaydedilemedi", error);
         this.emit("error", "Defter kaydedilemedi: " + error.message);
       });
@@ -479,10 +493,16 @@ class Store extends EventTarget {
     const sayfa = kaynak.pages.find((p) => p.id === pageId);
     if (!sayfa) return null;
     if (tasi && kaynak.pages.length <= 1) return null;
-    const yeni = tasi ? structuredClone(sayfa) : sayfaKopyasi(sayfa, uid);
-    this.mutate(hedefId, (n) => { n.pages.splice(konum === "bas" ? 0 : n.pages.length, 0, yeni); }, true);
+    const yeni = tasi ? structuredClone(sayfa) : sayfaKopyasi(sayfa, uid, { hedefDefter: hedefId });
+    // Taşımada bilgi kartı ilerlemesi (örtü kartları, o sayfaya bağlı elle kartlar) sayfayla gider:
+    // önce hedefe yazılıp kaydedilir, sonra kaynaktan silinir (kayıt sırası sayfanınkiyle aynı).
+    const kartKopya = tasi && kaynak.kartlar ? structuredClone(kaynak.kartlar) : null;
+    this.mutate(hedefId, (n) => {
+      n.pages.splice(konum === "bas" ? 0 : n.pages.length, 0, yeni);
+      if (kartKopya) kartVerisiniTasi({ kartlar: kartKopya }, n, pageId);
+    }, true);
     if (tasi) {
-      this.mutate(kaynakId, (n) => { n.pages = n.pages.filter((p) => p.id !== pageId); }, true);
+      this.mutate(kaynakId, (n) => { n.pages = n.pages.filter((p) => p.id !== pageId); kartVerisiniTasi(n, { kartlar: {} }, pageId); }, true);
       for (const n of this.notebooks) {
         if (baglantilariYonlendir(n, kaynakId, hedefId, pageId)) { this.persist(n, true); this.emit("change", { notebookId: n.id }); }
       }
@@ -505,14 +525,26 @@ class Store extends EventTarget {
   /**
    * Kenar boşluğu / PDF yanına not alanı (3.8). `kenar` = { sol, sag, ust, alt } nokta.
    * `all` ise bütün sayfalara aynı boşluk (PDF'li defterde her sayfanın yanına not alanı).
+   *
+   * Yalnız PDF ya da şablon görseli olan sayfalara uygulanır (bkz. kenarUygulanabilir): desenli
+   * sayfalar atlanır, sayısı `atlanan`da döner. Geri Al bu değişikliği tutmuyor (geçmişteki adımlar
+   * eski koordinatta); onun yerine değişiklikten ÖNCE defterin bir kopyası Sürüm Geçmişi'ne alınır.
+   * Kopya şimdiki hâlin anlık klonundan: surumAl beklemeden yazsa bile değişiklik kopyaya karışmaz.
+   * Döner: { uygulanan, atlanan }.
    */
   kenarAyarla(notebookId, pageId, kenar, all = false) {
-    this.mutate(notebookId, (notebook) => {
-      for (const page of notebook.pages) {
-        if (!all && page.id !== pageId) continue;
-        kenarUygula(page, kenar);
-      }
-    }, true);
+    const notebook = this.notebook(notebookId);
+    if (!notebook) return { uygulanan: 0, atlanan: 0 };
+    const hedefler = notebook.pages.filter((p) => all || p.id === pageId);
+    const uygun = hedefler.filter((p) => kenarUygulanabilir(p, kenar));
+    const degisen = new Set(uygun.filter((p) => !kenarAyni(p, kenar)).map((p) => p.id));
+    if (degisen.size) {
+      surumAl(structuredClone(notebook), { zorla: true, neden: "kenar boşluğundan önce" }).catch(() => {});
+      this.mutate(notebookId, (n) => {
+        for (const page of n.pages) if (degisen.has(page.id)) kenarUygula(page, kenar);
+      }, true);
+    }
+    return { uygulanan: degisen.size, atlanan: hedefler.length - uygun.length };
   }
 
   addPDFPages(notebookId, index, assetId, sizes) {
@@ -531,11 +563,8 @@ class Store extends EventTarget {
     this.mutate(notebookId, (notebook) => {
       const index = notebook.pages.findIndex((p) => p.id === pageId);
       if (index < 0) return;
-      const copy = structuredClone(notebook.pages[index]);
-      copy.id = uid();
-      copy.strokes.forEach((s) => { s.id = uid(); });
-      copy.objects.forEach((o) => { o.id = uid(); });
-      copy.covers.forEach((c) => { c.id = uid(); });
+      // sayfaKopyasi: kimlikler yenilenir, sesli yazı (stroke.ses) ve sayfanın kendine bağlantısı kopyaya çevrilir.
+      const copy = sayfaKopyasi(notebook.pages[index], uid, { hedefDefter: notebookId });
       notebook.pages.splice(index + 1, 0, copy);
       newId = copy.id;
     });

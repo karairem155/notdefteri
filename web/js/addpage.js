@@ -3,7 +3,7 @@
 import { store, PAPER_STYLES, PAGE_SIZES, pageSizeKey, uid } from "./store.js";
 import { h, svgIcon, openModal, closeModal, actionSheet, promptDialog, toast, pickFile } from "./ui.js";
 import { drawPaper, pdfPageSizes } from "./paper.js";
-import { BIRIMLER, MM_NOKTA, OZEL_SINIR_MM, CIZGI_SINIR, olcuNoktaya, noktadanOlcu, kenarOku, kenarVar, arkaAlan } from "./sayfaislem.js";
+import { BIRIMLER, MM_NOKTA, OZEL_SINIR_MM, CIZGI_SINIR, olcuNoktaya, noktadanOlcu, kenarOku, kenarVar, arkaAlan, kenarIcerikli } from "./sayfaislem.js";
 import { AYLAR, planlayiciSayfaSayisi } from "./planlayici.js";
 
 /** Görseli küçültüp (en uzun kenar maxDim) blob olarak verir. */
@@ -194,6 +194,15 @@ function boyutSecici(size, varsayilanAnahtar, label = "Sayfa boyutu") {
   };
   doldur(sec.value === "ozel" && size ? size : PAGE_SIZES[sec.value] || PAGE_SIZES.a4);
   let sonHazir = sec.value === "ozel" ? null : sec.value;
+  // Sayfanın şu anki ölçüsü hazır ölçü değilse "Özel ölçü" olarak gelir. 50–600 mm dışında olabilir
+  // (ör. PDF'ten gelen küçük/büyük sayfa): kutulara dokunulmadıkça o ölçü olduğu gibi kabul edilir,
+  // yoksa "Ekle" sessizce hiçbir şey yapmıyordu. Var olan sayfayla aynı ölçü sınırı daha çok zorlamaz.
+  const mevcut = sec.value === "ozel" && size ? { w: size.w, h: size.h } : null;
+  const mevcutMu = () => {
+    if (!mevcut) return false;
+    const o = noktadanOlcu(mevcut, birim);
+    return sayiOku(en.value) === o.en && sayiOku(boy.value) === o.boy;
+  };
   const birimler = birimSecimi(birim, (yeni, eski) => {
     const s = olcuNoktaya(sayiOku(en.value), sayiOku(boy.value), eski);
     birim = yeni;
@@ -212,7 +221,7 @@ function boyutSecici(size, varsayilanAnahtar, label = "Sayfa boyutu") {
     h("label", { class: "olcu-alan" }, h("span", {}, "Boy"), boy),
     birimler, cevir);
   function denetle() {
-    if (sec.value !== "ozel") { uyari.textContent = ""; return true; }
+    if (sec.value !== "ozel" || mevcutMu()) { uyari.textContent = ""; return true; }
     const ok = !!olcuNoktaya(sayiOku(en.value), sayiOku(boy.value), birim);
     const b = BIRIMLER[birim];
     uyari.textContent = ok ? "" : `Her kenar ${sayiYaz(OZEL_SINIR_MM.enAz / b.mm, b.ondalik)} ile ${sayiYaz(OZEL_SINIR_MM.enCok / b.mm, b.ondalik)} ${b.ad} arasında olmalı.`;
@@ -231,6 +240,7 @@ function boyutSecici(size, varsayilanAnahtar, label = "Sayfa boyutu") {
     el,
     deger() {
       if (sec.value !== "ozel") return PAGE_SIZES[sec.value] || null;
+      if (mevcutMu()) return { ...mevcut };
       return denetle() ? olcuNoktaya(sayiOku(en.value), sayiOku(boy.value), birim) : null;
     }
   };
@@ -248,7 +258,7 @@ export function openPageSizeSheet(notebookId, page, onDone) {
 
   const uygula = () => {
     const size = secim.deger();
-    if (!size) return;   // özel ölçü geçersiz: uyarı pencerede yazıyor
+    if (!size) { toast("Sayfa boyutu geçersiz: özel ölçüyü düzelt ya da hazır bir ölçü seç"); return; }
     closeModal();
     const atlanan = store.resizePage(notebookId, page.id, size, hepsi.deger);
     if (atlanan) toast(`${atlanan} PDF sayfası kendi ölçüsünde kaldı`);
@@ -338,7 +348,27 @@ export function openCizgiSheet(notebookId, page, onDone) {
 
 // ── Kenar boşluğu / PDF yanına not alanı (3.8) ─────────────────────────────
 
+/**
+ * Kenar boşluğu yalnız PDF ya da şablon görseli olan sayfalara eklenir (sayfaislem.kenarUygulanabilir):
+ * desenli sayfada desen yeni boyda yeniden çiziliyor, kayan yazı çizgilerin arasına düşüyordu.
+ * Desenli sayfada pencere açılmaz; eski sürümde eklenmiş boşluk varsa yalnız kaldırılabilir.
+ * `onDone` yalnız gerçekten bir sayfa değiştiyse çağrılır (editör o zaman Geri Al geçmişini sıfırlar).
+ */
 export function openKenarSheet(notebookId, page, onDone) {
+  if (!kenarIcerikli(page)) {
+    if (!kenarVar(page)) {
+      toast("Kenar boşluğu yalnız PDF ya da şablon görseli olan sayfalara eklenir");
+      return;
+    }
+    actionSheet("Kenar Boşluğu", [
+      { title: "Boşluğu Kaldır", onSelect: () => {
+        const { uygulanan } = store.kenarAyarla(notebookId, page.id, {}, false);
+        if (uygulanan) toast("Boşluk kaldırıldı; önceki hâli Sürüm Geçmişi'nde");
+        if (uygulanan && onDone) onDone();
+      } }
+    ]);
+    return;
+  }
   let birim = BIRIMLER[store.settings.olcuBirimi] ? store.settings.olcuBirimi : "mm";
   const eski = kenarOku(page);
   const ic = arkaAlan(page);   // içerik alanı (PDF / şablonun kendi ölçüsü)
@@ -377,9 +407,10 @@ export function openKenarSheet(notebookId, page, onDone) {
   const uygula = () => {
     if (!sema()) return;
     closeModal();
-    store.kenarAyarla(notebookId, page.id, deger, hepsi.deger);
-    if (hepsi.deger) toast("Kenar boşluğu bütün sayfalara uygulandı");
-    if (onDone) onDone();
+    const { uygulanan, atlanan } = store.kenarAyarla(notebookId, page.id, deger, hepsi.deger);
+    if (atlanan) toast(`Kenar boşluğu ${uygulanan} sayfaya uygulandı; desenli ${atlanan} sayfa atlandı (yazı çizgilerden kaymasın diye)`);
+    else if (hepsi.deger && uygulanan) toast(`Kenar boşluğu ${uygulanan} sayfaya uygulandı`);
+    if (uygulanan && onDone) onDone();
   };
   sema();
   openModal(h("div", { class: "sheet-page" },
@@ -394,9 +425,11 @@ export function openKenarSheet(notebookId, page, onDone) {
         h("div", { class: "kenar-girdiler" }, ...kenarlar.map(([k, ad]) => h("label", { class: "olcu-alan" }, h("span", {}, ad), girdiler[k])), birimler),
         uyari,
         h("div", { class: "sheet-colorbar" }, h("span", {}, "Bütün sayfalara uygula"), hepsi.el),
-        h("div", { class: "note" }, page.pdf
-          ? "PDF sayfası kendi ölçüsünde kalır; eklenen boşluk sayfanın deseniyle (Şablonu Değiştir'den seçilir) not alanı olur. Yazıların PDF'le birlikte kayar."
-          : "Sayfa boşluk kadar büyür; yazılar, nesneler ve örtüler yerinden oynamaz, boşlukla birlikte kayar. Boşluk küçülünce dışarıda kalan yazı silinmez, boşluk yeniden açılınca görünür.")))
+        h("div", { class: "note" }, (page.pdf
+          ? "PDF sayfası kendi ölçüsünde kalır; eklenen boşluk sayfanın deseniyle (Şablonu Değiştir'den seçilir) not alanı olur. Yazıların PDF'le birlikte kayar, PDF'e göre yeri değişmez."
+          : "Şablon görseli kendi ölçüsünde kalır, sayfa boşluk kadar büyür; yazılar, nesneler ve örtüler görselle birlikte kayar, görsele göre yerleri değişmez.") +
+          " Boşluk küçülünce dışarıda kalan yazı silinmez, boşluk yeniden açılınca görünür. Bütün sayfalara uygularken desenli sayfalar atlanır." +
+          " Geri Al bu değişikliği geri almaz ve defterin Geri Al geçmişi sıfırlanır; uygulamadan önce defterin bir kopyası Sürüm Geçmişi'ne alınır.")))
   ));
 }
 
@@ -498,7 +531,7 @@ export function openAddPageSheet(notebookId, currentIndex, onAdded) {
   function add() {
     if (!state.selection) return;
     const size = boyutSecimi.deger();
-    if (!size) return;   // özel ölçü geçersiz: uyarı boyut satırında
+    if (!size) { toast("Sayfa boyutu geçersiz: özel ölçüyü düzelt ya da hazır bir ölçü seç"); return; }
     const id = store.addPage(notebookId, state.insertIndex, state.selection, { size, cizgi: state.cizgi });
     if (id && state.bg) store.setPageColor(notebookId, id, state.bg, false);
     closeModal();
@@ -541,7 +574,7 @@ export function openAddPageSheet(notebookId, currentIndex, onAdded) {
     }
     function planlayiciEkle() {
       const size = boyutSecimi.deger();
-      if (!size) return;
+      if (!size) { toast("Sayfa boyutu geçersiz: özel ölçüyü düzelt ya da hazır bir ölçü seç"); return; }
       const sonuc = store.planlayiciEkle(notebookId, state.insertIndex, { ...plan, size });
       if (sonuc && state.bg) {
         const ids = new Set(store.notebook(notebookId).pages.slice(state.insertIndex, state.insertIndex + sonuc.adet).map((p) => p.id));

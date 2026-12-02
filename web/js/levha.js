@@ -38,6 +38,10 @@ export function levhaAc({ baslik, alt = "", yer = "sol", sinif = "", sag = [], g
     kapat();
   };
   document.addEventListener("keydown", tus, true);
+  // Levha document.body'de: açıkken adres değişirse (geri hareketi, kütüphaneye dönüş) perde yeni
+  // ekranın üstünde kalmasın.
+  const adresDegisti = () => kapat();
+  window.addEventListener("hashchange", adresDegisti);
   document.body.append(perde);
   requestAnimationFrame(() => perde.classList.add("in"));
   let kapandi = false;
@@ -45,6 +49,7 @@ export function levhaAc({ baslik, alt = "", yer = "sol", sinif = "", sag = [], g
     if (kapandi) return;
     kapandi = true;
     document.removeEventListener("keydown", tus, true);
+    window.removeEventListener("hashchange", adresDegisti);
     perde.classList.remove("in");
     perde.classList.add("cikis");
     setTimeout(() => perde.remove(), 200);

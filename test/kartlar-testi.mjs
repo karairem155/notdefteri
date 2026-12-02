@@ -123,5 +123,15 @@ dene("yer işaretleri: ad ve tür rengi", yerIsaretleri.length === 2 && yerIsare
 dene("uzun başlık 80 harfte kesilir", IC.yazidanBaslik({ size, objects: [metin(10, "x".repeat(200))] }).length === 80);
 dene("eski sayfa (objects yok) sorun çıkarmaz", IC.icindekilerListesi({ pages: [{ id: "z", size }] }, null).basliklar.length === 0);
 
+// ---------- puanlama defteri "düzenlenmiş" saymaz; levha adres değişince kapanır ----------
+// (kartlar.js / levha.js DOM'a bağlı: kaynaktan denetlenir; store.sessizYaz'ın davranışı sayfa-paketi-testi'nde.)
+const kartlarSrc = fs.readFileSync(path.join(kok, "web", "js", "kartlar.js"), "utf8");
+const puanGovde = kartlarSrc.slice(kartlarSrc.indexOf("const puanVer"), kartlarSrc.indexOf("const ozet = ()"));
+dene("puan ilerleme yazısıyla kaydedilir (store.mutate değil)", /ilerlemeYaz\(/.test(puanGovde) && !/veriYaz\(|store\.mutate/.test(puanGovde));
+dene("ilerleme yazısı store.sessizYaz kullanır", /function ilerlemeYaz[\s\S]{0,200}store\.sessizYaz\(nbId/.test(kartlarSrc));
+const levhaSrc = fs.readFileSync(path.join(kok, "web", "js", "levha.js"), "utf8");
+dene("levha hashchange'te kapanır ve dinleyiciyi bırakır",
+  /addEventListener\("hashchange", adresDegisti\)/.test(levhaSrc) && /removeEventListener\("hashchange", adresDegisti\)/.test(levhaSrc));
+
 console.log(hata ? `\n${hata} hata` : "\nHepsi geçti");
 process.exit(hata ? 1 : 0);
