@@ -1,0 +1,22 @@
+/* Kalem paketi (ink.js, panels.js kalem/kement bölümleri). apple.css'e eklenmez: paralel işlerle çakışmasın. */
+
+/* Uç önizlemesi (hover): havadaki Apple Pencil'ın altında seçili ucun izi. Boyu, rengi ve konumu
+   ink.js hoverGoster / hoverGorunumu'nden (sayfa biriminde, sayfa katmanının içinde) gelir.
+   Dokunulmaz; yalnız opaklık geçişi var, transform anında (gecikme hissi olmasın). */
+.page-stack > .kalem-hover {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 6;
+  pointer-events: none;
+  box-sizing: border-box;
+  opacity: 0;
+  transition: opacity 0.12s ease-out;
+  will-change: transform;
+}
+.page-stack > .kalem-hover.gorunur { opacity: 1; }
+
+/* Kalem paneli > Kaligrafi: uç açısının küçük resmi (açıyla döner, kontrastla incelir). */
+.kg-deger { display: inline-flex; align-items: center; gap: 8px; }
+.kg-uc-kutu { width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; }
+.kg-uc-ornek { display: block; width: 20px; height: 3px; border-radius: 1px; background: currentColor; opacity: 0.85; transition: transform 0.08s linear; }

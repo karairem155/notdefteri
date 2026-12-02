@@ -1,7 +1,7 @@
 // Sol kenar panelleri (tasarım ekranları): Kalem Ayarları, Silgi Ayarları, Şekiller ve Cetvel,
 // Seçim, Favoriler, Renk Seçici. Editör bir `ctx` verir; paneller durumu oradan okur/yazar.
 import { h, svgIcon, toast, promptDialog, actionSheet, pressable, popoverMenu, confirmDialog } from "./ui.js";
-import { DESENLER, CIZGILI_UCLAR } from "./ink.js";
+import { DESENLER, CIZGILI_UCLAR, KEMENT_TURLERI, kementSuzgeci, kaligrafiAyari } from "./ink.js";
 import { EZBER_STILLERI, BANT_RENKLERI } from "./ortu.js";
 
 export const WIDTH_PRESETS = [1.2, 2, 3.2, 4.8, 8];          // mm karşılığı: 0.3 0.5 0.8 1.2 2.0
@@ -138,7 +138,7 @@ function colorRow(label, color, onOpen) {
 
 // ---------- Kalem Ayarları ----------
 
-const UCLAR = [["pen", "Jel"], ["fineliner", "Fineliner"], ["dolma", "Dolma"], ["firca", "Fırça"], ["pencil", "Kurşun"], ["highlighter", "Fosforlu"], ["desen", "Desen"], ["frosted", "Buzlu"]];
+const UCLAR = [["pen", "Jel"], ["fineliner", "Fineliner"], ["dolma", "Dolma"], ["kaligrafi", "Kaligrafi"], ["firca", "Fırça"], ["pencil", "Kurşun"], ["highlighter", "Fosforlu"], ["desen", "Desen"], ["frosted", "Buzlu"]];
 const HOLD_NAMES = ["Devre dışı", "Kısa", "Varsayılan", "Uzun"];
 const HOLD_VALUES = [0, 350, 600, 950];
 
@@ -189,6 +189,36 @@ export function penPanel(ctx) {
         h("button", { type: "button", class: "desen-hucre ekle", onTap: async () => { await ctx.fircaIceAktar(); build(); } }, svgIcon("plus", 22), h("span", {}, "Fırça ekle"))),
       h("div", { class: "sp-row-sub", style: { marginTop: "6px" } }, "Kendi fırçanı ekle: saydam arka planlı bir PNG (damla, yıldız, el çizimi bir şekil) seç; çizgi boyunca basılır.")
     ];
+  };
+
+  /**
+   * Kaligrafi ucu: uç açısı (düz kesik ucun kâğıttaki duruşu) ve kontrast (ince ile kalın yerin farkı).
+   * Yeni çizgilere uygulanır; yazılmış çizgi kendi açısını taşır, ayar değişince bozulmaz.
+   */
+  const kaligrafiAyarlari = (onizle) => {
+    if (ctx.tool().tool !== "kaligrafi") return [];
+    const k = kaligrafiAyari({});
+    const aciDeger = h("span", { class: "sp-value" }, Math.round(k.aci) + "°");
+    const kontrastDeger = h("span", { class: "sp-value" }, "%" + Math.round(k.kontrast * 100));
+    // Ucun küçük resmi: açıyla döner, kontrastla incelir.
+    const uc = h("span", { class: "kg-uc-ornek", "aria-hidden": "true" });
+    const ucCiz = (a) => { uc.style.transform = `rotate(${a.aci}deg)`; uc.style.height = Math.max(1.5, 18 * (1 - a.kontrast)) + "px"; };
+    ucCiz(k);
+    const yaz = (degisen) => {
+      const yeni = { ...kaligrafiAyari({}), ...degisen };
+      ctx.store.setSetting("kaligrafi", yeni);
+      aciDeger.textContent = Math.round(yeni.aci) + "°";
+      kontrastDeger.textContent = "%" + Math.round(yeni.kontrast * 100);
+      ucCiz(yeni);
+      onizle();
+    };
+    return [grup(
+      h("div", { class: "sp-kaydir kg-satir" },
+        h("div", { class: "sp-label-row" }, h("span", {}, "Uç açısı"), h("span", { class: "kg-deger" }, h("span", { class: "kg-uc-kutu" }, uc), aciDeger)),
+        slider({ min: 0, max: 175, step: 5, value: Math.round(k.aci), label: "Uç açısı", onInput: (v) => yaz({ aci: v }) })),
+      kaydirSatiri("Kontrast", kontrastDeger, slider({ min: 0, max: 95, step: 5, value: Math.round(k.kontrast * 100), label: "Kontrast",
+        onInput: (v) => yaz({ kontrast: v / 100 }) })),
+      h("div", { class: "sp-row-sub" }, "Düz kesik uç: uca dik giden çizgi kalın, uç yönünde giden ince olur. Kontrast arttıkça ince yerler incelir."))];
   };
 
   /** PDF'te satıra hizalama ve fosforlunun kalınlık aralığı. */
@@ -316,7 +346,8 @@ export function penPanel(ctx) {
       grup(
         toggleRow("Basınç Hassasiyeti", "Kalem baskısına göre kalınlık ayarla.", !!s.pressureWidth, (v) => { ctx.store.setSetting("pressureWidth", v); onizle(); }),
         ...pdfAyarlari(),
-        toggleRow("Daireyle Seç", "Yazının çevresine halka çizip kalemi kaldırınca yanında Seç çıkar; dokunursan halka silinir, içindekiler seçilir.", s.daireSecim !== false, (v) => ctx.store.setSetting("daireSecim", v))),
+        toggleRow("Daireyle Seç", "Yazının çevresine halka çizip kalemi kaldırınca yanında Seç çıkar; dokunursan halka silinir, içindekiler seçilir.", s.daireSecim !== false, (v) => ctx.store.setSetting("daireSecim", v)),
+        toggleRow("Uç Önizlemesi", "Apple Pencil kâğıda değmeden üstünde gezerken ucun ineceği yeri, rengini ve boyunu gösterir (iPad Pro M2 ve sonrası). Dokununca kaybolur.", s.hoverOnizleme !== false, (v) => ctx.store.setSetting("hoverOnizleme", v))),
       grup(
         h("div", { class: "sp-satir" },
           h("div", { class: "sp-label-row" }, h("span", {}, "Şekil için basılı tut"), h("span", { class: "sp-value" }, HOLD_NAMES[holdIndex])),
@@ -330,11 +361,14 @@ export function penPanel(ctx) {
           h("div", { class: "sp-row-sub" }, "El titremesini yumuşatır; yüksek seviyede çizgi daha akıcı olur."))));
     const yazmaBaslik = h("button", { class: "kp-katlanir-baslik" + (yazmaAcik ? " acik" : ""), type: "button", "aria-expanded": String(yazmaAcik), "aria-controls": "kp-yazma-ayarlari",
       onTap: () => { yazmaAcik = !yazmaAcik; try { localStorage.setItem("notdefteri.yazmaAyarlariAcik", yazmaAcik ? "1" : "0"); } catch (_) { /* özel kip */ } yazmaGovde.hidden = !yazmaAcik; yazmaBaslik.classList.toggle("acik", yazmaAcik); yazmaBaslik.setAttribute("aria-expanded", String(yazmaAcik)); if (yazmaAcik) yazmaBaslik.scrollIntoView({ block: "start", behavior: "smooth" }); } },
-      h("span", {}, "Yazma ayarları"), h("span", { class: "sp-row-sub" }, "Basınç, PDF'te hizalama, daireyle seç, şekil, stabilizatör"), svgIcon("down", 18));
+      h("span", {}, "Yazma ayarları"), h("span", { class: "sp-row-sub" }, "Basınç, PDF'te hizalama, daireyle seç, uç önizlemesi, şekil, stabilizatör"), svgIcon("down", 18));
     const ucSec = (k) => {
       if (k === tool.tool) return;
       if (k === "frosted") { ctx.buzlu(); build(); return; }
-      ctx.setTool(k === "desen" ? { tool: k, desen: tool.desen || "kalp", width: Math.max(6, Math.min(30, tool.width * 3)) } : { tool: k }); build();
+      // Kaligrafi ucu geniş olunca anlamlı: ince jelden gelince kalınlık iki katına (5–12) çıkar.
+      ctx.setTool(k === "desen" ? { tool: k, desen: tool.desen || "kalp", width: Math.max(6, Math.min(30, tool.width * 3)) }
+        : k === "kaligrafi" ? { tool: k, width: tool.width >= 5 && tool.width <= 12 ? tool.width : Math.max(5, Math.min(12, tool.width * 2)) }
+        : { tool: k }); build();
     };
     // Uçlar gerçek kalem çizimleriyle, yan yana; seçili olan yukarı kalkar.
     const uclar = h("div", { class: "kp-uclar", role: "group", "aria-label": "Uç tipi" }, ...UCLAR.map(([k, ad]) =>
@@ -349,6 +383,7 @@ export function penPanel(ctx) {
       ...(buzlu ? buzluAyarlari() : [
         grup(h("div", { class: "sp-satir" }, renkSatiri(tool))),
         ...desenSecici(),
+        ...kaligrafiAyarlari(onizle),
         grup(
           h("div", { class: "sp-kaydir" },
             h("div", { class: "sp-label-row" }, h("span", {}, "Kalınlık"), widthValue),
@@ -491,8 +526,44 @@ export function selectionPanel(ctx) {
     row("pen", "Renk Değiştir", "Seçilen içeriğin rengini değiştir", () => ctx.openColor({ onPick: sel.recolor, title: "Seçim Rengi" })),
     row("layerUp", "Öne Al", "Bir katman öne getir", sel.front),
     row("layerDown", "Arkaya Gönder", "Bir katman arkaya gönder", sel.back),
+    sel.cevirX ? row("rotate", "Yatay Çevir", "Sağı sola aynala", sel.cevirX) : null,
+    sel.cevirY ? row("rotate", "Dikey Çevir", "Altı üste aynala", sel.cevirY) : null,
     sel.duzenle ? row("text", "Yazıyı Düzenle", "Boyu, satırı ve aralığı eşitle", sel.duzenle) : null),
     grup(row("trash", "Seçimi Sil", null, sel.remove, "danger")));
+}
+
+// ---------- Kement: neler seçilsin ----------
+
+/**
+ * Kementin süzgeci: işaretli türler seçilir (Goodnotes'taki gibi). Mürekkep = kalemle yazılan her şey,
+ * Fosforlu = vurgular, Şekil = şekil aracı ve basılı tutunca düzelen çizgiler, Nesne = fotoğraf,
+ * çıkartma, yazı kutusu (kementte kalanlar Grupla ile birleşir). Ayar kalıcı: store.settings.kementSuzgec.
+ * ctx: { store, close, nesneDuzenle?: { acik, degistir } }
+ */
+export function kementPanel(ctx) {
+  const body = h("div");
+  const ACIKLAMA = { murekkep: "Kalem, kurşun, fırça, kaligrafi", fosforlu: "Vurgular", sekil: "Şekil aracı ve basılı tutunca düzelen çizgiler", nesne: "Fotoğraf, çıkartma, yazı kutusu (Grupla)" };
+  const build = () => {
+    const suz = kementSuzgeci(ctx.store.settings.kementSuzgec);
+    const hepsi = KEMENT_TURLERI.every(([k]) => suz[k]);
+    const yaz = (k, v) => {
+      // Ayar o anki hâlinden okunur (eski kurulumun düğmesi geç gelirse öbür türü geri açmasın).
+      const yeni = { ...kementSuzgeci(ctx.store.settings.kementSuzgec), [k]: v };
+      // Hepsi kapanırsa kement hiçbir şey seçmez: son açık tür kapatılamıyor.
+      if (!KEMENT_TURLERI.some(([t]) => yeni[t])) { toast("En az bir tür seçili kalmalı"); build(); return; }
+      ctx.store.setSetting("kementSuzgec", yeni);
+      build();
+    };
+    body.replaceChildren(
+      section("Neler seçilsin"),
+      grup(...KEMENT_TURLERI.map(([k, ad]) => toggleRow(ad, ACIKLAMA[k], suz[k], (v) => yaz(k, v)))),
+      hepsi ? null : h("button", { class: "sp-metin-dugme", type: "button", onTap: () => { ctx.store.setSetting("kementSuzgec", null); build(); } }, "Hepsini seç"),
+      ctx.nesneDuzenle ? grup(h("button", { class: "sp-satir-dugme", type: "button", onTap: ctx.nesneDuzenle.degistir }, svgIcon("objects", 20),
+        ctx.nesneDuzenle.acik() ? "Fotoğraf ve nesne düzenlemeyi bitir" : "Fotoğraf ve nesneleri düzenle (taşı, döndür, kes)")) : null,
+      h("p", { class: "sp-dipnot" }, "Yazıyı seçmek için çevresine kementle daire çiz. Kapalı türler kementin içinde kalsa da seçilmez."));
+  };
+  build();
+  return shell({ title: "Kement", icon: "lasso" }, ctx.close, body);
 }
 
 // ---------- Yazıyı düzenle ----------

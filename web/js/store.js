@@ -73,6 +73,7 @@ export const TOOLS = {
   highlighter: { title: "Fosforlu" },
   fineliner: { title: "Fineliner" },
   dolma: { title: "Dolma Kalem" },
+  kaligrafi: { title: "Kaligrafi Kalemi" },
   firca: { title: "Fırça Kalem" },
   desen: { title: "Desen Kalemi" },
   shape: { title: "Şekil" },

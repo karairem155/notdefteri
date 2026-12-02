@@ -6,7 +6,7 @@
 //       yaziDonusumleri(çözüm, ayar) her kaydırmada → çizgi kimliği başına { ax, ay, bx, by, s }.
 //       noktalariDonustur(noktalar, dönüşüm) → yeni noktalar (p' = B + s·(p − A)).
 
-export const YAZAN_UCLAR = new Set(["pen", "fineliner", "dolma", "firca", "pencil"]);
+export const YAZAN_UCLAR = new Set(["pen", "fineliner", "dolma", "firca", "pencil", "kaligrafi"]);
 
 // Gövde ölçüsü: noktaların y değerlerinin %80 − %20 aralığı. Dik bir sapta bu, sapın 0.6'sı;
 // 0.6'ya bölünce yaklaşık x-yüksekliği çıkar (ekranda gösterilen "yazı boyu" bu).
