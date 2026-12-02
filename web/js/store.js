@@ -173,7 +173,9 @@ const DEFAULT_SETTINGS = {
   cubukRengi: "kagit",    // çubuk ve düğme rengi: "lacivert", "kagit", "grafit", "gul" ya da "#rrggbb"
   libraryView: "raf",        // kütüphane: "raf" hepsi bir arada, "karusel" tek tek
   openMode: "page",         // defter açılınca: "page" doğrudan sayfa (kapak tuvalde açılır), "fan" yelpaze ekranı
-  frosted: { blur: 6, thickness: 28, revealOnTap: true }
+  frosted: { blur: 6, thickness: 28, revealOnTap: true },
+  defterSekmeleri: true,     // defter ekranında Chrome sekmesi gibi açık defterler şeridi
+  sesHizi: 1                 // sesli not oynatma hızı: 0.5, 1, 1.5, 2 (son seçilen hatırlanır)
 };
 
 export function uid() {
@@ -322,8 +324,10 @@ class Store extends EventTarget {
   }
 
   /** Sürüm geçmişindeki kopyayı yeni bir defter olarak açar; id'si döner. */
-  surumdenKopya(veri, etiket) {
+  surumdenKopya(veri, etiket, kilit) {
     const kopya = structuredClone(veri);
+    // Kilitli defterin eski (kilitsiz) sürümünden açılan kopya da kilitli olsun: içerik açıkta kalmasın.
+    if (kilit !== undefined) { if (kilit) kopya.kilit = structuredClone(kilit); else delete kopya.kilit; }
     kopya.id = uid();
     kopya.title = `${veri.title} (${etiket})`;
     kopya.isTrashed = false;
@@ -341,8 +345,11 @@ class Store extends EventTarget {
     await this.flush();
     await surumAl(notebook, { zorla: true, neden: "geri dönmeden önce" });
     const temiz = migrateNotebook(structuredClone(veri));
+    // Kilit sürümle değişmez: eski sürüme dönmek kilidi açmasın (ya da kaldırılmış kilidi geri getirmesin).
+    const kilit = notebook.kilit;
     for (const k of Object.keys(notebook)) delete notebook[k];
     Object.assign(notebook, temiz, { id: notebookId, isTrashed: false, updatedAt: Date.now() });
+    if (kilit) notebook.kilit = kilit; else delete notebook.kilit;
     this.persist(notebook, true);
     this.emit("change", { notebookId });
   }

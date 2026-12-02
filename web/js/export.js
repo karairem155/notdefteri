@@ -60,7 +60,8 @@ export function exportPanel(ctx) {
         for (const i of indexes) {
           const canvas = await ctx.renderPage(i, state.quality, { background: true, opaque: true });
           const dataUrl = canvas.toDataURL("image/jpeg", state.quality === 1 ? 0.82 : 0.9);
-          images.push({ data: dataUrlToBytes(dataUrl), width: canvas.width, height: canvas.height, pageW: ctx.pageSize(i).w, pageH: ctx.pageSize(i).h });
+          images.push({ data: dataUrlToBytes(dataUrl), width: canvas.width, height: canvas.height, pageW: ctx.pageSize(i).w, pageH: ctx.pageSize(i).h,
+            index: i, links: ctx.pageLinks ? ctx.pageLinks(i) : [] });
         }
         const blob = buildPdf(images);
         await deliver([new File([blob], `${title}.pdf`, { type: "application/pdf" })]);
@@ -108,7 +109,11 @@ function dataUrlToBytes(dataUrl) {
   return out;
 }
 
-/** Sayfa başına bir JPEG görsel içeren basit PDF (PDF 1.4, DCTDecode). Sayfa boyutu: pt cinsinden sayfa ölçüsü. */
+/**
+ * Sayfa başına bir JPEG görsel içeren basit PDF (PDF 1.4, DCTDecode). Sayfa boyutu: pt cinsinden sayfa ölçüsü.
+ * Bağlantılar (images[i].links: { x, y, w, h, url } ya da { ..., sayfa: defterdeki sıra }) tıklanır
+ * Link açıklaması olarak eklenir; sayfa bağlantısı yalnız hedef sayfa da dışa aktarılıyorsa.
+ */
 export function buildPdf(images) {
   const enc = new TextEncoder();
   const parts = [];
@@ -118,17 +123,31 @@ export function buildPdf(images) {
   const obj = (n, body) => { offsets[n] = length; push(`${n} 0 obj\n`); if (typeof body === "string") push(body); else for (const c of body) push(c); push("\nendobj\n"); };
   push("%PDF-1.4\n%âãÏÓ\n");
   const pageObjs = images.map((_, i) => 3 + i * 3);
+  // Defterdeki sayfa sırası → PDF'teki sayfa nesnesi; açıklamalar sayfalardan sonra numaralanır.
+  const konum = new Map(images.map((img, i) => [img.index, i]));
+  let sonraki = 3 + images.length * 3;
+  const pdfMetni = (t) => String(t).replace(/[^\x20-\x7e]/g, "").replace(/[\\()]/g, (c) => "\\" + c);
+  const sayi = (v) => (Math.round(v * 100) / 100).toString();
+  const acik = images.map((img) => (img.links || []).map((l) => {
+    const rect = `[${sayi(l.x)} ${sayi(img.pageH - l.y - l.h)} ${sayi(l.x + l.w)} ${sayi(img.pageH - l.y)}]`;
+    let eylem = null;
+    if (l.url) eylem = `/A << /S /URI /URI (${pdfMetni(l.url)}) >>`;
+    else if (l.sayfa != null && konum.has(l.sayfa)) eylem = `/Dest [${pageObjs[konum.get(l.sayfa)]} 0 R /Fit]`;
+    return eylem ? { n: sonraki++, govde: `<< /Type /Annot /Subtype /Link /Rect ${rect} /Border [0 0 0] ${eylem} >>` } : null;
+  }).filter(Boolean));
   obj(1, "<< /Type /Catalog /Pages 2 0 R >>");
   obj(2, `<< /Type /Pages /Kids [${pageObjs.map((n) => n + " 0 R").join(" ")}] /Count ${images.length} >>`);
   images.forEach((img, i) => {
     const n = pageObjs[i];
     const w = img.pageW, hgt = img.pageH;
     const content = `q ${w} 0 0 ${hgt} 0 0 cm /Im${i} Do Q`;
-    obj(n, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${w} ${hgt}] /Contents ${n + 1} 0 R /Resources << /XObject << /Im${i} ${n + 2} 0 R >> >> >>`);
+    const annots = acik[i].length ? ` /Annots [${acik[i].map((a) => a.n + " 0 R").join(" ")}]` : "";
+    obj(n, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${w} ${hgt}] /Contents ${n + 1} 0 R /Resources << /XObject << /Im${i} ${n + 2} 0 R >> >>${annots} >>`);
     obj(n + 1, `<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
     obj(n + 2, [`<< /Type /XObject /Subtype /Image /Width ${img.width} /Height ${img.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${img.data.length} >>\nstream\n`, img.data, "\nendstream"]);
   });
-  const count = 3 + images.length * 3;
+  for (const liste of acik) for (const a of liste) obj(a.n, a.govde);
+  const count = sonraki;
   const xref = length;
   push(`xref\n0 ${count}\n0000000000 65535 f \n`);
   for (let i = 1; i < count; i++) push(String(offsets[i]).padStart(10, "0") + " 00000 n \n");

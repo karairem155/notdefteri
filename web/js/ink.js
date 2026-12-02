@@ -509,6 +509,8 @@ export class InkCanvas {
     }
     if (ids.size) this.selection = { ids };
     this.redraw();
+    // Editör kementin kapsadığı nesneleri de bulsun (gruplama): yalnız saklanıyor, seçimi değiştirmiyor.
+    if (!silent) this.sonKement = polygon;
     if (this.options.onSelection && !silent) this.options.onSelection(this.selectionBounds());
   }
 

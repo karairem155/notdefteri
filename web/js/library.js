@@ -10,6 +10,7 @@ import { exportBackup, importBackup } from "./backup.js";
 import { shrinkImage } from "./addpage.js";
 import { pdfPageSizes } from "./paper.js";
 import { navigate } from "./app.js";
+import { kilitli, kilitAcikMi, kilitAc, kilitKur, kilitKaldir, simdiKilitle } from "./kilit.js";
 import { renderBackground } from "./paper.js";
 import { renderStrokesToDataURL } from "./ink.js";
 
@@ -46,7 +47,8 @@ export function renderLibrary(root) {
     if (!search) return source;
     // Ad, etiket, klasör adı ve sayfalardaki yazı kutuları; Türkçe harf farkı yok sayılır.
     const needle = katla(search.trim());
-    return source.filter((n) => katla([n.title, n.folder || "", ...(n.etiketler || [])].join("\n")).includes(needle) || katliYazi(n).includes(needle));
+    // Kilitli defterin yazıları aranmaz (sonuçta görünürdü); adı, klasörü ve etiketleri aranır.
+    return source.filter((n) => katla([n.title, n.folder || "", ...(n.etiketler || [])].join("\n")).includes(needle) || (!kilitli(n) && katliYazi(n).includes(needle)));
   }
 
   // Sayfalardaki yazı kutularının katlanmış metni defter başına saklanıyor: her tuşta
@@ -386,13 +388,15 @@ export function renderLibrary(root) {
     try { if (localStorage.getItem(DEVAM_KAPALI) === `${ilk.id}:${ilk.zaman}`) return null; } catch (_) { /* özel kip */ }
     const n = ilk.notebook;
     const sira = Math.max(0, n.pages.findIndex((p) => p.id === ilk.sayfa));
-    const kapak = coverElement(n.cover, { notebook: n });
-    const serit = h("div", { class: "devam-serit", role: "button", tabindex: "0", "aria-label": `Kaldığın yerden devam et: ${n.title}, ${sira + 1}. sayfa`,
+    // Kilitli defter: kapağın altındaki sayfa ve kalınan sayfa numarası gösterilmez.
+    const kilit = kilitli(n);
+    const kapak = coverElement(n.cover, { notebook: kilit ? null : n });
+    const serit = h("div", { class: "devam-serit", role: "button", tabindex: "0", "aria-label": `Kaldığın yerden devam et: ${n.title}` + (kilit ? ", kilitli" : `, ${sira + 1}. sayfa`),
       onTap: (e) => { dokunusIsaretle(e); openNotebook(n, kapak); } },
       h("div", { class: "devam-kapak" }, kapak),
       h("div", { class: "devam-metin" },
         h("span", { class: "devam-baslik" }, n.title),
-        h("span", { class: "devam-alt" }, `${sira + 1}. sayfa · ${zamanYazisi(ilk.zaman)}`)),
+        h("span", { class: "devam-alt" }, kilit ? `Kilitli · ${zamanYazisi(ilk.zaman)}` : `${sira + 1}. sayfa · ${zamanYazisi(ilk.zaman)}`)),
       h("span", { class: "devam-dugme" }, "Devam et", svgIcon("forward", 14)),
       h("button", { class: "serit-kapat", type: "button", "aria-label": "Gizle", onTap: (e) => {
         e.stopPropagation();
@@ -414,6 +418,11 @@ export function renderLibrary(root) {
     if (fark === 1) return "Dün";
     if (fark < 7) return t.toLocaleDateString("tr-TR", { weekday: "long" });
     return t.toLocaleDateString("tr-TR", t.getFullYear() === simdi.getFullYear() ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" });
+  }
+
+  /** Kilitli defterin kapağının üstündeki buzlu katman ve kilit rozeti. */
+  function kilitKatmani() {
+    return h("div", { class: "kilit-katman", "aria-hidden": "true" }, h("span", { class: "kilit-rozet" }, svgIcon("lock", 20)));
   }
 
   /** Izgaradaki tek hücre: görsel (kapak ya da klasör) ve altında ad + bilgi satırı. */
@@ -444,8 +453,11 @@ export function renderLibrary(root) {
       return [oge, etiket];
     }
     const notebook = hucre.notebook;
-    const cover = coverElement(notebook.cover, { notebook });
-    const oge = h("div", { class: "raf-oge raf-defter", role: "button", tabindex: "0", "aria-label": `${notebook.title}, ${notebook.pages.length} sayfa` }, cover);
+    // Kilitli defter: buzlu cam kapağın altındaki ilk sayfa gösterilmez, kapak buzlanır ve kilit rozeti.
+    const kilit = kilitli(notebook);
+    const cover = coverElement(notebook.cover, { notebook: kilit ? null : notebook });
+    const oge = h("div", { class: "raf-oge raf-defter" + (kilit ? " kilitli" : ""), role: "button", tabindex: "0", "aria-label": `${notebook.title}, ${notebook.pages.length} sayfa${kilit ? ", kilitli" : ""}` }, cover);
+    if (kilit) oge.append(kilitKatmani());
     // Sekmeli defterde kapağın kenarından minik bayraklar görünüyor.
     const sekmeli = notebook.pages.filter((p) => p.sekme);
     if (sekmeli.length) {
@@ -551,6 +563,7 @@ export function renderLibrary(root) {
       }
       const notebook = hucre.notebook;
       const cover = coverElement(notebook.cover);
+      if (kilitli(notebook)) { cover.classList.add("kilitli"); cover.append(kilitKatmani()); }
       cover.append(h("div", { class: "cover-hit" }));   // düz görünmez katman: 3B yüzlerde dokunma kaçmasın
       cell = h("div", { class: "carousel-item" + (secili ? " current" : ""), role: "listitem", dataset: { index: String(index) }, "aria-label": `${notebook.title}, ${notebook.pages.length} sayfa` },
         h("div", { class: "cover-wrap" }, cover),
@@ -774,7 +787,9 @@ export function renderLibrary(root) {
 
   // ---------- defter işlemleri ----------
 
-  function openNotebook(notebook, cover) {
+  async function openNotebook(notebook, cover) {
+    // Kilitli defter: kod kapak animasyonundan önce sorulur (yönlendirme de sorar; burada açılınca sormaz).
+    if (!kilitAcikMi(notebook) && !(await kilitAc(notebook))) return;
     // Kapak burada acilmiyor: defter one dogru gelip editore devrediliyor,
     // kapagi orada aciliyor. Ikisi de acsaydi kapak iki kez acilmis olurdu.
     cover.classList.add("opening");
@@ -830,9 +845,14 @@ export function renderLibrary(root) {
       notebook.cover && notebook.cover.imageAsset && { title: "Kapağı Konumla", onSelect: () => openCoverFit(notebook.id, "cover") },
       notebook.backCover && notebook.backCover.imageAsset && { title: "Arka Kapağı Konumla", onSelect: () => openCoverFit(notebook.id, "backCover") },
       { title: "Klasöre Taşı", onSelect: () => moveToFolderMenu(notebook) },
-      { title: "Sürüm Geçmişi", onSelect: () => surumPenceresi(notebook) },
+      // Kilitliyse önce kod: eski sürümler kilitsiz içeriği gösterebilir.
+      { title: "Sürüm Geçmişi", onSelect: async () => { if (await kilitAc(notebook)) surumPenceresi(notebook); } },
       { title: (notebook.etiketler || []).length ? `Etiketler (${notebook.etiketler.length})` : "Etiket Ekle", onSelect: () => etiketPenceresi(notebook) },
       { title: notebook.isFavourite ? "Favoriden Çıkar" : "Favorilere Ekle", onSelect: () => store.mutate(notebook.id, (n) => { n.isFavourite = !n.isFavourite; }) },
+      ...(kilitli(notebook)
+        ? [kilitAcikMi(notebook) ? { title: "Şimdi Kilitle", onSelect: () => { simdiKilitle(notebook.id); toast("Defter kilitlendi"); render(); } } : null,
+          { title: "Kilidi Kaldır", onSelect: () => kilitKaldir(notebook.id) }]
+        : [{ title: "Kilitle…", onSelect: () => kilitKur(notebook.id) }]),
       { title: "Çöpe At", destructive: true, onSelect: () => { store.mutate(notebook.id, (n) => { n.isTrashed = true; }); toast("Çöp kutusuna taşındı"); } }
     ]);
   }
@@ -852,7 +872,7 @@ export function renderLibrary(root) {
       h("button", { class: "btn small", type: "button", onTap: async () => {
         const veri = await surumVerisi(s.id);
         if (!veri) { toast("Bu kopya okunamadı"); return; }
-        const id = store.surumdenKopya(veri, kisa(s.zaman));
+        const id = store.surumdenKopya(veri, kisa(s.zaman), notebook.kilit || null);
         closeModal();
         toast("Kopya olarak açıldı");
         navigate(`#/n/${id}`);
