@@ -186,6 +186,14 @@ const DEFAULT_SETTINGS = {
   folderParents: {},         // iç içe klasör: klasör adı -> üst klasörün adı (kaydı olmayan kökte)
   akilliKlasorler: [],       // akıllı klasörler: [{ id, ad, kural: { etiketler, etiketKipi, tarih, tarihAlani, favori } }] (kutuphane-kurallari.js)
   kutuphaneSirasi: "duzenleme",   // kütüphane sırası: "duzenleme" | "olusturma" | "ad" (favoriler her sırada önde)
+  // Aşağıdakiler kodda kullanılıyordu ama bu listede olmadığı için load() onları okumuyordu (her açılışta varsayılana dönüyordu).
+  ipuclari: null,            // ipucu.js: { gorulen: { id: true }, kapali }
+  kementSuzgec: null,        // kement türe göre süzgeci: { murekkep, fosforlu, sekil, nesne } (yoksa hepsi seçili)
+  kaligrafi: null,           // kaligrafi ucu: { aci, kontrast }
+  hoverOnizleme: true,       // havadaki Pencil'da uç önizlemesi
+  paletteSeeded: false,      // alt bar paleti favori kalem renkleriyle bir kez dolduruldu mu
+  yazdirmaKagidi: "A4",      // yazdırma kâğıdı
+  disaOrtuler: false,        // dışa aktarma/yazdırmada ezber örtüleri de basılsın mı
   gorunum: "acik",           // arayüz: "acik" | "koyu" | "sistem" (prefers-color-scheme)
   koyuSayfa: false,          // koyu görünümde açık kâğıtlar koyu, koyu mürekkep açık gösterilsin (yalnız ekranda)
   benchCollapsed: false,     // alt tezgahın kalem sırası gizli mi

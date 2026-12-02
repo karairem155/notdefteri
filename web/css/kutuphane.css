@@ -37,18 +37,18 @@ html[data-masa] .screen-paper .secim-cubugu { position: absolute; left: 50%; bot
   display: flex; align-items: center; gap: 2px; max-width: calc(100% - 32px); padding: 6px; border-radius: 999px;
   background: rgba(250, 250, 252, 0.9); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6);
   box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.1), 0 10px 30px rgba(0, 0, 0, 0.16), 0 2px 6px rgba(0, 0, 0, 0.08); }
-.secim-dugme { display: inline-flex; align-items: center; gap: 6px; height: 44px; padding: 0 14px; border: 0; border-radius: 999px; background: transparent;
+.secim-cubugu .secim-dugme { display: inline-flex; align-items: center; gap: 6px; height: 44px; padding: 0 14px; border: 0; border-radius: 999px; background: transparent;
   color: var(--p-vurgu, #172a45); font: inherit; font-size: 15px; font-weight: 500; white-space: nowrap; cursor: pointer; }
-.secim-dugme svg { flex: none; }
-.secim-dugme:active { background: var(--a-dolgu); }
-.secim-dugme:disabled { opacity: 0.35; cursor: default; }
-.secim-dugme.tehlikeli { color: #d70015; }
+.secim-cubugu .secim-dugme svg { flex: none; }
+.secim-cubugu .secim-dugme:active { background: var(--a-dolgu); }
+.secim-cubugu .secim-dugme:disabled { opacity: 0.35; cursor: default; }
+.secim-cubugu .secim-dugme.tehlikeli { color: #d70015; }
 html[data-koyu][data-masa] .screen-paper .secim-cubugu { background: rgba(44, 44, 46, 0.9); box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 10px 30px rgba(0, 0, 0, 0.5); }
-html[data-koyu] .secim-dugme { color: var(--k-vurgu-yazi); }
-html[data-koyu] .secim-dugme.tehlikeli { color: #ff453a; }
+html[data-koyu] .secim-cubugu .secim-dugme { color: var(--k-vurgu-yazi); }
+html[data-koyu] .secim-cubugu .secim-dugme.tehlikeli { color: #ff453a; }
 @media (max-width: 600px) {
-  .secim-dugme { padding: 0 10px; }
-  .secim-dugme span { display: none; }
+  .secim-cubugu .secim-dugme { padding: 0 10px; }
+  .secim-cubugu .secim-dugme span { display: none; }
 }
 
 /* ---------- Toplu etiket: yalnız bazı defterlerde olan etiket ---------- */
