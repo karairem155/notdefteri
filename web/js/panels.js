@@ -1,7 +1,7 @@
 // Sol kenar panelleri (tasarım ekranları): Kalem Ayarları, Silgi Ayarları, Şekiller ve Cetvel,
 // Seçim, Favoriler, Renk Seçici. Editör bir `ctx` verir; paneller durumu oradan okur/yazar.
 import { h, svgIcon, toast, promptDialog, actionSheet, pressable } from "./ui.js";
-import { DESENLER } from "./ink.js";
+import { DESENLER, CIZGILI_UCLAR } from "./ink.js";
 
 export const WIDTH_PRESETS = [1.2, 2, 3.2, 4.8, 8];          // mm karşılığı: 0.3 0.5 0.8 1.2 2.0
 export const HL_PRESETS = [6, 8, 10, 14, 20];
@@ -108,6 +108,25 @@ function colorRow(label, color, onOpen) {
 const UCLAR = [["pen", "Jel"], ["fineliner", "Fineliner"], ["dolma", "Dolma"], ["firca", "Fırça"], ["pencil", "Kurşun"], ["highlighter", "Fosforlu"], ["desen", "Desen"], ["frosted", "Buzlu"]];
 const HOLD_NAMES = ["Devre dışı", "Kısa", "Varsayılan", "Uzun"];
 const HOLD_VALUES = [0, 350, 600, 950];
+
+/** Çizgi türü (düz / kesik / noktalı): kalem ve şekil panelinde aynı seçici. */
+const CIZGI_TURLERI = [["duz", "Düz", ""], ["kesik", "Kesik", "5 4"], ["noktali", "Noktalı", "0.1 4.5"]];
+function cizgiTuruSecici(simdiki, onPick) {
+  const tur = simdiki || "duz";
+  const ornek = (dizi) => {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 34 8");
+    svg.setAttribute("width", "34");
+    svg.setAttribute("height", "8");
+    svg.setAttribute("aria-hidden", "true");
+    svg.innerHTML = `<path d="M3 4H31" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"${dizi ? ` stroke-dasharray="${dizi}"` : ""} fill="none"/>`;
+    return svg;
+  };
+  return h("div", { class: "sp-satir" },
+    h("div", { class: "sp-label-row" }, h("span", {}, "Çizgi"), h("span", { class: "sp-value" }, CIZGI_TURLERI.find(([k]) => k === tur)[1])),
+    h("div", { class: "sp-seg kp-cizgi-turu", role: "group", "aria-label": "Çizgi türü" }, ...CIZGI_TURLERI.map(([k, ad, dizi]) =>
+      h("button", { type: "button", class: k === tur ? "active" : "", "aria-label": ad, "aria-pressed": String(k === tur), onTap: () => onPick(k) }, ornek(dizi), h("span", {}, ad)))));
+}
 
 export function penPanel(ctx) {
   const s = ctx.store.settings;
@@ -223,7 +242,8 @@ export function penPanel(ctx) {
     const yazmaGovde = h("div", { class: "kp-katlanir-govde", id: "kp-yazma-ayarlari", hidden: !yazmaAcik },
       grup(
         toggleRow("Basınç Hassasiyeti", "Kalem baskısına göre kalınlık ayarla.", !!s.pressureWidth, (v) => { ctx.store.setSetting("pressureWidth", v); onizle(); }),
-        ...pdfAyarlari()),
+        ...pdfAyarlari(),
+        toggleRow("Daireyle Seç", "Yazının çevresine halka çizip kalemi kaldırınca yanında Seç çıkar; dokunursan halka silinir, içindekiler seçilir.", s.daireSecim !== false, (v) => ctx.store.setSetting("daireSecim", v))),
       grup(
         h("div", { class: "sp-satir" },
           h("div", { class: "sp-label-row" }, h("span", {}, "Şekil için basılı tut"), h("span", { class: "sp-value" }, HOLD_NAMES[holdIndex])),
@@ -237,7 +257,7 @@ export function penPanel(ctx) {
           h("div", { class: "sp-row-sub" }, "El titremesini yumuşatır; yüksek seviyede çizgi daha akıcı olur."))));
     const yazmaBaslik = h("button", { class: "kp-katlanir-baslik" + (yazmaAcik ? " acik" : ""), type: "button", "aria-expanded": String(yazmaAcik), "aria-controls": "kp-yazma-ayarlari",
       onTap: () => { yazmaAcik = !yazmaAcik; try { localStorage.setItem("notdefteri.yazmaAyarlariAcik", yazmaAcik ? "1" : "0"); } catch (_) { /* özel kip */ } yazmaGovde.hidden = !yazmaAcik; yazmaBaslik.classList.toggle("acik", yazmaAcik); yazmaBaslik.setAttribute("aria-expanded", String(yazmaAcik)); if (yazmaAcik) yazmaBaslik.scrollIntoView({ block: "start", behavior: "smooth" }); } },
-      h("span", {}, "Yazma ayarları"), h("span", { class: "sp-row-sub" }, "Basınç, PDF'te hizalama, şekil, stabilizatör"), svgIcon("down", 18));
+      h("span", {}, "Yazma ayarları"), h("span", { class: "sp-row-sub" }, "Basınç, PDF'te hizalama, daireyle seç, şekil, stabilizatör"), svgIcon("down", 18));
     const ucSec = (k) => {
       if (k === tool.tool) return;
       if (k === "frosted") { ctx.buzlu(); build(); return; }
@@ -264,7 +284,10 @@ export function penPanel(ctx) {
             slider({ min: hl ? 4 : tool.tool === "desen" ? 3 : 0.8, max: hl ? 24 : tool.tool === "desen" ? 40 : 12, step: 0.2, value: tool.width, label: "Kalınlık",
               onInput: (v) => { ctx.setTool({ width: v }, true); widthValue.textContent = mm(v); onizle(); }, onBitti: build })),
           kaydirSatiri("Opaklık", opacityValue, slider({ min: 10, max: 100, step: 5, value: Math.round(a * 100), label: "Opaklık",
-            onInput: (v) => { ctx.setTool({ alpha: v / 100 }, true); opacityValue.textContent = "%" + v; onizle(); }, onBitti: build })))
+            onInput: (v) => { ctx.setTool({ alpha: v / 100 }, true); opacityValue.textContent = "%" + v; onizle(); }, onBitti: build })),
+          CIZGILI_UCLAR.has(tool.tool) ? cizgiTuruSecici(tool.cizgiTuru, (k) => { ctx.setTool({ cizgiTuru: k === "duz" ? undefined : k }); build(); }) : null,
+          // Eğimle gölgele yalnız kurşunda: Apple Pencil yatırılınca grafitin yan yüzü gibi geniş, açık iz.
+          tool.tool === "pencil" ? toggleRow("Eğimle Gölgele", "Apple Pencil'ı yatırınca geniş ve açık gölgeler; dik tutunca normal yazar. Fare ve parmakta etkisiz.", s.kursunEgim !== false, (v) => ctx.store.setSetting("kursunEgim", v)) : null)
       ]),
       h("div", { class: "sp-two" }, favDugme,
         h("button", { class: "sp-fav-dugme ikincil", type: "button", onTap: () => ctx.openFavorites() }, svgIcon("drag", 20), "Favorilerim")),
@@ -315,6 +338,33 @@ export function eraserPanel(ctx) {
   return shell("Silgi", ctx.close, body);
 }
 
+// ---------- Lazer işaretçi ----------
+
+export const LAZER_RENKLERI = [["#FF3B30", "Kırmızı"], ["#34C759", "Yeşil"], ["#0A84FF", "Mavi"]];
+
+/** Sunum/anlatım için: iz (çizilen çizgi bir saniyede söner) ya da nokta; renk. Sayfaya hiçbir şey yazılmaz. */
+export function lazerPanel(ctx) {
+  const body = h("div");
+  const build = () => {
+    const a = { kip: "iz", renk: "#FF3B30", ...ctx.store.settings.lazer };
+    const kaydet = (degisen) => { ctx.store.setSetting("lazer", { ...a, ...degisen }); ctx.rerender(); build(); };
+    body.replaceChildren(
+      grup(
+        h("div", { class: "sp-satir" },
+          h("div", { class: "sp-label-row" }, h("span", {}, "Kip"), h("span", { class: "sp-value" }, a.kip === "nokta" ? "Nokta" : "İz")),
+          h("div", { class: "sp-seg", role: "group", "aria-label": "Lazer kipi" }, ...[["iz", "İz"], ["nokta", "Nokta"]].map(([k, ad]) =>
+            h("button", { type: "button", class: a.kip === k ? "active" : "", "aria-pressed": String(a.kip === k), onTap: () => kaydet({ kip: k }) }, ad))),
+          h("div", { class: "sp-row-sub" }, a.kip === "nokta" ? "Yalnız parlayan bir nokta kalemi izler." : "Çizdiğin yer parlayan bir çizgiyle görünür, bir saniyede söner.")),
+        h("div", { class: "sp-satir" },
+          h("div", { class: "sp-label-row" }, h("span", {}, "Renk"), h("span", { class: "sp-value" }, (LAZER_RENKLERI.find(([c]) => c === a.renk) || [null, ""])[1])),
+          h("div", { class: "kp-renkler lazer-renkler", role: "group", "aria-label": "Lazer rengi" }, ...LAZER_RENKLERI.map(([c, ad]) =>
+            h("button", { type: "button", class: "cp-swatch" + (a.renk === c ? " selected" : ""), style: { "--c": c }, "aria-label": ad, "aria-pressed": String(a.renk === c), onTap: () => kaydet({ renk: c }) }))))),
+      h("p", { class: "sp-dipnot" }, "Lazer sayfaya yazmaz, Geri Al'a girmez; sunum ve anlatım içindir."));
+  };
+  build();
+  return shell({ title: "Lazer İşaretçi", icon: "lazer" }, ctx.close, body);
+}
+
 // ---------- Şekiller ve Cetvel ----------
 
 export const SHAPES = [
@@ -339,6 +389,8 @@ export function shapesPanel(ctx) {
           h("div", { class: "sp-label-row" }, h("span", {}, "Kalınlık"), widthValue),
           kalinlikSecici(WIDTH_PRESETS, tool.width, (v) => { ctx.setTool({ width: v }); build(); }),
           slider({ min: 0.8, max: 12, step: 0.2, value: tool.width, label: "Kalınlık", onInput: (v) => { ctx.setTool({ width: v }, true); widthValue.textContent = mm(v); } })),
+        // Cetvel açıkken kalemle de geçerli: cetvele kesik çizgi çekilebilir.
+        cizgiTuruSecici(tool.cizgiTuru, (k) => { ctx.setTool({ cizgiTuru: k === "duz" ? undefined : k }); build(); }),
         colorRow("Renk", tool.color, () => ctx.openColor())),
       section("Cetvel"),
       grup(
@@ -487,7 +539,8 @@ export function favoritesPanel(ctx) {
         const uc = t.tool === "shape" ? "pen" : t.tool;
         // Silgi, kement ve buzlu kalemin rengi/ucu favori olamaz.
         if (!UCLAR.some(([k]) => k === uc) || uc === "frosted") { toast("Önce bir kalem seç"); return; }
-        ctx.store.updatePen(pen.id, { tool: uc, color: t.color, width: t.width, alpha: t.alpha == null ? 1 : t.alpha, ...(uc === "desen" ? { desen: t.desen || "kalp" } : {}) });
+        ctx.store.updatePen(pen.id, { tool: uc, color: t.color, width: t.width, alpha: t.alpha == null ? 1 : t.alpha, ...(uc === "desen" ? { desen: t.desen || "kalp" } : {}),
+          cizgiTuru: t.cizgiTuru && t.cizgiTuru !== "duz" && CIZGILI_UCLAR.has(uc) ? t.cizgiTuru : undefined });
         build(); ctx.rerender();
       } },
       { title: pen.id === s.defaultPenId ? "✓ Varsayılan kalem" : "Varsayılan Yap", onSelect: () => { ctx.store.setSetting("defaultPenId", pen.id); build(); } }

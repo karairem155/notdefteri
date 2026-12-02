@@ -78,7 +78,8 @@ export const TOOLS = {
   shape: { title: "Şekil" },
   eraser: { title: "Silgi" },
   lasso: { title: "Kement" },
-  frosted: { title: "Buzlu Kalem" }
+  frosted: { title: "Buzlu Kalem" },
+  lazer: { title: "Lazer İşaretçi" }
 };
 
 /**
@@ -152,6 +153,9 @@ const DEFAULT_SETTINGS = {
   klasorCamGecis: false,     // eski kroko klasörler bir kez buzlu cama çevrildi mi
   klasorCamGecis2: false,    // 2 Ara: kalan bütün klasörler (kendi görseli olmayan) bir kez buzlu cama
   karalamaSilme: true,       // yazının üstünü karalayınca silinsin
+  daireSecim: true,          // kalemle halka çizip kaldırınca içindekileri seçmek için "Seç" önerilsin
+  kursunEgim: true,          // Apple Pencil yatırılınca kurşun kalem geniş ve açık gölgelesin
+  lazer: { kip: "iz", renk: "#FF3B30" },   // lazer işaretçi: "iz" (solan çizgi) ya da "nokta"
   pdfHizala: true,           // PDF'te fosforlu ve kalem metin satırına hizalansın
   fosforluAralik: [3, 18],   // PDF satırına hizalanan fosforlunun en ince / en kalın hâli
   sonYedek: 0,               // son yedeğin zamanı (ana sayfadaki hatırlatma için)
@@ -547,7 +551,8 @@ class Store extends EventTarget {
   addPen(pen) {
     const alfa = (p) => (p.alpha == null ? 1 : p.alpha);
     const exists = this.settings.pens.some((p) => p.tool === pen.tool && p.color.toUpperCase() === pen.color.toUpperCase() && Math.abs(p.width - pen.width) < 0.01
-      && Math.abs(alfa(p) - alfa(pen)) < 0.01 && (pen.tool !== "desen" || (p.desen || "kalp") === (pen.desen || "kalp")));
+      && Math.abs(alfa(p) - alfa(pen)) < 0.01 && (pen.tool !== "desen" || (p.desen || "kalp") === (pen.desen || "kalp"))
+      && (p.cizgiTuru || "duz") === (pen.cizgiTuru || "duz"));
     if (exists) return false;
     this.setSetting("pens", [...this.settings.pens, { id: uid(), ...pen }]);
     return true;
