@@ -15,6 +15,18 @@ Canlı adres: https://karairem155.github.io/notdefteri/ — dal `master`.
 
 ---
 
+## Çalışma kararı (2 Ara)
+
+Kullanıcı: "yapacaklarını yapman ve Freenotes'tan kalanları da tamamlaman lazım. Rakiplerden olan her şeyi sıra sıra yapmaya başlaman lazım. Şu an benden bir şey gelmeyecek. Sen yapman gereken her şeyi tamamladığında ben App Store'a basacağım."
+
+Sıra:
+1. **Yapılacaklar > iPad geri bildirimi ve açık hatalar** — Geri Al nesneler, klasör/cam kapak hataları (görüntü gelmeyecek → WebKit ile kendimiz üretmeye çalışacağız), klasör yelpazesi, Gece mavisi etiket, işlev taraması, panel performansı, Chrome sekmeleri, Procreate fırçası.
+2. **Freenotes kalanları.**
+3. **Rakip listesi**, sırayla.
+4. **App Store hazırlığı** — satın alma, gizlilik, mağaza.
+
+`[?]` maddeler (bundle kimliği, simge, API anahtarı, kapak sesi vb.): kullanıcıyı bekleme, **makul varsayılanla ilerle**; hepsi **son teslimde tek listede** sorulacak.
+
 ## Kullanıcıdan cevap bekleyenler
 
 - [?] **Blender defter görünümü**: gerçekçi mi, yumuşak mı, arası mı? — `tasarim/blender/raf-denemesi.png` gönderildi (8 Kas). 13 Kas'ta kullanıcı yalnız klasör için yeni referans verdi (aşağıda "Yapılıyor"); defter kararı hâlâ açık. 18 Kas: B ile uyumlu defter için **cam kapak** seçildi (aşağıda) → bu soru **askıda**; cam kapak "şimdilik" olduğu için kapatılmadı. 19 Kas: "defter ve dosya kapağı değişmesin, o da Apple tarzı zaten" → cam kapak artık tercih edilen yön; bu soru fiilen geride kaldı, kullanıcı yeniden açmadıkça sorulmayacak.
