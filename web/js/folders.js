@@ -59,6 +59,127 @@ export function dropFolderStyle(name) {
   store.setSetting("folderStyles", hepsi);
 }
 
+// ── iç içe klasörler (2 Ara) ────────────────────────────────────────────────
+//
+// Klasör adları tek ve küresel kalıyor (store.settings.folders); üst klasör ayrı bir
+// eşlemde: folderParents[ad] = üstAd. Kaydı olmayan, üstü silinmiş ya da döngüye
+// düşmüş klasör kökte sayılır: eski veriler ve eski yedekler olduğu gibi çalışır.
+
+function ebeveynler() { return store.settings.folderParents || {}; }
+
+/** Klasörün üst klasörü; kökteyse null. Bozuk veride (döngü) kök sayılır. */
+export function ustKlasor(ad) {
+  const klasorler = store.settings.folders;
+  const p = ebeveynler()[ad];
+  if (!p || p === ad || !klasorler.includes(p)) return null;
+  const gorulen = new Set([ad]);
+  let x = p;
+  while (x) {
+    if (gorulen.has(x)) return null;
+    gorulen.add(x);
+    const y = ebeveynler()[x];
+    x = y && klasorler.includes(y) ? y : null;
+  }
+  return p;
+}
+
+/** Bir klasörün (null = kök) doğrudan alt klasörleri, listedeki sırayla. */
+export function altKlasorler(ad) {
+  return store.settings.folders.filter((f) => ustKlasor(f) === (ad || null));
+}
+
+/** Kökten klasöre giden zincir: ["Okul", "Biyoloji"]. */
+export function klasorYolu(ad) {
+  const yol = [];
+  let x = ad;
+  while (x && yol.length < 64) { yol.unshift(x); x = ustKlasor(x); }
+  return yol;
+}
+
+/** `hedef`, `ad`ın kendisi ya da altında mı? (Bir klasörü kendi altına taşımayı engellemek için.) */
+export function altindaMi(ad, hedef) {
+  let x = hedef;
+  for (let i = 0; x && i < 64; i++) { if (x === ad) return true; x = ustKlasor(x); }
+  return false;
+}
+
+/** Ağaç sırası: her klasör üstünün hemen altında, derinliğiyle. */
+export function klasorAgaci(kok = null, derinlik = 0, hedef = []) {
+  for (const ad of altKlasorler(kok)) {
+    hedef.push({ ad, derinlik });
+    if (derinlik < 32) klasorAgaci(ad, derinlik + 1, hedef);
+  }
+  return hedef;
+}
+
+/** Klasörün içindekiler: doğrudan duran (çöpte olmayan) defterler ve alt klasörler. */
+export function klasorIcerigi(ad) {
+  return { defter: store.activeNotebooks.filter((n) => n.folder === ad).length, klasor: altKlasorler(ad).length };
+}
+
+/** "3 defter, 1 klasör" / "Boş klasör". */
+export function icerikYazisi({ defter, klasor }) {
+  const parca = [];
+  if (defter) parca.push(`${defter} defter`);
+  if (klasor) parca.push(`${klasor} klasör`);
+  return parca.length ? parca.join(", ") : "Boş klasör";
+}
+
+/** Yeni klasör ekler (ad küresel olarak tek olmalı). Başarılıysa true. */
+export function klasorEkle(ad, ust = null) {
+  if (!ad || store.settings.folders.includes(ad)) return false;
+  store.setSetting("folders", [...store.settings.folders, ad]);
+  if (ust && store.settings.folders.includes(ust)) store.setSetting("folderParents", { ...ebeveynler(), [ad]: ust });
+  return true;
+}
+
+/** Klasörü başka bir klasörün altına (null = köke) taşır. Döngü olacaksa false. */
+export function klasorTasi(ad, yeniUst) {
+  const ust = yeniUst || null;
+  if (ust && (!store.settings.folders.includes(ust) || altindaMi(ad, ust))) return false;
+  const hepsi = { ...ebeveynler() };
+  if (ust) hepsi[ad] = ust; else delete hepsi[ad];
+  store.setSetting("folderParents", hepsi);
+  return true;
+}
+
+/** Ad değişince klasör listesi, görünüm, üst eşlemi (anahtar ve değer) ve defterler güncellenir. */
+export function klasorAdiniDegistir(eski, yeni) {
+  if (!yeni || eski === yeni || store.settings.folders.includes(yeni)) return false;
+  store.setSetting("folders", store.settings.folders.map((f) => (f === eski ? yeni : f)));
+  renameFolderStyle(eski, yeni);
+  const hepsi = {};
+  for (const [k, v] of Object.entries(ebeveynler())) hepsi[k === eski ? yeni : k] = v === eski ? yeni : v;
+  store.setSetting("folderParents", hepsi);
+  for (const n of store.notebooks) if (n.folder === eski) store.mutate(n.id, (x) => { x.folder = yeni; });
+  return true;
+}
+
+/** Klasörü siler; alt klasörleri ve defterleri bir üst klasöre (ya da köke) çıkar. Üst klasörü döner. */
+export function klasorSil(ad) {
+  const ust = ustKlasor(ad);
+  const hepsi = {};
+  for (const [k, v] of Object.entries(ebeveynler())) {
+    if (k === ad) continue;
+    if (v === ad) { if (ust) hepsi[k] = ust; } else hepsi[k] = v;
+  }
+  store.setSetting("folders", store.settings.folders.filter((f) => f !== ad));
+  store.setSetting("folderParents", hepsi);
+  dropFolderStyle(ad);
+  for (const n of store.notebooks) if (n.folder === ad) store.mutate(n.id, (x) => { x.folder = ust; });
+  return ust;
+}
+
+/** Klasör kapağında görünecekler: önce defter kapakları, yer kalırsa alt klasörler (en çok 3). */
+export function klasorKapaklari(ad) {
+  const kapaklar = store.activeNotebooks.filter((n) => n.folder === ad).slice(0, 3).map((n) => n.cover || store.settings.defaultCover);
+  for (const alt of altKlasorler(ad)) {
+    if (kapaklar.length >= 3) break;
+    kapaklar.push({ altKlasor: true, color: folderStyle(alt).color });
+  }
+  return kapaklar;
+}
+
 // ── renk yardımcıları ───────────────────────────────────────────────────────
 
 function oku(renk) {
@@ -235,6 +356,17 @@ function camOn(svg, defs, { id, W, H, renk, onYol, kapaklar }) {
     kapaklar.slice(0, 3).forEach((c, i) => {
       const w = 43, hh = 58, x = 12 + i * 24, y = 6 + i * 2;
       const kg = el("g", { transform: `rotate(${-4 + i * 4} ${x + w / 2} ${y + hh})` });
+      if (c && c.altKlasor) {
+        // Alt klasör: içeride yatan küçük bir dosya (sekmesi solda), defter kapağı değil.
+        const fw = 50, fh = 38, fx = x - 3, fy = y + hh - fh;
+        kg.append(el("path", { d: yuvarlakDikdortgen(fx, fy, fw, fh, 3), fill: koyu(c.color, 0.35) }));
+        kg.append(el("path", { d: yuvarlakYol([[fx, fy + 6], [fx + 16, fy + 6], [fx + 20, fy + 1], [fx + fw, fy + 1], [fx + fw, fy + fh], [fx, fy + fh]], 3), fill: c.color }));
+        kg.append(el("path", { d: yuvarlakDikdortgen(fx, fy, fw, fh, 3), fill: "none", stroke: "rgba(0,0,0,0.2)", "stroke-width": "0.5" }));
+        const yel = el("g", { class: "yel yel-" + i + " yel-son-" + (Math.min(kapaklar.length, 3) - 1 - i) });
+        yel.append(kg);
+        g.append(yel);
+        return;
+      }
       const yol = yuvarlakDikdortgen(x, y, w, hh, 2.5);
       kg.append(el("path", { d: yol, fill: (c && c.color) || "#F4A7C0" }));
       if (c && c.imageAsset) {

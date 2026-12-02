@@ -4,6 +4,7 @@ import { requestPersistentStorage } from "./db.js";
 import { renderLibrary } from "./library.js";
 import { toast, h, svgIcon } from "./ui.js";
 import { kilitli, kilitAcikMi, kilitAc, kilitleriKapat } from "./kilit.js";
+import { koyuMu, gorunumUygula, sistemDegisince } from "./gorunum.js";
 
 const app = document.getElementById("app");
 let current = null;
@@ -168,7 +169,9 @@ function masaYaz(masa) {
 }
 function masaUygula() {
   const masa = store.settings.masa || "beyaz";
-  masaYaz(masa);
+  // Koyu görünümde masa seçimi geçici olarak beyaz masanın (Apple A yönü) koyu hâline döner:
+  // koyu renkler (css/koyu.css) o kurallar üstüne kurulu.
+  masaYaz(koyuMu() ? "beyaz" : masa);
   cubukUygula();
   try { localStorage.setItem("notdefteri.masa", masa); } catch (_) {}
 }
@@ -192,11 +195,25 @@ function cubukUygula() {
   if (parlaklik > 0.6) kok.dataset.cubukAcik = ""; else delete kok.dataset.cubukAcik;
   if (deger === "kagit") kok.dataset.cubukCam = ""; else delete kok.dataset.cubukCam;
 }
-// Veri yüklenene kadar yanlış renk parlamasın: son seçilen masa hemen gelsin.
-try { masaYaz(localStorage.getItem("notdefteri.masa") || "beyaz"); } catch (_) {}
-store.addEventListener("settings", (e) => { if (!e.detail || e.detail.key === "masa" || e.detail.key === "cubukRengi") masaUygula(); });
+// Veri yüklenene kadar yanlış renk parlamasın: son seçilen masa hemen gelsin (koyu görünüm index.html'de).
+try { if (!("koyu" in document.documentElement.dataset)) masaYaz(localStorage.getItem("notdefteri.masa") || "beyaz"); } catch (_) {}
+store.addEventListener("settings", (e) => {
+  const key = e.detail && e.detail.key;
+  if (!key || key === "masa" || key === "cubukRengi") masaUygula();
+  if (!key || key === "gorunum" || key === "koyuSayfa") gorunumDegisti();
+});
+
+/** Görünüm (açık/koyu/sistem) ya da koyu sayfa değişti: renkler hemen; açık defter kâğıdı yeniden kurulur. */
+function gorunumDegisti() {
+  const sayfaDegisti = gorunumUygula();
+  masaUygula();
+  const parca = location.hash.slice(1).split("/").filter(Boolean)[0];
+  if (sayfaDegisti && (parca === "n" || parca === "s")) route();
+}
+sistemDegisince(gorunumDegisti);
 
 store.load().then(async () => {
+  gorunumUygula();
   masaUygula();
   route();
   // Kütüphane göründükten sonra defter ekranı arka planda hazırlansın: ilk açılış beklemesin.

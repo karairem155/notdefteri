@@ -1,0 +1,156 @@
+/* ===== Koyu görünüm (2 Ara 2026) =====
+   Ayarlar > Görünüm: Açık / Koyu / Sistem (gorunum.js, <html data-koyu>). iPad'in koyu hâli:
+   zemin siyah (#000), gruplu yüzeyler #1c1c1e, kartlar #2c2c2e, yazı açık, vurgu açık mavi.
+   Koyu görünümde masa her zaman beyaz masanın kuralları (data-logo + data-beyaz) üstüne
+   kurulu (app.js masaUygula); bu dosya apple.css'ten sonra yükleniyor ve aynı seçicileri
+   bir öznitelik fazlasıyla (data-koyu) eziyor. Defter sayfası ve mürekkep burada değil:
+   "Koyu sayfa" (data-koyu-sayfa) gorunum.js + paper.js + ink.js'te, yalnız ekranda. */
+
+html[data-koyu] {
+  color-scheme: dark;
+  --k-zemin: #000000; --k-yuzey: #1c1c1e; --k-kart: #2c2c2e; --k-kart2: #3a3a3c;
+  --k-yazi: #f5f5f7; --k-ikincil: rgba(235, 235, 245, 0.6); --k-ucuncul: rgba(235, 235, 245, 0.3);
+  --k-ayrac: rgba(84, 84, 88, 0.65); --k-dolgu: rgba(118, 118, 128, 0.24); --k-vurgu: #0a84ff; --k-vurgu-yazi: #4da3ff;
+  --k-golge: 0 0 0 0.5px rgba(255, 255, 255, 0.08), 0 24px 64px rgba(0, 0, 0, 0.6), 0 4px 14px rgba(0, 0, 0, 0.4);
+}
+html[data-koyu][data-logo] {
+  /* app.css / marka.css / apple.css değişkenleri */
+  --desk: #000000; --pudra: #000000; --masa: #000000; --library-bg: #000000;
+  --kagit: #1c1c1e; --murekkep: #f5f5f7; --murekkep-soluk: rgba(235, 235, 245, 0.55); --sis: rgba(235, 235, 245, 0.6);
+  --masa-yazi: #f5f5f7; --masa-soluk: rgba(235, 235, 245, 0.6);
+  --text: #f5f5f7; --muted: rgba(235, 235, 245, 0.6); --card: #1c1c1e; --panel: #1c1c1e; --glass: #1c1c1e; --glass-border: rgba(255, 255, 255, 0.1);
+  --accent: #0a84ff; --accent-soft: rgba(10, 132, 255, 0.22); --pink: #ff6fa8; --pink-soft: rgba(255, 111, 168, 0.22);
+  --a-yazi: #f5f5f7; --a-gri: rgba(235, 235, 245, 0.6); --a-cizgi: rgba(255, 255, 255, 0.12); --a-dolgu: rgba(118, 118, 128, 0.24);
+  --p-zemin: rgba(28, 28, 30, 0.9); --p-kart: #2c2c2e; --p-ayrac: rgba(84, 84, 88, 0.65); --p-ikincil: rgba(235, 235, 245, 0.6);
+  --p-dolgu: rgba(118, 118, 128, 0.24); --p-vurgu: #0a84ff; --p-golge: var(--k-golge);
+  --golge-yuzey: 0 10px 28px rgba(0, 0, 0, 0.5);
+}
+html[data-koyu] body, html[data-koyu] .library, html[data-koyu] .screen-light, html[data-koyu] .screen-paper { background: #000; color: var(--k-yazi); }
+
+/* ---------- Raf ---------- */
+html[data-koyu][data-logo] .screen-paper.raf-kaydi .paper-topbar { background: rgba(0, 0, 0, 0.82); box-shadow: 0 0.5px 0 var(--a-cizgi); }
+html[data-koyu][data-logo][data-masa] .screen-paper .paper-actions .icon-btn.accent-fill,
+html[data-koyu][data-logo][data-masa] .screen-paper .paper-actions .icon-btn.accent-fill.pop-open { background: var(--k-vurgu); color: #fff; box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.4); }
+html[data-koyu][data-masa] .screen-paper .yedek-serit { background: rgba(255, 214, 10, 0.14); color: #ffd60a; }
+html[data-koyu][data-masa] .screen-paper .yedek-dugme { color: #ffd60a; }
+html[data-koyu][data-masa] .screen-paper .devam-serit { background: var(--k-yuzey); }
+html[data-koyu][data-masa] .screen-paper .devam-serit:active { background: var(--k-kart); }
+html[data-koyu][data-masa] .screen-paper .devam-dugme { color: var(--k-vurgu-yazi); }
+html[data-koyu][data-masa] .screen-paper .raf-icerik .etiket-cip.secili { background: var(--k-yazi); color: #000; }
+html[data-koyu] .raf-arama-temizle { background: #636366; color: #000; }
+html[data-koyu][data-logo] .raf-defter .cover, html[data-koyu][data-logo] .raf-klasor .klasor,
+html[data-koyu][data-masa] .raf-izgara .raf-defter .cover, html[data-koyu][data-masa] .raf-izgara .raf-klasor .klasor { filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.7)) drop-shadow(0 0 0.5px rgba(255, 255, 255, 0.18)); }
+html[data-koyu] .raf-klasor.birak-hedef .klasor { filter: drop-shadow(0 0 14px rgba(10, 132, 255, 0.9)); }
+html[data-koyu][data-masa] .screen-paper .paper-topbar .geri-klasor.birak-hedef { background: var(--accent-soft); }
+html[data-koyu] .paper-empty, html[data-koyu][data-masa="pudra"] .paper-empty { color: var(--k-yazi); }
+html[data-koyu] .maskot { filter: drop-shadow(0 12px 12px rgba(0, 0, 0, 0.6)); }
+
+/* ---------- Defter ekranı: üst çubuk, kalem kutusu ---------- */
+html[data-koyu][data-logo][data-masa] .screen-dark .topbar { box-shadow: 0 0.5px 0 rgba(255, 255, 255, 0.1); }
+html[data-koyu][data-logo][data-cubuk-cam] .screen-dark .topbar { background: rgba(28, 28, 30, 0.84); border-bottom-color: rgba(255, 255, 255, 0.1); box-shadow: none; }
+html[data-koyu][data-logo][data-cubuk-cam] .kalem-kutusu { --kk-zemin: #2c2c2e; background: rgba(44, 44, 46, 0.88); color: var(--k-yazi);
+  box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 10px 30px rgba(0, 0, 0, 0.5); }
+html[data-koyu][data-logo][data-cubuk-cam] .bench-peek { background: rgba(44, 44, 46, 0.88); color: var(--k-yazi); }
+html[data-koyu][data-masa] .bench .kk-gizli { background: rgba(44, 44, 46, 0.88); color: var(--k-yazi); --kk-zemin: #2c2c2e; box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 6px 16px rgba(0, 0, 0, 0.5); }
+html[data-koyu][data-logo] .kk-arti { background: rgba(255, 255, 255, 0.14); }
+html[data-koyu][data-logo] .kk-ek.aktif { color: var(--k-vurgu-yazi); }
+html[data-koyu][data-logo] .tb-btn.active { color: var(--k-vurgu-yazi); }
+html[data-koyu][data-logo] .screen-dark .topbar .icon-btn:disabled, html[data-koyu][data-logo] .tb-btn:disabled { color: rgba(235, 235, 245, 0.3); }
+html[data-koyu][data-logo] .screen-dark .topbar .icon-btn:active, html[data-koyu][data-logo] .screen-dark .topbar .back-btn:active,
+html[data-koyu][data-logo] .topbar-title-btn:active { background: rgba(255, 255, 255, 0.1); }
+html[data-koyu][data-logo][data-masa] .screen-dark .segmented.gorunum-anahtar { background: var(--k-dolgu); }
+html[data-koyu][data-logo][data-masa] .screen-dark .segmented.gorunum-anahtar button { color: var(--k-yazi); }
+html[data-koyu][data-logo][data-cubuk-acik] .screen-dark .segmented.gorunum-anahtar button.active,
+html[data-koyu][data-logo][data-masa] .screen-dark .segmented.gorunum-anahtar button.active { background: #636366; color: #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4); }
+html[data-koyu][data-logo] .fav-strip .swatch.selected { outline-color: var(--k-yazi); }
+/* Siyah / lacivert renk noktaları koyu zeminde kaybolmasın: ince açık halka */
+html[data-koyu] .kk-renk { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3); }
+html[data-koyu] .kk-renk.secili { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3), 0 0 0 2px var(--kk-zemin), 0 0 0 3.5px currentColor; }
+html[data-koyu][data-logo][data-masa] .cp-swatch, html[data-koyu][data-logo][data-masa] .pc-chip { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3); }
+html[data-koyu][data-logo][data-masa] .pc-cell.active .pc-chip { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3), 0 0 0 2.5px var(--p-kart), 0 0 0 5px var(--p-vurgu); }
+html[data-koyu][data-logo] .fav-strip .swatch::before { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3), 0 1px 3px rgba(0, 0, 0, 0.5); }
+html[data-koyu] .odak-cik-dugme { background: rgba(255, 255, 255, 0.14); color: var(--k-yazi); }
+html[data-koyu] .editor-body { background: #000; }
+html[data-koyu] .pomo-hap { background: rgba(44, 44, 46, 0.9); color: var(--k-yazi); box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 8px 24px rgba(0, 0, 0, 0.5); }
+html[data-koyu] .pomo-evre, html[data-koyu] .pomo-hap.durdu .pomo-zaman { color: var(--k-ikincil); }
+html[data-koyu] .pomo-dugme { background: var(--k-dolgu); }
+
+/* ---------- Paneller ---------- */
+html[data-koyu][data-logo][data-masa] .side-panel, html[data-koyu][data-logo][data-masa] .popover { color: var(--k-yazi); }
+html[data-koyu][data-logo][data-masa] .sp-close { color: var(--k-ikincil); }
+html[data-koyu][data-logo][data-masa] .sp-seg button, html[data-koyu][data-logo][data-masa] .sp-tabs button { color: var(--k-yazi); }
+html[data-koyu][data-logo][data-masa] .sp-seg button.active, html[data-koyu][data-logo][data-masa] .sp-tabs button.active { background: #636366; color: #fff; box-shadow: 0 3px 8px rgba(0, 0, 0, 0.4); }
+html[data-koyu][data-logo][data-masa] .sp-option { color: var(--k-yazi); }
+html[data-koyu][data-logo][data-masa] .sp-option-icon { color: var(--k-vurgu-yazi); }
+html[data-koyu][data-logo][data-masa] .sp-option.active { color: #fff; box-shadow: none; }
+html[data-koyu][data-logo][data-masa] .sp-option.active .sp-option-icon { color: #fff; }
+html[data-koyu][data-logo][data-masa] .sp-preset, html[data-koyu][data-logo][data-masa] .sp-link-btn,
+html[data-koyu][data-logo][data-masa] .kp-katlanir-baslik, html[data-koyu][data-logo][data-masa] .sp-nav-row,
+html[data-koyu][data-logo][data-masa] .sp-action, html[data-koyu][data-logo][data-masa] .sp-radio,
+html[data-koyu][data-logo][data-masa] .cp-field-input, html[data-koyu][data-logo][data-masa] .cp-alpha-value,
+html[data-koyu][data-logo][data-masa] .cp-swatch.add { color: var(--k-yazi); }
+html[data-koyu][data-logo][data-masa] .sp-preset.active { color: #fff; }
+html[data-koyu][data-logo][data-masa] .sp-action .sp-action-icon, html[data-koyu][data-logo] .sp-title-icon,
+html[data-koyu][data-logo] .sp-fav-dugme, html[data-koyu][data-logo][data-masa] .sp-outline-btn { color: var(--k-vurgu-yazi); }
+html[data-koyu][data-logo][data-masa] .sp-action.danger, html[data-koyu][data-logo][data-masa] .sp-action.danger .sp-action-icon,
+html[data-koyu][data-logo][data-masa] .sp-outline-btn.danger { color: #ff453a; }
+html[data-koyu][data-logo][data-masa] .sp-nav-row > svg:last-child { color: var(--k-ucuncul); }
+html[data-koyu][data-logo][data-masa] .fav-row.selected { background: #3a3a3c; }
+html[data-koyu][data-logo][data-masa] .fav-row.dragging { background: #3a3a3c; box-shadow: 0 10px 26px rgba(0, 0, 0, 0.6); }
+html[data-koyu][data-logo][data-masa] .sp-radio-dot { border-color: rgba(235, 235, 245, 0.3); }
+html[data-koyu][data-logo] .sp-kalinlik-dugme.active { color: var(--k-vurgu-yazi); box-shadow: inset 0 0 0 1.5px var(--k-vurgu); }
+html[data-koyu][data-logo] .desen-hucre.secili { background: rgba(10, 132, 255, 0.16); }
+html[data-koyu][data-logo] .sp-metin-dugme { color: var(--k-vurgu-yazi); }
+html[data-koyu][data-logo] .toggle { background: rgba(120, 120, 128, 0.36); }
+html[data-koyu][data-logo] .toggle.on, html[data-koyu][data-logo] .toggle.pink.on { background: #30d158; }
+html[data-koyu][data-logo][data-masa] .sp-range::-webkit-slider-runnable-track { background: linear-gradient(to right, var(--p-vurgu) 0 var(--p, 50%), rgba(120, 120, 128, 0.36) var(--p, 50%) 100%); }
+html[data-koyu][data-logo] input[type="range"]:not(.sp-range) { color-scheme: dark; }
+/* Kalem önizlemesi: koyu sayfa açıkken kâğıt gibi koyu (çizgi ink.js'te eşleniyor); kapalıyken açık kâğıt kalır */
+html[data-koyu-sayfa] .kp-onizleme-kart { background: #1c1c1e; box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.1); }
+
+/* ---------- Menüler, pencereler, uyarılar ---------- */
+html[data-koyu][data-logo][data-masa] .pop-menu { color: var(--k-yazi); background: rgba(44, 44, 46, 0.94); }
+html[data-koyu][data-logo][data-masa] .pop-item { color: var(--k-yazi); }
+html[data-koyu][data-logo][data-masa] .pop-item.destructive { color: #ff453a; }
+html[data-koyu][data-logo][data-masa] .pop-item:disabled { color: var(--k-ucuncul); }
+html[data-koyu][data-logo][data-masa] .pop-bolum { border-top-color: rgba(0, 0, 0, 0.45); }
+html[data-koyu][data-logo][data-masa] .modal-card, html[data-koyu][data-logo][data-masa] .modal-card.dark { color: var(--k-yazi); background: var(--k-yuzey); }
+html[data-koyu][data-masa="pudra"] .modal-backdrop { background: rgba(0, 0, 0, 0.55); }
+html[data-koyu][data-logo][data-masa] .sheet-action { color: var(--k-yazi); }
+html[data-koyu][data-logo][data-masa] .sheet-action.destructive { color: #ff453a; }
+html[data-koyu][data-logo][data-masa] .sheet-action.cancel, html[data-koyu][data-logo][data-masa] .sheet-head .btn.ghost { color: var(--k-vurgu-yazi); }
+html[data-koyu][data-logo][data-masa] .toast, html[data-koyu][data-logo][data-masa] .object-menu, html[data-koyu][data-logo][data-masa] .mode-banner { color: var(--k-yazi); background: rgba(44, 44, 46, 0.95); }
+html[data-koyu][data-logo][data-masa] .object-menu button { color: var(--k-yazi); }
+html[data-koyu][data-logo][data-masa] .object-menu button.danger { color: #ff453a; }
+html[data-koyu] .text-input, html[data-koyu] .modal-card input[type="text"], html[data-koyu] .modal-card textarea { background: var(--k-kart); color: var(--k-yazi); border-color: rgba(255, 255, 255, 0.12); }
+html[data-koyu] .text-input::placeholder { color: var(--k-ucuncul); }
+html[data-koyu] .dialog h3, html[data-koyu] .dialog p { color: inherit; }
+html[data-koyu][data-logo][data-masa] .btn:not(.primary):not(.danger):not(.ghost) { color: var(--k-vurgu-yazi); }
+html[data-koyu][data-logo][data-masa] .btn.danger { background: #ff453a; color: #fff; }
+
+/* ---------- Ayarlar, sayfalar ---------- */
+html[data-koyu][data-logo][data-masa] .settings-row { color: var(--k-yazi); }
+html[data-koyu][data-logo][data-masa] .select { color: var(--k-yazi); }
+html[data-koyu] .select option { color: var(--k-yazi); background: var(--k-kart); }
+html[data-koyu][data-logo][data-masa] .segmented button { color: var(--k-yazi); }
+html[data-koyu][data-logo][data-masa] .segmented button.active, html[data-koyu][data-logo][data-masa] .modal-card .segmented button.active,
+html[data-koyu][data-logo][data-masa] .screen-light .segmented button.active { background: #636366; color: #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4); }
+html[data-koyu][data-logo] .mini-template.selected .name, html[data-koyu][data-logo] .template-cell.selected .name, html[data-koyu][data-logo] .pen-pick.selected .name { color: var(--k-vurgu-yazi); }
+html[data-koyu][data-logo] .pen-pick.selected { background: rgba(10, 132, 255, 0.14); }
+html[data-koyu][data-logo] .mini-template.add .preview, html[data-koyu][data-logo] .template-cell.add .preview { border-color: rgba(235, 235, 245, 0.3); color: var(--k-vurgu-yazi); }
+html[data-koyu][data-logo] .settings-palette .swatch { outline-color: rgba(235, 235, 245, 0.2); }
+html[data-koyu] .cubuk-renk { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22), 0 2px 5px rgba(0, 0, 0, 0.5); }
+html[data-koyu] .page-cell .num { color: var(--k-ikincil); }
+
+/* ---------- Klasör kenar çubuğu ve hedef seçici ---------- */
+html[data-koyu] .folder-sheet .folder-item:not(.active):not(.add) { color: var(--k-yazi); }
+html[data-koyu] .folder-sheet .folder-item:not(.active):active { background: var(--k-kart); }
+html[data-koyu] .folder-sheet .folder-item.add { color: var(--k-vurgu-yazi); }
+html[data-koyu] .folder-sheet .folder-item .count { color: var(--k-ikincil); }
+
+/* ---------- Koyu sayfa (yalnız ekran) ----------
+   Kâğıt ve mürekkep paper.js / ink.js'te; burada sayfanın kenarındaki kâğıt destesi ve
+   sayfadaki yazı kutuları. Yazı kutusunun rengi tersine çevrilip açılıyor (ton korunur). */
+html[data-koyu-sayfa] .editor-body .page-stack { background: #1c1c1e; box-shadow: 3px 3px 0 #2c2c2e, 6px 6px 0 #252527, 9px 9px 0 #333336, 12px 12px 0 #2a2a2d, 0 26px 50px rgba(0, 0, 0, 0.7), 0 6px 14px rgba(0, 0, 0, 0.5); }
+html[data-koyu-sayfa] .editor-body .spread .page-stack:first-of-type { box-shadow: -3px 3px 0 #2c2c2e, -6px 6px 0 #252527, -9px 9px 0 #333336, 0 26px 50px rgba(0, 0, 0, 0.7), 0 6px 14px rgba(0, 0, 0, 0.5); }
+html[data-koyu-sayfa] .page-bg.koyu-kagit ~ .layer-objects .placed.text .text-content { filter: invert(0.9) hue-rotate(180deg); }
