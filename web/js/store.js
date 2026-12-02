@@ -165,6 +165,7 @@ const DEFAULT_SETTINGS = {
   shapeHoldMs: 600,          // basılı tutunca şekle dönüşme süresi (0 = kapalı)
   smoothing: 2,              // çizgi yumuşatma: 0 kapalı, 1 az, 2 orta, 3 çok    // çizgiyi bitirmeden sabit tutunca şekle dönüşsün
   spreadMode: false,
+  surekliKaydirma: false,    // dikey sürekli kaydırma: sayfalar alt alta (açıkken Tek/Çift seçimi spreadMode'da saklı kalır)
   libraryShelf: true,
   folders: [],               // klasör adları; defter.folder bu adlardan birini tutar
   folderStyles: {},          // klasör adı -> { color, material }: raftaki deri klasörün görünümü

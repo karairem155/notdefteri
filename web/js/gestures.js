@@ -1,8 +1,13 @@
 // Editör jestleri: bir parmakla sayfa çevirme (yakınlaştırma yokken) ya da kaydırma (yakınken),
 // iki parmakla yakınlaştırma ve kaydırma, parmakla çift dokununca yakınlaştırmayı sıfırlama.
 // Kalem (Apple Pencil) buraya hiç uğramaz: tuval onu yakalar. Masaüstünde fare, masa alanında aynı işi görür.
+//
+// Dikey sürekli kaydırma kipinde (handlers.kaydirma.aktif()) sayfa çevirme yok: bir parmak sayfaları
+// dikey (yakınken her yöne) kaydırır, bırakınca hızıyla akar; iki parmak parmakların ortasındaki noktayı
+// sabit tutarak yakınlaştırır ve kaydırır. Koordinatlar ekran pikseli (clientX/Y); çevirisi editörde.
 
 const FLIP_START = 10;     // px, bu kadar yatay hareketten sonra çevirme başlar
+const KAYDIR_START = 6;    // px, kaydırma kipinde bu kadar hareketten sonra kaydırma başlar
 const DOUBLE_TAP_MS = 320;
 const ZOOM_MIN = 0.4;      // uzaklaştırma sınırı
 const ZOOM_MAX = 6;        // yakınlaştırma sınırı
@@ -16,6 +21,9 @@ export function attachEditorGestures(el, handlers) {
   let pan = null;
   let flip = null;
   let lastTap = 0;
+  let kaydir = null;          // { son: {x, y}, ornek: [[t, x, y]...] }
+
+  const kaydirmaKipi = () => !!(handlers.kaydirma && handlers.kaydirma.aktif());
 
   function accepts(e) {
     if (e.pointerType === "touch") return true;
@@ -26,17 +34,26 @@ export function attachEditorGestures(el, handlers) {
   el.addEventListener("pointerdown", (e) => {
     if (!accepts(e)) return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const k = kaydirmaKipi() ? handlers.kaydirma : null;
+    // Akan sayfaya dokunmak onu durdurur (iOS'taki gibi).
+    if (k) k.dur();
     if (pointers.size === 2) {
       cancelFlip();
+      kaydir = null;
       const [a, b] = [...pointers.values()];
       pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y), mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, zoom: handlers.getZoom(), pan: { ...handlers.getPan() } };
+      if (k) k.pinchBasla(pinch.mid);
       mode = "pinch";
       return;
     }
     if (pointers.size === 1) {
       const now = Date.now();
+      // Kaydırma kipinde parmak çizer/siler ayarındayken tuvale inen parmak çizgi başlatır: kaydırmaz,
+      // çift dokunuşla da yakınlaşmaz (iki parmak yine yakınlaştırır ve kaydırır).
+      if (k && !k.tekParmak(e)) { pending = null; mode = null; lastTap = 0; return; }
       if (e.pointerType === "touch" && now - lastTap < DOUBLE_TAP_MS) {
-        if (Math.abs(handlers.getZoom() - 1) > 0.02) handlers.setZoom(1, { x: 0, y: 0 });
+        if (k) k.ciftDokunus({ x: e.clientX, y: e.clientY });
+        else if (Math.abs(handlers.getZoom() - 1) > 0.02) handlers.setZoom(1, { x: 0, y: 0 });
         else if (handlers.fillWidthZoom) handlers.setZoom(handlers.fillWidthZoom(), { x: 0, y: 0 });
         lastTap = 0;
         mode = null;
@@ -51,6 +68,32 @@ export function attachEditorGestures(el, handlers) {
   el.addEventListener("pointermove", (e) => {
     if (!pointers.has(e.pointerId)) return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (mode === "pinch" && pointers.size >= 2 && kaydirmaKipi()) {
+      const [a, b] = [...pointers.values()];
+      const dist = Math.hypot(a.x - b.x, a.y - b.y);
+      handlers.kaydirma.pinch(dist / Math.max(1, pinch.dist), { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+      e.preventDefault();
+      return;
+    }
+    if (mode === "pending" && pending && e.pointerId === pending.id && kaydirmaKipi()) {
+      if (Math.hypot(e.clientX - pending.x, e.clientY - pending.y) > KAYDIR_START) {
+        // Kaydırma dokunuş sayılmaz: art arda iki fiske çift dokunuş olup yakınlaştırmasın.
+        lastTap = 0;
+        kaydir = { son: { x: e.clientX, y: e.clientY }, ornek: [[performance.now(), e.clientX, e.clientY]] };
+        handlers.kaydirma.surukle(e.clientX - pending.x, e.clientY - pending.y);
+        mode = "kaydir";
+      }
+      return;
+    }
+    if (mode === "kaydir" && kaydir && e.pointerId === pending?.id) {
+      const now = performance.now();
+      handlers.kaydirma.surukle(e.clientX - kaydir.son.x, e.clientY - kaydir.son.y);
+      kaydir.son = { x: e.clientX, y: e.clientY };
+      kaydir.ornek.push([now, e.clientX, e.clientY]);
+      while (kaydir.ornek.length > 2 && now - kaydir.ornek[0][0] > 100) kaydir.ornek.shift();
+      e.preventDefault();
+      return;
+    }
     if (mode === "pinch" && pointers.size >= 2) {
       const [a, b] = [...pointers.values()];
       const dist = Math.hypot(a.x - b.x, a.y - b.y);
@@ -105,6 +148,26 @@ export function attachEditorGestures(el, handlers) {
   const end = (e) => {
     if (!pointers.has(e.pointerId)) return;
     pointers.delete(e.pointerId);
+    if (mode === "kaydir" && kaydir) {
+      // Bırakış hızı son ~100 ms'den (px/ms); parmak durup bırakılınca akmaz.
+      let vx = 0, vy = 0;
+      const o = kaydir.ornek;
+      const sonT = o.length ? o[o.length - 1][0] : 0;
+      if (o.length > 1 && performance.now() - sonT < 80) {
+        const sure = sonT - o[0][0];
+        if (sure > 1) { vx = (o[o.length - 1][1] - o[0][1]) / sure; vy = (o[o.length - 1][2] - o[0][2]) / sure; }
+      }
+      kaydir = null;
+      handlers.kaydirma.birak(vx, vy);
+      if (pointers.size === 0) { mode = null; pending = null; }
+      return;
+    }
+    if (mode === "pinch" && kaydirmaKipi() && pointers.size < 2) {
+      handlers.kaydirma.pinchBitti();
+      mode = null;
+      pinch = null;
+      return;
+    }
     if (mode === "flip" && flip) {
       // Hız sayfa eni/saniye cinsinden, yaprağın gittiği yön eksi sayılıyor.
       let v = 0;

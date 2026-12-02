@@ -52,7 +52,10 @@ export function renderSettings(root) {
           row("Çubuk rengi", cubukRenkSecici()),
           row("Kapak görünümü", select([["cam", "Buzlu cam (ilk sayfa görünür)"], ["duz", "Düz renk"]], s.kapakGorunumu || "cam", (v) => store.setSetting("kapakGorunumu", v))),
           row("Varsayılan sayfa boyutu", select(pageSizeOptions(), s.pageSize, (v) => store.setSetting("pageSize", v))),
-          row("Varsayılan görünüm", select([["single", "Tek sayfa"], ["spread", "Çift sayfa"]], s.spreadMode ? "spread" : "single", (v) => store.setSetting("spreadMode", v === "spread"))),
+          row("Varsayılan görünüm", select([["single", "Tek sayfa"], ["spread", "Çift sayfa"], ["kaydir", "Dikey kaydırma (sayfalar alt alta)"]], s.surekliKaydirma ? "kaydir" : s.spreadMode ? "spread" : "single", (v) => {
+            if (v !== "kaydir") store.setSetting("spreadMode", v === "spread");
+            store.setSetting("surekliKaydirma", v === "kaydir");
+          })),
           row("Defter sekmeleri (açık defterler, Chrome gibi)", toggle(s.defterSekmeleri !== false, (v) => store.setSetting("defterSekmeleri", v))),
           row("Yeni sayfa şablonu", h("button", { class: "btn small", type: "button", style: { color: "var(--muted)" }, onTap: newPageTemplateMenu }, newPageTemplateTitle(), " ", svgIcon("forward", 14))),
           row("Basınca duyarlı kalınlık", toggle(s.pressureWidth, (v) => store.setSetting("pressureWidth", v))),

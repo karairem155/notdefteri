@@ -619,3 +619,22 @@ html[data-cubuk-acik] .ses-hiz-cubuk { background: rgba(23, 42, 69, 0.1); }
 .kilit-perde { position: fixed; inset: 0; z-index: 2000; display: grid; place-items: center; background: #f2f2f7; color: #172a45; }
 .kilit-perde-simge { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: rgba(23, 42, 69, 0.08); }
 .modal-backdrop.kilit-ustte { z-index: 2001; }
+
+/* ===== Dikey sürekli kaydırma (2 Ara): Goodnotes / Notability gibi sayfalar alt alta =====
+   Üst çubukta Tek | Çift | Kaydır. Sahne bütün sütunu taşıyor; kaydırma ve yakınlaştırma sahnenin
+   transform'u (editor.js, kaydir*), tarayıcının kendi kaydırması yok: touch-action: none kalıyor,
+   Apple Pencil sayfayı kaydırmıyor. Yer tutucular ucuz kâğıt; tuvalli sayfa yalnız görünenlerde. */
+.editor-body.kaydirma .spread-stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+/* Yalnız kayarken kendi katmanı (editor.js kaydirUygula): kare başına yeniden boyama yok; durunca keskin çizilir. */
+.editor-body.kaydirma.kayiyor .spread-stage { will-change: transform; }
+.spread.surekli { display: block; position: relative; }
+.surekli-yer { position: absolute; border-radius: 3px; pointer-events: none;
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 2px 6px rgba(0, 0, 0, 0.1), 0 10px 26px rgba(0, 0, 0, 0.1); }
+/* Kurulu sayfa yer tutucunun tam üstünde, aynı sade gölgeyle (kitap kalınlığı katmanları yok). */
+.editor-body.kaydirma .spread.surekli .page-stack { border-radius: 3px;
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 2px 6px rgba(0, 0, 0, 0.1), 0 10px 26px rgba(0, 0, 0, 0.1); }
+.editor-body.kaydirma .spread.surekli .page-stack::after { background: none; }
+.surekli-ekle { position: absolute; width: 220px; height: 72px; display: flex; align-items: center; justify-content: center; gap: 8px;
+  border: 1.5px dashed var(--masa-soluk, rgba(60, 60, 67, 0.35)); border-radius: 16px; background: rgba(255, 255, 255, 0.35);
+  color: var(--masa-yazi, #1d1d1f); font: 600 19px/1 -apple-system, system-ui, sans-serif; cursor: pointer; touch-action: none; }
+.surekli-ekle:active { background: rgba(255, 255, 255, 0.6); }
