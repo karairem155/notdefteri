@@ -27,6 +27,10 @@ export function renderSettings(root) {
     const s = store.settings;
     body.replaceChildren(h("div", { class: "settings-columns" },
       h("div", {},
+        section("Görünüm", h("div", { class: "settings-rows" },
+          row("Görünüm", segmented([["acik", "Açık"], ["koyu", "Koyu"], ["sistem", "Sistem"]], s.gorunum || "acik", (v) => store.setSetting("gorunum", v), "Görünüm")),
+          row("Koyu sayfa", toggle(!!s.koyuSayfa, (v) => store.setSetting("koyuSayfa", v)))),
+          h("div", { class: "note ayar-dipnot" },"Sistem, iPad'in açık/koyu ayarını izler. Koyu sayfa açıkken koyu görünümde açık kâğıtlar koyu, siyah ve lacivert gibi koyu mürekkepler açık gösterilir; renkli mürekkepler tonunu korur. Yalnız ekranda: defterin kendisi, dışa aktarma ve yazdırma her zaman açık sayfa ve gerçek renklerle.")),
         section("Şablonlarım", h("div", { class: "card" }, templatesRow(), h("div", { class: "note" }, "Fotoğraflar veya Dosyalar'dan eklediğin her görsel buraya şablon olarak düşer. Birine dokununca yeni sayfalar hep onunla açılır; tekrar dokununca \"son kullanılan\" kuralına dönülür."))),
         section("Kapak desenleri", h("div", { class: "card" }, coversRow(), h("div", { class: "note" }, "Yeni defter açarken bu desenlerden seçersin. Seçili olan yeni defterlerin kapağıdır."))),
         section("Yedekleme", h("div", { class: "card" },
@@ -84,6 +88,15 @@ export function renderSettings(root) {
       ...HAZIR.map(([v, hex, ad]) => h("button", { type: "button", class: "cubuk-renk" + (secili === v ? " secili" : ""), title: ad, "aria-label": ad,
         "aria-pressed": String(secili === v), style: { "--c": hex }, onTap: () => sec(v) })),
       h("label", { class: "cubuk-renk serbest" + (serbest ? " secili" : ""), title: "Serbest renk", style: { "--c": serbest ? secili : "conic-gradient(#f2649a, #e0a92e, #2f7d5b, #3f6fd1, #7b4bb8, #f2649a)" } }, girdi));
+  }
+
+  /** Bölümlü seçim (Açık / Koyu / Sistem gibi). */
+  function segmented(options, value, onChange, etiket) {
+    const el = h("div", { class: "segmented ayar-bolumlu", role: "radiogroup", "aria-label": etiket || null });
+    const ciz = (secili) => el.replaceChildren(...options.map(([v, t]) => h("button", { type: "button", role: "radio", class: v === secili ? "active" : "", "aria-checked": String(v === secili),
+      onTap: () => { if (v === secili) return; ciz(v); onChange(v); } }, t)));
+    ciz(value);
+    return el;
   }
 
   function row(title, control) {

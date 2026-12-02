@@ -539,3 +539,19 @@ html[data-masa] .bench .kk-gizli .bench-peek { width: 44px; height: 36px; backgr
 .cover-mark.revealed { opacity: 1; background: transparent; box-shadow: none; outline: 1.5px dashed rgba(23, 42, 69, 0.38); outline-offset: -1.5px; }
 .cover-mark.revealed .frost-inner, .cover-mark.revealed .frost-tint { opacity: 0; }
 .cover-mark .frost-inner, .cover-mark .frost-tint { transition: opacity 0.2s ease; }
+
+/* Klasörler penceresi ve klasör seçici (2 Ara, iç içe klasör): ağaç gibi girintili liste.
+   Dar ekranda .folder-item yatay hap oluyordu (eski .folders şeridi için); pencerede satır kalsın. */
+.folder-sheet .folder-item { flex: none; width: auto; min-height: 44px; padding: 8px 12px; border-radius: 10px; background: transparent; color: inherit;
+  font-size: 16px; white-space: normal; }
+.folder-sheet .folder-item > .ad { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder-sheet .folder-item > svg { flex: none; opacity: 0.8; }
+.folder-sheet .folder-item .count { margin-left: auto; }
+.folder-sheet .folder-item:not(.active):active { background: var(--p-dolgu, rgba(118, 118, 128, 0.12)); }
+html[data-logo] .folder-sheet .folder-item.active { background: var(--p-vurgu, #172a45); color: #fff; }
+html[data-logo] .folder-sheet .folder-item.add { color: var(--p-vurgu, #172a45); }
+.folder-sheet .folder-item.kapali { opacity: 0.38; cursor: default; }
+.klasor-secici { max-height: min(60vh, 520px); overflow-y: auto; -webkit-overflow-scrolling: touch; }
+/* Ayarlar > Görünüm: dipnot kartın altında */
+.settings-section .ayar-dipnot { margin: 8px 16px 0; }
+.ayar-bolumlu { display: inline-flex; }

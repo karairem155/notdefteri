@@ -1088,7 +1088,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     renderObjects(objectsLayer, page, stack);
     editingObjects = wasEditing;
     const ink = h("img", { class: "layer-ink-img", alt: "", draggable: "false" });
-    if (page.strokes.length) ink.src = renderStrokesToDataURL(page, page.size.w * 2);
+    if (page.strokes.length) ink.src = renderStrokesToDataURL(page, page.size.w * 2, { ekran: true });
     const coversLayer = h("div", { class: "layer-covers static" });
     for (const cover of page.covers) {
       const el = h("div", { class: `cover-mark static ${cover.style === "band" ? "band" : "postit"}`, style: { "--tint": cover.tint, "--tint-opacity": String(cover.tintOpacity), "--blur": cover.blur + "px" } });
@@ -1119,7 +1119,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     const hit = flipBitmaps.get(page.id);
     if (hit && hit.version === version) return hit.bitmap;
     const scale = Math.min(2, Math.max(0.6, fitScale * zoom * (window.devicePixelRatio || 1)));
-    const bitmap = await renderPageCanvas(page, scale, { background: true, opaque: true });
+    const bitmap = await renderPageCanvas(page, scale, { background: true, opaque: true, ekran: true });
     flipBitmaps.set(page.id, { version, bitmap });
     if (flipBitmaps.size > 8) flipBitmaps.delete(flipBitmaps.keys().next().value);
     return bitmap;
@@ -1688,7 +1688,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     if (cached && cached.version === version) return cached.url;
     if (cached && cached.pending && cached.pendingVersion === version) return cached.pending;
     const pending = (async () => {
-      const canvas = await renderPageCanvas(page, 1, { background: true, opaque: true });
+      const canvas = await renderPageCanvas(page, 1, { background: true, opaque: true, ekran: true });
       const url = canvas.toDataURL("image/jpeg", 0.85);
       snapshots.set(page.id, { version, url });
       return url;

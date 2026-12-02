@@ -1,5 +1,7 @@
 // Sayfa arka planı: uygulamayla gelen desen, kullanıcının şablon görseli ya da PDF sayfası.
 import { store } from "./store.js";
+import { koyuKagit } from "./gorunum.js";
+import { ekranRenkTazele } from "./ink.js";
 
 export const PAPER_COLOR = "#f2f0e6";
 const INK = "rgba(120,124,135,0.55)";
@@ -438,26 +440,32 @@ export async function pdfPageImage(reference, pixelWidth) {
  */
 export async function renderBackground(el, page, { thumbnail = false } = {}) {
   el.replaceChildren();
-  el.style.background = page.bg || PAPER_COLOR;
+  // Koyu sayfa (yalnız ekranda; küçük önizlemeler gerçek renkte): açık kâğıt koyu gösterilir,
+  // PDF ve şablon görseli tersine çevrilir. Sınıf eşzamanlı konuyor: kardeş mürekkep tuvali
+  // (.layer-ink) rengini buna bakarak eşliyor.
+  const koyu = thumbnail ? null : koyuKagit(page);
+  if (el.classList.contains("koyu-kagit") !== !!koyu) { el.classList.toggle("koyu-kagit", !!koyu); ekranRenkTazele(); }
+  const bg = koyu || page.bg || PAPER_COLOR;
+  el.style.background = bg;
   el.style.backgroundImage = "none";
   const { w, h } = page.size;
   if (page.pdf) {
     const url = await pdfPageImage(page.pdf, thumbnail ? 300 : PDF_GENISLIK);
     if (url) {
-      el.style.background = "#fff";
-      el.append(img(url));
+      el.style.background = koyu ? "#111" : "#fff";
+      el.append(img(url, !!koyu));
       return;
     }
   }
   if (page.templateAsset) {
     const url = await store.assetURL(page.templateAsset);
     if (url) {
-      el.append(img(url));
+      el.append(img(url, !!koyu));
       return;
     }
   }
   // Yerleşik desen: tuval değil CSS. Yakınlaştırınca çizgiler keskin kalır.
-  const css = paperCss(page.paper, page.bg, page.size);
+  const css = paperCss(page.paper, koyu || page.bg, page.size);
   el.style.backgroundColor = css.backgroundColor;
   el.style.backgroundImage = css.backgroundImage;
   el.style.backgroundPosition = css.backgroundPosition;
@@ -465,12 +473,12 @@ export async function renderBackground(el, page, { thumbnail = false } = {}) {
   el.style.backgroundRepeat = "repeat";
 }
 
-function img(url) {
+function img(url, tersCevir = false) {
   const image = document.createElement("img");
   image.src = url;
   image.alt = "";
   image.draggable = false;
-  image.style.cssText = "width:100%;height:100%;object-fit:cover;display:block;pointer-events:none";
+  image.style.cssText = "width:100%;height:100%;object-fit:cover;display:block;pointer-events:none" + (tersCevir ? ";filter:invert(0.9) hue-rotate(180deg)" : "");
   return image;
 }
 

@@ -22,12 +22,20 @@
     html[data-masa="ceviz"] body { background: #4a3022; }
     html[data-gul] body { background: #e8c6ce; }
     html[data-beyaz] body { background: #ffffff; }
+    html[data-koyu] body { background: #000000; }
+    html[data-koyu] .acilis img { box-shadow: 0 12px 28px rgba(0, 0, 0, 0.6); }
     .acilis { position: fixed; inset: 0; display: grid; place-items: center; }
     .acilis img { width: 96px; height: 96px; border-radius: 22px; box-shadow: 0 12px 28px rgba(23, 42, 69, 0.18); }
   </style>
   <script>
     try {
       var m = localStorage.getItem("notdefteri.masa") || "beyaz", k = document.documentElement;
+      // Koyu görünüm (Ayarlar > Görünüm): beyaz parlama olmasın, masa koyu beyaz masa kurallarıyla.
+      var g = localStorage.getItem("notdefteri.gorunum");
+      if (g === "koyu" || (g === "sistem" && window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches)) {
+        k.dataset.koyu = ""; k.style.colorScheme = "dark"; m = "beyaz";
+        var tc = document.querySelector('meta[name="theme-color"]'); if (tc) { tc.dataset.acik = tc.content; tc.content = "#000000"; }
+      }
       var lc = m === "marka" || m === "gul" || m === "logo" || m === "beyaz";
       k.dataset.masa = lc ? "pudra" : m;
       if (lc) k.dataset.logo = "";
@@ -56,6 +64,7 @@
   <link rel="stylesheet" href="./css/app.css">
   <link rel="stylesheet" href="./css/marka.css">
   <link rel="stylesheet" href="./css/apple.css">
+  <link rel="stylesheet" href="./css/koyu.css">
 </head>
 <body>
   <div id="app" aria-live="polite"><div class="acilis"><img src="./icons/icon-192.png" alt=""></div></div>

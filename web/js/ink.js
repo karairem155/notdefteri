@@ -1079,10 +1079,38 @@ function drawPressureStroke(ctx, stroke) {
   ctx.fill();
 }
 
+// ---- Koyu sayfa (yalnız ekranda, 2 Ara) ----
+// gorunum.js eşleme işlevini kuruyor. Renk yalnız koyu gösterilen kâğıdın tuvalinde
+// eşleniyor: editördeki .layer-ink (kardeşi .page-bg.koyu-kagit) ya da açıkça işaretlenen
+// ekran tuvali (koyuTuvalIsaretle). Dışa aktarma kendi tuvalini kullandığı için gerçek renkte kalır.
+const koyuEkran = { esle: null, sayfa: null, surum: 0 };
+const koyuTuvaller = new WeakSet();
+const tuvalKoyulugu = new WeakMap();
+export function ekranRenkEslemesi(esle, sayfa) { koyuEkran.esle = esle || null; koyuEkran.sayfa = sayfa || null; koyuEkran.surum++; }
+/** Kâğıtların koyuluğu değişti (sayfa arka planı yeniden kuruldu): tuvaller yeniden baksın. */
+export function ekranRenkTazele() { koyuEkran.surum++; }
+/** Bu tuvale çizilen mürekkep, sayfa koyu gösteriliyorsa eşlensin (ör. sayfa çevirme görseli). */
+export function koyuTuvalIsaretle(canvas, page) { if (koyuEkran.esle && koyuEkran.sayfa && koyuEkran.sayfa(page)) koyuTuvaller.add(canvas); }
+function ekranKoyuMu(ctx) {
+  const c = ctx.canvas;
+  if (!c) return false;
+  if (koyuTuvaller.has(c)) return true;
+  let k = tuvalKoyulugu.get(c);
+  if (!k || k.s !== koyuEkran.surum) {
+    const bg = c.classList && c.classList.contains("layer-ink") && c.parentElement ? c.parentElement.querySelector(":scope > .page-bg") : null;
+    // Kalem panelindeki önizleme (panels.js .kp-onizleme) koyu sayfa açıkken koyu kâğıtta.
+    const onizleme = !!(c.classList && c.classList.contains("kp-onizleme") && koyuEkran.sayfa);
+    k = { s: koyuEkran.surum, v: onizleme || !!(bg && bg.classList.contains("koyu-kagit")) };
+    tuvalKoyulugu.set(c, k);
+  }
+  return k.v;
+}
+
 /** Çizgi: noktaların orta noktalarından geçen eğriler. Sabit kalınlıkta tek yol, basınçlıysa segment segment. */
 export function drawStroke(ctx, stroke) {
   const pts = stroke.points;
   if (pts.length < 2) return;
+  if (koyuEkran.esle && ekranKoyuMu(ctx)) stroke = { ...stroke, color: koyuEkran.esle(stroke.color) };
   if (stroke.tool === "desen") { desenCiz(ctx, stroke); return; }
   styleFor(ctx, stroke);
   if ((!stroke.pressure && !DEGISKEN_UC.has(stroke.tool)) || stroke.tool === "highlighter") {
@@ -1113,9 +1141,10 @@ function drawHighlight(ctx, stroke) {
 }
 
 /** Sayfayı küçük bir görsele çevirir (sayfa ızgarası, şerit ve sayfa çevirme için). */
-export function renderStrokesToDataURL(page, pixelWidth) {
+export function renderStrokesToDataURL(page, pixelWidth, { ekran = false } = {}) {
   const scale = pixelWidth / page.size.w;
   const canvas = document.createElement("canvas");
+  if (ekran) koyuTuvalIsaretle(canvas, page);
   canvas.width = Math.round(page.size.w * scale);
   canvas.height = Math.round(page.size.h * scale);
   const ctx = canvas.getContext("2d");

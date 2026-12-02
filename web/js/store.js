@@ -164,6 +164,9 @@ const DEFAULT_SETTINGS = {
   libraryShelf: true,
   folders: [],               // klasör adları; defter.folder bu adlardan birini tutar
   folderStyles: {},          // klasör adı -> { color, material }: raftaki deri klasörün görünümü
+  folderParents: {},         // iç içe klasör: klasör adı -> üst klasörün adı (kaydı olmayan kökte)
+  gorunum: "acik",           // arayüz: "acik" | "koyu" | "sistem" (prefers-color-scheme)
+  koyuSayfa: false,          // koyu görünümde açık kâğıtlar koyu, koyu mürekkep açık gösterilsin (yalnız ekranda)
   benchCollapsed: false,     // alt tezgahın kalem sırası gizli mi
   openModeByUser: false,    // kullanıcı açılış görünümünü kendisi seçti mi
   masa: "beyaz",             // masanın yüzeyi: "marka" (nötr zemin, lacivert çubuklar); seçenekler "gul", "pudra", "gece", "krem", "pembe", "ceviz", "lacivert"

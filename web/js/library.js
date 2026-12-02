@@ -5,7 +5,7 @@ import { h, svgIcon, iconButton, pressable, actionSheet, confirmDialog, promptDi
 import { coverElement, sameCover, markCoverOpening, openCoverFit, openImageFit } from "./covers.js";
 import { katla } from "./arama.js";
 import { surumler, surumVerisi } from "./surum.js";
-import { folderElement, folderStyle, setFolderStyle, renameFolderStyle, dropFolderStyle, FOLDER_MATERIALS, FOLDER_COLORS } from "./folders.js";
+import { folderElement, folderStyle, setFolderStyle, FOLDER_MATERIALS, FOLDER_COLORS, ustKlasor, altKlasorler, altindaMi, klasorAgaci, klasorIcerigi, icerikYazisi, klasorEkle, klasorTasi, klasorAdiniDegistir, klasorSil, klasorKapaklari } from "./folders.js";
 import { exportBackup, importBackup } from "./backup.js";
 import { shrinkImage } from "./addpage.js";
 import { pdfPageSizes } from "./paper.js";
@@ -76,11 +76,12 @@ export function renderLibrary(root) {
   /** Raftaki sıra: kökte önce klasörler, sonra klasörsüz defterler. */
   function hucreler() {
     const defterler = visible().map((notebook) => ({ tur: "defter", notebook }));
-    if (showingTrash || search || currentFolder || etiketSuzgec) return defterler;
-    const klasorler = store.settings.folders.map((ad) => ({
-      tur: "klasor", ad,
-      sayi: store.activeNotebooks.filter((n) => n.folder === ad).length
-    }));
+    if (showingTrash || search || etiketSuzgec) return defterler;
+    // Kökte kök klasörler, klasörün içindeyken onun alt klasörleri; sonra defterler.
+    const klasorler = altKlasorler(currentFolder).map((ad) => {
+      const icerik = klasorIcerigi(ad);
+      return { tur: "klasor", ad, sayi: icerik.defter + icerik.klasor, icerik };
+    });
     return [...klasorler, ...defterler];
   }
 
@@ -104,16 +105,19 @@ export function renderLibrary(root) {
   function renderTopbar() {
     const icerde = showingTrash || currentFolder;
     const kucukBaslik = showingTrash ? "Çöp Kutusu" : (currentFolder || "Defterler");
+    // Geri yolu zincirle: alt klasörden üst klasöre, oradan Defterler'e. Düğmeye bırakılan
+    // defter ya da klasör o üst klasöre taşınır (data-klasor; "" = kök).
+    const geriHedef = showingTrash ? currentFolder : ustKlasor(currentFolder);
     topbar.replaceChildren(
       h("div", { class: "topbar-side" },
         icerde
-          ? h("button", { class: "geri-klasor", type: "button", dataset: showingTrash ? {} : { klasor: "" },
-            "aria-label": showingTrash && currentFolder ? `${currentFolder} klasörüne dön` : "Defterlere dön",
+          ? h("button", { class: "geri-klasor", type: "button", dataset: showingTrash ? {} : { klasor: geriHedef || "" },
+            "aria-label": geriHedef ? `${geriHedef} klasörüne dön` : "Defterlere dön",
             onTap: () => {
               // Çöpe klasörün içinden girildiyse o klasöre dönülür.
-              if (showingTrash) showingTrash = false; else currentFolder = null;
+              if (showingTrash) showingTrash = false; else currentFolder = ustKlasor(currentFolder);
               currentIndex = 0; body.scrollTop = 0; render();
-            } }, svgIcon("back", 22), showingTrash && currentFolder ? currentFolder : "Defterler")
+            } }, svgIcon("back", 22), geriHedef || "Defterler")
           : iconButton("sidebar", "Klasörler ve liste", openFoldersSheet),
         !showingTrash && iconButton("trash", "Çöp Kutusu", () => { showingTrash = true; search = ""; currentIndex = 0; render(); })),
       h("div", { class: "topbar-title raf-kucuk-baslik", "aria-hidden": "true" }, kucukBaslik),
@@ -177,7 +181,7 @@ export function renderLibrary(root) {
     body.replaceChildren(
       h("div", { class: "paper-head" },
         currentFolder && !showingTrash
-          ? h("button", { class: "geri-klasor", type: "button", onTap: () => { currentFolder = null; currentIndex = 0; render(); } }, svgIcon("back", 16), "Tüm defterler")
+          ? h("button", { class: "geri-klasor", type: "button", onTap: () => { currentFolder = ustKlasor(currentFolder); currentIndex = 0; render(); } }, svgIcon("back", 16), ustKlasor(currentFolder) || "Tüm defterler")
           : null,
         h("h1", {}, basligi(hucre)),
         h("div", { class: "sub" }, altYazi(hucre))),
@@ -267,13 +271,14 @@ export function renderLibrary(root) {
   const kaydirmayiDurdur = (e) => { if (surukleme) e.preventDefault(); };
   document.addEventListener("touchmove", kaydirmayiDurdur, { passive: false });
 
-  function suruklenebilir(oge, notebook, cover) {
+  /** `kaynak` = { tur: "defter", notebook } ya da { tur: "klasor", ad }. */
+  function suruklenebilir(oge, kaynak, { onTap, onMenu }) {
     let bekle = null;
     let bas = null;
     oge.addEventListener("pointerdown", (e) => {
       if ((e.pointerType === "mouse" && e.button !== 0) || surukleme) return;
       bas = { x: e.clientX, y: e.clientY, id: e.pointerId };
-      bekle = setTimeout(() => { bekle = null; if (bas) kaldir(oge, notebook, bas); }, KALKMA_MS);
+      bekle = setTimeout(() => { bekle = null; if (bas) kaldir(oge, kaynak, bas, onMenu); }, KALKMA_MS);
     });
     oge.addEventListener("pointermove", (e) => {
       if (surukleme && surukleme.id === e.pointerId) { tasi(e.clientX, e.clientY); e.preventDefault(); return; }
@@ -285,7 +290,7 @@ export function renderLibrary(root) {
         bekle = null;
         const dokunus = !iptal && bas && Math.hypot(e.clientX - bas.x, e.clientY - bas.y) <= 10;
         bas = null;
-        if (dokunus) { dokunusIsaretle(e); openNotebook(notebook, cover); }
+        if (dokunus) { dokunusIsaretle(e); onTap(); }
         return;
       }
       bas = null;
@@ -295,7 +300,7 @@ export function renderLibrary(root) {
     oge.addEventListener("pointercancel", (e) => bitir(e, true));
   }
 
-  function kaldir(oge, notebook, bas) {
+  function kaldir(oge, kaynak, bas, onMenu) {
     const kutu = oge.getBoundingClientRect();
     const hayalet = oge.cloneNode(true);
     hayalet.classList.add("raf-hayalet");
@@ -303,7 +308,8 @@ export function renderLibrary(root) {
     document.body.append(hayalet);
     oge.classList.add("kalkti");
     try { oge.setPointerCapture(bas.id); } catch (_) { /* yakalanamazsa da devam */ }
-    surukleme = { id: bas.id, notebook, oge, hayalet, dx: bas.x - kutu.left, dy: bas.y - kutu.top, x0: bas.x, y0: bas.y, kipirdadi: false, hedef: null };
+    hayalet.removeAttribute("data-klasor");
+    surukleme = { id: bas.id, kaynak, onMenu, oge, hayalet, dx: bas.x - kutu.left, dy: bas.y - kutu.top, x0: bas.x, y0: bas.y, kipirdadi: false, hedef: null };
     if (navigator.vibrate) navigator.vibrate(8);
     document.body.classList.add("raf-surukleniyor");
   }
@@ -316,8 +322,8 @@ export function renderLibrary(root) {
     s.hayalet.style.top = (y - s.dy) + "px";
     const altta = document.elementFromPoint(x, y);
     const hedef = altta && altta.closest ? altta.closest("[data-klasor]") : null;
-    // Defter zaten o klasördeyse hedef sayılmıyor.
-    const gecerli = hedef && (hedef.dataset.klasor || null) !== (s.notebook.folder || null) ? hedef : null;
+    // Zaten oradaysa ya da klasör kendi altına gidecekse hedef sayılmıyor.
+    const gecerli = hedef && birakilabilir(s.kaynak, hedef.dataset.klasor || null) ? hedef : null;
     if (gecerli !== s.hedef) {
       if (s.hedef) s.hedef.classList.remove("birak-hedef");
       if (gecerli) gecerli.classList.add("birak-hedef");
@@ -336,7 +342,7 @@ export function renderLibrary(root) {
       // Basılı tutup bıraktı: menü (eski uzun basma).
       temizle();
       dokunusIsaretle(e);
-      notebookMenu(s.notebook);
+      s.onMenu();
       return;
     }
     if (!s.hedef) { temizle(); return; }
@@ -349,9 +355,23 @@ export function renderLibrary(root) {
     s.hayalet.style.opacity = "0";
     setTimeout(() => {
       temizle();
-      store.mutate(s.notebook.id, (n) => { n.folder = ad; });
-      toast(ad ? `“${s.notebook.title}” → ${ad}` : `“${s.notebook.title}” klasörden çıkarıldı`);
+      if (s.kaynak.tur === "klasor") {
+        if (klasorTasi(s.kaynak.ad, ad)) toast(ad ? `“${s.kaynak.ad}” → ${ad}` : `“${s.kaynak.ad}” en üste taşındı`);
+        return;
+      }
+      store.mutate(s.kaynak.notebook.id, (n) => { n.folder = ad; });
+      toast(ad ? `“${s.kaynak.notebook.title}” → ${ad}` : `“${s.kaynak.notebook.title}” klasörden çıkarıldı`);
     }, 240);
+  }
+
+  /** Sürüklenen öğe bu klasöre (null = kök) bırakılabilir mi? Zaten oradaysa ya da döngü olacaksa hayır. */
+  function birakilabilir(kaynak, ad) {
+    if (kaynak.tur === "defter") {
+      const simdiki = kaynak.notebook.folder && store.settings.folders.includes(kaynak.notebook.folder) ? kaynak.notebook.folder : null;
+      return ad !== simdiki;
+    }
+    if (ad === ustKlasor(kaynak.ad)) return false;
+    return !ad || !altindaMi(kaynak.ad, ad);
   }
 
   // ---------- kaldığın yerden devam ----------
@@ -425,22 +445,22 @@ export function renderLibrary(root) {
   /** Raftaki tek öğe: dokununca açılıyor, uzun basınca menü. */
   function rafParcalari(hucre) {
     if (hucre.tur === "klasor") {
-      const klasor = folderElement(folderStyle(hucre.ad), { count: hucre.sayi, kapaklar: store.activeNotebooks.filter((n) => n.folder === hucre.ad).slice(0, 3).map((n) => n.cover || store.settings.defaultCover) });
-      const oge = h("div", { class: "raf-oge raf-klasor", role: "button", tabindex: "0", dataset: { klasor: hucre.ad }, "aria-label": `${hucre.ad} klasörü, ${hucre.sayi} defter` }, klasor);
-      pressable(oge, {
-        // Buzlu cam klasör: içindeki defterler önce yelpaze gibi yukarı kalkar, sonra klasör açılır (19 Kas, "açılsın").
-        onTap: () => {
-          const ac = () => { currentFolder = hucre.ad; currentIndex = 0; body.scrollTop = 0; render(); };
-          const azHareket = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-          if (!klasor.classList.contains("klasor-cam") || !hucre.sayi || azHareket || klasor.classList.contains("yelpaze")) { ac(); return; }
-          klasor.classList.add("yelpaze");
-          // Bu arada ekran kapandıysa (defter açıldı) klasörü açıp sessionStorage'a yazma.
-          clearTimeout(yelpazeZamani);
-          yelpazeZamani = setTimeout(() => { yelpazeZamani = 0; if (!kapandi) ac(); }, 380);
-        },
-        onLong: () => folderMenu(hucre.ad)
-      });
-      const etiket = h("div", { class: "raf-etiket" }, h("span", { class: "ad" }, hucre.ad), h("span", { class: "say" }, hucre.sayi ? `${hucre.sayi} defter` : "Boş klasör"));
+      const yazi = icerikYazisi(hucre.icerik);
+      const klasor = folderElement(folderStyle(hucre.ad), { count: hucre.sayi, kapaklar: klasorKapaklari(hucre.ad) });
+      const oge = h("div", { class: "raf-oge raf-klasor", role: "button", tabindex: "0", dataset: { klasor: hucre.ad }, "aria-label": `${hucre.ad} klasörü, ${yazi}` }, klasor);
+      // Buzlu cam klasör: içindeki defterler önce yelpaze gibi yukarı kalkar, sonra klasör açılır (19 Kas, "açılsın").
+      const klasoruAc = () => {
+        const ac = () => { currentFolder = hucre.ad; currentIndex = 0; body.scrollTop = 0; render(); };
+        const azHareket = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        if (!klasor.classList.contains("klasor-cam") || !hucre.sayi || azHareket || klasor.classList.contains("yelpaze")) { ac(); return; }
+        klasor.classList.add("yelpaze");
+        // Bu arada ekran kapandıysa (defter açıldı) klasörü açıp sessionStorage'a yazma.
+        clearTimeout(yelpazeZamani);
+        yelpazeZamani = setTimeout(() => { yelpazeZamani = 0; if (!kapandi) ac(); }, 380);
+      };
+      // Klasör de defter gibi basılı tutup başka klasöre (ya da geri düğmesine) sürüklenebiliyor.
+      suruklenebilir(oge, { tur: "klasor", ad: hucre.ad }, { onTap: klasoruAc, onMenu: () => folderMenu(hucre.ad) });
+      const etiket = h("div", { class: "raf-etiket" }, h("span", { class: "ad" }, hucre.ad), h("span", { class: "say" }, yazi));
       return [oge, etiket];
     }
     const notebook = hucre.notebook;
@@ -461,7 +481,7 @@ export function renderLibrary(root) {
     if (showingTrash) {
       pressable(oge, { onTap: () => trashMenu(notebook), onLong: () => trashMenu(notebook) });
     } else {
-      suruklenebilir(oge, notebook, cover);
+      suruklenebilir(oge, { tur: "defter", notebook }, { onTap: () => openNotebook(notebook, cover), onMenu: () => notebookMenu(notebook) });
     }
     const tarih = kisaTarih(notebook.updatedAt);
     const etiket = h("div", { class: "raf-etiket" },
@@ -477,7 +497,7 @@ export function renderLibrary(root) {
   }
 
   function altYazi(hucre) {
-    if (hucre && hucre.tur === "klasor") return hucre.sayi ? `${hucre.sayi} defter` : "Boş klasör";
+    if (hucre && hucre.tur === "klasor") return icerikYazisi(hucre.icerik);
     if (hucre) {
       const n = hucre.notebook;
       return `${n.pages.length} sayfa${n.folder ? " · " + n.folder : ""}${search ? " · arama: " + search : ""}`;
@@ -530,9 +550,9 @@ export function renderLibrary(root) {
       const secili = index === currentIndex;
       let cell;
       if (hucre.tur === "klasor") {
-        const klasor = folderElement(folderStyle(hucre.ad), { count: hucre.sayi, kapaklar: store.activeNotebooks.filter((n) => n.folder === hucre.ad).slice(0, 3).map((n) => n.cover || store.settings.defaultCover) });
+        const klasor = folderElement(folderStyle(hucre.ad), { count: hucre.sayi, kapaklar: klasorKapaklari(hucre.ad) });
         klasor.append(h("div", { class: "cover-hit" }));
-        cell = h("div", { class: "carousel-item klasor-hucre" + (secili ? " current" : ""), role: "listitem", dataset: { index: String(index) }, "aria-label": `${hucre.ad} klasörü, ${hucre.sayi} defter` },
+        cell = h("div", { class: "carousel-item klasor-hucre" + (secili ? " current" : ""), role: "listitem", dataset: { index: String(index) }, "aria-label": `${hucre.ad} klasörü, ${icerikYazisi(hucre.icerik)}` },
           h("div", { class: "cover-wrap" }, klasor),
           h("div", { class: "carousel-title" }, hucre.ad));
         pressable(cell, {
@@ -632,9 +652,10 @@ export function renderLibrary(root) {
   function openFoldersSheet() {
     const list = h("div", { class: "folder-sheet" });
     const all = store.activeNotebooks;
-    const item = (title, key, count, icon) => {
-      const el = h("div", { class: "folder-item" + (currentFolder === key ? " active" : ""), role: "button", tabindex: "0" },
-        svgIcon(icon, 18), h("span", {}, title), h("span", { class: "count" }, String(count)));
+    const item = (title, key, count, icon, derinlik = 0) => {
+      // Alt klasörler üstlerinin altında girintili (ağaç).
+      const el = h("div", { class: "folder-item" + (currentFolder === key ? " active" : ""), role: "button", tabindex: "0", style: derinlik ? { paddingLeft: `${12 + derinlik * 22}px` } : null },
+        svgIcon(icon, 18), h("span", { class: "ad" }, title), h("span", { class: "count" }, String(count)));
       pressable(el, {
         onTap: () => { currentFolder = key; currentIndex = 0; closeModal(); render(); },
         onLong: key ? () => { closeModal(); folderMenu(key); } : null
@@ -642,38 +663,63 @@ export function renderLibrary(root) {
       return el;
     };
     list.append(item("Tüm Notlar", null, all.length, "books"));
-    for (const name of store.settings.folders) list.append(item(name, name, all.filter((n) => n.folder === name).length, "note"));
-    list.append(h("div", { class: "folder-item add", role: "button", tabindex: "0", onTap: () => { closeModal(); promptDialog("Yeni Klasör", "Klasör adı", "", addFolder); } }, svgIcon("plus", 18), "Yeni Klasör"));
+    for (const { ad, derinlik } of klasorAgaci()) list.append(item(ad, ad, all.filter((n) => n.folder === ad).length, "folder", derinlik));
+    list.append(h("div", { class: "folder-item add", role: "button", tabindex: "0", onTap: () => { closeModal(); yeniKlasorSor(currentFolder); } }, svgIcon("plus", 18), currentFolder ? `Yeni Klasör (${currentFolder} içinde)` : "Yeni Klasör"));
     list.append(h("div", { class: "folder-item", role: "button", tabindex: "0", onTap: () => { closeModal(); openListView(); } }, svgIcon("list", 18), "Liste görünümü"));
     openModal(h("div", { class: "dialog", style: { width: "min(380px, 100%)" } }, h("h3", {}, "Klasörler"), list));
   }
 
-  function addFolder(name) {
-    if (store.settings.folders.includes(name)) { toast("Bu adda bir klasör zaten var."); return; }
-    store.setSetting("folders", [...store.settings.folders, name]);
-    currentFolder = name;
-    currentIndex = 0;
-    render();
+  /** Yeni klasör: `ust` verilirse onun içinde açılır; açıldıktan sonra içine girilir. */
+  function yeniKlasorSor(ust = null) {
+    promptDialog(ust ? `${ust} içinde yeni klasör` : "Yeni Klasör", "Klasör adı", "", (name) => {
+      if (!klasorEkle(name, ust)) { toast("Bu adda bir klasör zaten var."); return; }
+      currentFolder = name;
+      currentIndex = 0;
+      render();
+    });
+  }
+
+  /**
+   * Klasör ağacından hedef seçme penceresi (klasörü ya da defteri taşımak için).
+   * `haric`: seçilemeyen klasörler (taşınan klasörün kendisi ve altı), `simdiki`: şu anki yer (✓).
+   */
+  function klasorSecici(baslik, { haric = () => false, simdiki = null, yeni = null } = {}, onSec) {
+    const list = h("div", { class: "folder-sheet klasor-secici" });
+    const satir = (title, ad, derinlik, kapali) => {
+      const el = h("div", { class: "folder-item" + (ad === simdiki ? " active" : "") + (kapali ? " kapali" : ""), role: "button", tabindex: "0", "aria-disabled": kapali ? "true" : null,
+        style: derinlik ? { paddingLeft: `${12 + derinlik * 22}px` } : null },
+        svgIcon(ad ? "folder" : "books", 18), h("span", { class: "ad" }, title), ad === simdiki ? h("span", { class: "count" }, "✓") : null);
+      if (!kapali) pressable(el, { onTap: () => { closeModal(); if (ad !== simdiki) onSec(ad); } });
+      return el;
+    };
+    list.append(satir("Defterler (en üst)", null, 0, false));
+    for (const { ad, derinlik } of klasorAgaci()) list.append(satir(ad, ad, derinlik + 1, haric(ad)));
+    if (yeni) list.append(h("div", { class: "folder-item add", role: "button", tabindex: "0", onTap: () => { closeModal(); yeni(); } }, svgIcon("plus", 18), "Yeni Klasör…"));
+    openModal(h("div", { class: "dialog", style: { width: "min(400px, 100%)" } }, h("h3", {}, baslik), list,
+      h("div", { class: "dialog-buttons" }, h("button", { class: "btn", type: "button", onTap: closeModal }, "Vazgeç"))));
   }
 
   function folderMenu(name) {
     actionSheet(name, [
       { title: "Klasörü Aç", onSelect: () => { currentFolder = name; currentIndex = 0; render(); } },
+      { title: "İçinde Yeni Klasör", onSelect: () => yeniKlasorSor(name) },
+      { title: "Taşı…", onSelect: () => klasorSecici(`“${name}” nereye taşınsın?`, { haric: (ad) => altindaMi(name, ad), simdiki: ustKlasor(name) }, (hedef) => {
+        if (!klasorTasi(name, hedef)) { toast("Klasör kendi içine taşınamaz."); return; }
+        toast(hedef ? `“${name}” → ${hedef}` : `“${name}” en üste taşındı`);
+      }) },
       { title: "Görünüm", onSelect: () => openFolderStyle(name) },
       { title: "Yeniden Adlandır", onSelect: () => promptDialog("Klasörü Yeniden Adlandır", "Klasör adı", name, (newName) => {
         if (newName === name) return;
-        if (store.settings.folders.includes(newName)) { toast("Bu adda bir klasör zaten var."); return; }
-        store.setSetting("folders", store.settings.folders.map((f) => (f === name ? newName : f)));
-        renameFolderStyle(name, newName);
-        for (const n of store.notebooks) if (n.folder === name) store.mutate(n.id, (x) => { x.folder = newName; });
+        if (!klasorAdiniDegistir(name, newName)) { toast("Bu adda bir klasör zaten var."); return; }
         if (currentFolder === name) currentFolder = newName;
         render();
       }) },
-      { title: "Klasörü Sil (defterler kalır)", destructive: true, onSelect: () => {
-        store.setSetting("folders", store.settings.folders.filter((f) => f !== name));
-        dropFolderStyle(name);
-        for (const n of store.notebooks) if (n.folder === name) store.mutate(n.id, (x) => { x.folder = null; });
-        if (currentFolder === name) currentFolder = null;
+      { title: "Klasörü Sil (içindekiler kalır)", destructive: true, onSelect: () => {
+        const ust = klasorSil(name);
+        // İçindeyken silindiyse bir üst klasöre dönülür; içindeki defter ve klasörler de oraya çıktı.
+        if (currentFolder && altindaMi(name, currentFolder)) currentFolder = ust;
+        if (currentFolder && !store.settings.folders.includes(currentFolder)) currentFolder = ust;
+        toast(ust ? `İçindekiler “${ust}” klasörüne çıkarıldı` : "Klasör silindi, içindekiler en üstte");
         render();
       } }
     ]);
@@ -685,9 +731,10 @@ export function renderLibrary(root) {
     const onizleme = h("div", { class: "klasor-onizleme" });
     const renkler = h("div", { class: "klasor-renkler" });
     const malzemeler = h("div", { class: "klasor-malzemeler" });
-    const sayi = store.activeNotebooks.filter((n) => n.folder === name).length;
+    const icerik = klasorIcerigi(name);
+    const sayi = icerik.defter + icerik.klasor;
     const tazele = () => {
-      onizleme.replaceChildren(folderElement(secili, { count: sayi, kapaklar: store.activeNotebooks.filter((n) => n.folder === name).slice(0, 3).map((n) => n.cover || store.settings.defaultCover) }));
+      onizleme.replaceChildren(folderElement(secili, { count: sayi, kapaklar: klasorKapaklari(name) }));
       renkler.querySelectorAll(".klasor-renk").forEach((el) => el.classList.toggle("secili", el.dataset.renk === secili.color));
       malzemeler.querySelectorAll(".klasor-malzeme").forEach((el) => {
         el.classList.toggle("secili", !secili.imageAsset && el.dataset.malzeme === secili.material);
@@ -746,15 +793,15 @@ export function renderLibrary(root) {
   }
 
   function moveToFolderMenu(notebook) {
-    const actions = [{ title: "Klasörsüz (Tüm Notlar)", onSelect: () => store.mutate(notebook.id, (n) => { n.folder = null; }) }];
-    for (const name of store.settings.folders) {
-      actions.push({ title: (notebook.folder === name ? "✓ " : "") + name, onSelect: () => store.mutate(notebook.id, (n) => { n.folder = name; }) });
-    }
-    actions.push({ title: "Yeni Klasör...", onSelect: () => promptDialog("Yeni Klasör", "Klasör adı", "", (name) => {
-      if (!store.settings.folders.includes(name)) store.setSetting("folders", [...store.settings.folders, name]);
-      store.mutate(notebook.id, (n) => { n.folder = name; });
-    }) });
-    actionSheet("Klasöre Taşı", actions);
+    const simdiki = notebook.folder && store.settings.folders.includes(notebook.folder) ? notebook.folder : null;
+    klasorSecici("Klasöre Taşı", {
+      simdiki,
+      // Yeni klasör, açık klasörün içinde açılır.
+      yeni: () => promptDialog(currentFolder ? `${currentFolder} içinde yeni klasör` : "Yeni Klasör", "Klasör adı", "", (name) => {
+        if (!store.settings.folders.includes(name)) klasorEkle(name, currentFolder);
+        store.mutate(notebook.id, (n) => { n.folder = name; });
+      })
+    }, (ad) => store.mutate(notebook.id, (n) => { n.folder = ad; }));
   }
 
   function openListView() {
@@ -786,7 +833,8 @@ export function renderLibrary(root) {
     const anchor = (e && e.currentTarget) || document.querySelector(".paper-actions .accent-fill");
     popoverMenu(anchor, [
       { title: "Yeni Defter", icon: "page", onSelect: createNotebook },
-      { title: "PDF'ten Defter", icon: "pdf", onSelect: createFromPDF }
+      { title: "PDF'ten Defter", icon: "pdf", onSelect: createFromPDF },
+      { title: currentFolder ? "Yeni Alt Klasör" : "Yeni Klasör", icon: "folder", onSelect: () => yeniKlasorSor(currentFolder) }
     ]);
   }
 
