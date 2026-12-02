@@ -48,6 +48,7 @@ const SHELL = [
   "./js/curl.js",
   "./js/gestures.js",
   "./js/split.js",
+  "./js/kilit.js",
   "./js/pagerender.js",
   "./vendor/pdf.min.mjs",
   "./vendor/pdf.worker.min.mjs",

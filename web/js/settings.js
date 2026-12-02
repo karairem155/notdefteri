@@ -33,7 +33,16 @@ export function renderSettings(root) {
           h("div", { class: "backup-actions" },
             h("button", { class: "btn primary", type: "button", onTap: exportBackup }, "Yedekle"),
             h("button", { class: "btn", type: "button", onTap: importBackup }, "Yedekten Geri Yükle")),
-          h("div", { class: "note" }, "Bütün defterler, ayarlar ve görseller tek bir dosyaya yazılır; Dosyalar'a ya da iCloud'a kaydet. Safari yer açmak için ana ekran uygulamasının verisini silebilir, bu yüzden ara sıra yedek al.")))
+          h("div", { class: "note" }, "Bütün defterler, ayarlar ve görseller tek bir dosyaya yazılır; Dosyalar'a ya da iCloud'a kaydet. Safari yer açmak için ana ekran uygulamasının verisini silebilir, bu yüzden ara sıra yedek al."))),
+        // Dürüst açıklama: kilit bir gizlilik kapağı, şifreleme değil (kilit.js).
+        section("Defter kilidi", h("div", { class: "card" },
+          h("div", { class: "note kilit-aciklama" },
+            "Kütüphanede deftere basılı tut → Kilitle. Kilitli defter açılırken 4–6 haneli kod sorar; rafta kapağın altındaki sayfa, aramada yazıları, \"Kaldığın yerden devam\"da sayfası görünmez."),
+          h("div", { class: "note kilit-aciklama" },
+            h("b", {}, "Bu gerçek şifreleme değil, yalnız bir gizlilik kapağı. "),
+            "Defterin içeriği bu cihazda ve yedek dosyasında şifresiz durur; cihaza erişen biri tarayıcı araçlarıyla ya da yedek dosyasından okuyabilir. Kodun kendisi saklanmaz, yalnız tuzlu özeti (PBKDF2-SHA256) saklanır."),
+          h("div", { class: "note kilit-aciklama" },
+            "Kodu unutursan kilidi açmanın yolu yok: tek çare, defteri kilitlemeden önce alınmış bir yedeği geri yüklemek. Yedekten geri yüklenen defterin kilidi korunur.")))
       ),
       h("div", {},
         section("Renk paleti", h("div", { class: "card" }, paletteRow(), h("div", { class: "note" }, "Kalem ve renk panelindeki favori renkler. Bir renge dokununca çıkarabilirsin."))),
@@ -44,6 +53,7 @@ export function renderSettings(root) {
           row("Kapak görünümü", select([["cam", "Buzlu cam (ilk sayfa görünür)"], ["duz", "Düz renk"]], s.kapakGorunumu || "cam", (v) => store.setSetting("kapakGorunumu", v))),
           row("Varsayılan sayfa boyutu", select(pageSizeOptions(), s.pageSize, (v) => store.setSetting("pageSize", v))),
           row("Varsayılan görünüm", select([["single", "Tek sayfa"], ["spread", "Çift sayfa"]], s.spreadMode ? "spread" : "single", (v) => store.setSetting("spreadMode", v === "spread"))),
+          row("Defter sekmeleri (açık defterler, Chrome gibi)", toggle(s.defterSekmeleri !== false, (v) => store.setSetting("defterSekmeleri", v))),
           row("Yeni sayfa şablonu", h("button", { class: "btn small", type: "button", style: { color: "var(--muted)" }, onTap: newPageTemplateMenu }, newPageTemplateTitle(), " ", svgIcon("forward", 14))),
           row("Basınca duyarlı kalınlık", toggle(s.pressureWidth, (v) => store.setSetting("pressureWidth", v))),
           row("Parmak ne yapsın", select([["navigate", "Sayfa çevirir, kaydırır"], ["draw", "Çizer"], ["erase", "Siler"]], s.fingerAction, (v) => store.setSetting("fingerAction", v))),

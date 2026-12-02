@@ -3,6 +3,7 @@ import { store } from "./store.js";
 import { requestPersistentStorage } from "./db.js";
 import { renderLibrary } from "./library.js";
 import { toast } from "./ui.js";
+import { kilitAcikMi, kilitAc } from "./kilit.js";
 
 const app = document.getElementById("app");
 let current = null;
@@ -14,6 +15,7 @@ const sayfalarYukle = () => import("./pages.js");
 const yanYanaYukle = () => import("./split.js");
 const ayarlarYukle = () => import("./settings.js");
 let rotaSirasi = 0;
+let gosterilenHash = "";
 
 export function navigate(hash) {
   if (location.hash === hash) route();
@@ -24,6 +26,16 @@ async function route() {
   const sira = ++rotaSirasi;
   // "?p=..." gibi sorgu kısmı yol parçası değildir; ekranlar onu kendileri okur.
   const parts = (location.hash.slice(1).split("?")[0] || "/").split("/").filter(Boolean);
+  // Kilitli defter (kilit.js): hangi yoldan gelinirse gelinsin (sekme, bağlantı, yan yana, adres) önce kod.
+  const istenen = parts[0] === "s" ? [parts[1], parts[2]] : parts[0] === "n" ? [parts[1]] : [];
+  for (const id of istenen) {
+    const n = id && store.notebook(id);
+    if (!n || kilitAcikMi(n)) continue;
+    const ok = await kilitAc(n);
+    if (sira !== rotaSirasi) return;
+    // Vazgeçildi: açık ekran (ör. başka defter) yerinde kalır, adres ona döner; ekran yoksa kütüphane.
+    if (!ok) { if (current && gosterilenHash) history.replaceState(null, "", gosterilenHash); else location.hash = "#/"; return; }
+  }
   let kur;
   if (parts[0] === "s" && parts[1] && parts[2] && store.notebook(parts[1]) && store.notebook(parts[2])) {
     // Yan yana iki defter: #/s/<defter>/<defter>
@@ -46,6 +58,7 @@ async function route() {
   app.replaceChildren();
   window.scrollTo(0, 0);
   current = kur();
+  gosterilenHash = location.hash || "#/";
 }
 
 window.addEventListener("hashchange", route);

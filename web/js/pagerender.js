@@ -73,9 +73,14 @@ export async function renderPageCanvas(page, scale, opts = {}) {
     if (yaziTipleri.length) await Promise.all(yaziTipleri);
   }
   for (const { o: object, dx } of items) {
+    // Bağlantı alanı (kementle seçilen mürekkebe bağlantı) görünmez: çizilmez.
+    if (object.kind === "link") continue;
     ctx.save();
     ctx.translate(object.rect.x + dx + object.rect.w / 2, object.rect.y + object.rect.h / 2);
     ctx.rotate((object.rotation || 0) * Math.PI / 180);
+    // Yatay/dikey çevirme (editördeki gibi): post-it ve çıkartma bütünüyle, fotoğrafta yalnız görsel.
+    const sx = object.cevirX ? -1 : 1, sy = object.cevirY ? -1 : 1;
+    if ((sx < 0 || sy < 0) && (object.kind === "postit" || object.kind === "sticker")) ctx.scale(sx, sy);
     if (object.kind === "postit") {
       // Ekrandaki .placed.postit: 160° degrade, gölge ve kıvrık köşe.
       const w = object.rect.w;
@@ -165,7 +170,16 @@ export async function renderPageCanvas(page, scale, opts = {}) {
         g.addColorStop(1, "#f3f1ea");
         ctx.fillStyle = g;
         ctx.fillRect(-w / 2, -h / 2, w, h);
-        if (url) await drawImageURL(ctx, url, -w / 2 + pad, -h / 2 + pad, Math.max(1, w - pad * 2), Math.max(1, h - pad - padB));
+        if (url) {
+          // Çevrilmiş fotoğraf: görsel kendi kutusunun ortasında aynalanır, çerçeve yerinde kalır.
+          const gw = Math.max(1, w - pad * 2), gh = Math.max(1, h - pad - padB);
+          const gx = -w / 2 + pad, gy = -h / 2 + pad;
+          ctx.save();
+          ctx.translate(gx + gw / 2, gy + gh / 2);
+          ctx.scale(sx, sy);
+          await drawImageURL(ctx, url, -gw / 2, -gh / 2, gw, gh);
+          ctx.restore();
+        }
         ctx.strokeStyle = "rgba(0,0,0,0.06)";
         ctx.lineWidth = 1;
         ctx.strokeRect(-w / 2 + 0.5, -h / 2 + 0.5, w - 1, h - 1);

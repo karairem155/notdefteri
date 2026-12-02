@@ -113,9 +113,12 @@ function openNotebooks() {
   try { return JSON.parse(sessionStorage.getItem("notdefteri.open") || "[]"); } catch (_) { return []; }
 }
 function rememberOpen(notebookId, pageId) {
-  const list = openNotebooks().filter((o) => o.id !== notebookId);
-  list.unshift({ id: notebookId, pageId });
-  sessionStorage.setItem("notdefteri.open", JSON.stringify(list.slice(0, 8)));
+  // Sıra açılış sırası (defter sekmeleri Chrome gibi yerinde dursun); var olanın yalnız sayfası güncellenir.
+  const list = openNotebooks();
+  const i = list.findIndex((o) => o.id === notebookId);
+  if (i >= 0) list[i] = { id: notebookId, pageId }; else list.push({ id: notebookId, pageId });
+  while (list.length > 10) list.splice(list.findIndex((o) => o.id !== notebookId), 1);
+  try { sessionStorage.setItem("notdefteri.open", JSON.stringify(list)); } catch (_) { /* özel kip */ }
 }
 
 /**
@@ -292,7 +295,10 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
   const banner = h("div", { class: "mode-banner", hidden: true });
   const bench = h("div", { class: "bench" });
   editorBody.append(stage, banner);
-  screen.append(topbar, editorBody, bench);
+  // Defter sekmeleri (Chrome sekmesi gibi): üst çubuğun hemen altında; editorBody esnek olduğu için
+  // şerit görününce sayfa yerleşimi (fit) kalan yüksekliğe göre yapılıyor.
+  const sekmeSeridi = h("div", { class: "defter-sekmeleri", role: "tablist", "aria-label": "Açık defterler", hidden: true });
+  screen.append(topbar, sekmeSeridi, editorBody, bench);
   root.append(screen);
   // Alt bar paleti: ilk kez, favori kalemlerin renkleriyle başlar; sonra kullandıkça kendi kendine sıralanır.
   if (!store.settings.paletteSeeded) {
@@ -414,6 +420,66 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     actions.push({ title: "Başka defter aç…", onSelect: () => { flushInk(); navigate("#/"); } });
     if (list.length > 1) actions.push({ title: "Listeyi temizle", destructive: true, onSelect: () => sessionStorage.setItem("notdefteri.open", JSON.stringify([{ id: notebookId, pageId: selectedPageId }])) });
     actionSheet("Açık defterler", actions);
+  }
+
+  // ---------- defter sekmeleri (Chrome sekmeleri gibi) ----------
+  //
+  // Bu oturumda açılan defterler sekme: dokununca o defterin son sayfasına geçilir, × kapatır,
+  // + başka defter açar. Tek defter açıkken, odak modunda ve yan yana bölmede gizli. Ayarlar'da kapatılır.
+
+  function acikDefterler() {
+    return openNotebooks().filter((o) => { const n = store.notebook(o.id); return n && !n.isTrashed; });
+  }
+
+  function renderDefterSekmeleri() {
+    const liste = acikDefterler();
+    const goster = !bolme && store.settings.defterSekmeleri !== false && liste.length > 1;
+    sekmeSeridi.hidden = !goster;
+    if (!goster) { sekmeSeridi.replaceChildren(); return; }
+    sekmeSeridi.replaceChildren(
+      ...liste.map((o) => {
+        const n = store.notebook(o.id);
+        const etkin = o.id === notebookId;
+        const kapat = h("button", { class: "defter-sekme-kapat", type: "button", "aria-label": `${n.title} sekmesini kapat`,
+          onTap: (e) => { e.stopPropagation(); defterSekmesiniKapat(o.id); } }, svgIcon("close", 12));
+        kapat.addEventListener("pointerdown", (e) => e.stopPropagation());
+        return h("div", { class: "defter-sekme" + (etkin ? " etkin" : ""), role: "tab", "aria-selected": String(etkin), tabindex: "0", title: n.title,
+          onTap: () => defterSekmesineGec(o) },
+          h("span", { class: "defter-sekme-renk", style: { "--renk": (n.cover && n.cover.color) || n.coverColor || "#172a45" } }),
+          h("span", { class: "defter-sekme-ad" }, n.title),
+          kapat);
+      }),
+      h("button", { class: "defter-sekme-ekle", type: "button", "aria-label": "Başka defter aç", onTap: defterSekmesiEkle }, svgIcon("plus", 16)));
+    requestAnimationFrame(() => { const e = sekmeSeridi.querySelector(".etkin"); if (e && e.scrollIntoView) e.scrollIntoView({ block: "nearest", inline: "nearest" }); });
+  }
+
+  function defterSekmesineGec(o) {
+    if (o.id === notebookId) return;
+    const n = store.notebook(o.id);
+    if (!n) return;
+    flushInk();
+    const sayfa = sonSayfaOku(o.id) || o.pageId;
+    navigate(`#/n/${o.id}` + (sayfa && n.pages.some((p) => p.id === sayfa) ? `/p/${sayfa}` : ""));
+  }
+
+  function defterSekmesiniKapat(id) {
+    const liste = acikDefterler();
+    const i = liste.findIndex((o) => o.id === id);
+    const kalan = liste.filter((o) => o.id !== id);
+    try { sessionStorage.setItem("notdefteri.open", JSON.stringify(kalan)); } catch (_) { /* özel kip */ }
+    if (id !== notebookId) { renderDefterSekmeleri(); return; }
+    // Açık olan kapatıldı: Chrome gibi yanındakine (yoksa kütüphaneye).
+    const komsu = kalan[Math.min(Math.max(i, 0), kalan.length - 1)];
+    if (komsu) defterSekmesineGec(komsu); else kapatVeCik();
+  }
+
+  function defterSekmesiEkle() {
+    const acik = new Set(acikDefterler().map((o) => o.id));
+    const digerleri = store.activeNotebooks.filter((n) => !acik.has(n.id)).slice(0, 12);
+    actionSheet("Defter aç", [
+      ...digerleri.map((n) => ({ title: n.title, icon: "page", onSelect: () => { flushInk(); navigate(`#/n/${n.id}`); } })),
+      { title: "Kütüphaneye git", icon: "books", onSelect: kapatVeCik }
+    ]);
   }
 
   function insertAnchor() {
@@ -743,6 +809,8 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     if (!zoomed()) { zoom = 1; pan = { x: 0, y: 0 }; }
     stage.style.transform = `translate(${pan.x + coverShift}px, ${pan.y}px) scale(${fitScale * zoom})`;
     stage.dataset.scale = String(fitScale * zoom);
+    // Bağlantı rozeti ekranda hep aynı boyda kalsın (dokunma alanı küçülmesin): CSS ters ölçek.
+    stage.style.setProperty("--sahne-olcek", String(fitScale * zoom));
     // Yakınlaştırma bitince mürekkep tuvalleri yeni ölçekte keskin çizilir.
     clearTimeout(resolutionTimer);
     resolutionTimer = setTimeout(() => { for (const ink of inks.values()) ink.setResolution(fitScale * zoom); }, 160);
@@ -827,7 +895,10 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     const coversLayer = h("div", { class: "layer-covers" });
     const selectLayer = h("div", { class: "layer-select" });
     const textLayer = h("div", { class: "layer-text" + (textSelectMode ? " active" : "") });
-    stack.append(bg, objectsLayer, canvas, selectLayer, coversLayer, textLayer);
+    // Bağlantı rozetleri çizimin üstünde: kalemle de dokunulabilsin (nesne katmanı çizimin altında).
+    const linkLayer = h("div", { class: "layer-baglanti" });
+    stack._linkLayer = linkLayer;
+    stack.append(bg, objectsLayer, canvas, selectLayer, coversLayer, textLayer, linkLayer);
     if (page.pdf && !textLines.has(page.id)) {
       pdfTextLines(page.pdf, page.size).then((lines) => textLines.set(page.id, lines)).catch(() => textLines.set(page.id, []));
     }
@@ -859,7 +930,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       onKaralamaSildi: (sayi) => toast(`Karalama ${sayi} çizgiyi sildi · Geri almak için ⟲`),
       strokeEtiketi: () => (recording && recording.state === "recording" ? { ses: recording._kimlik, t: Date.now() - recording._baslangic } : null),
       soluk: (stroke) => !!(oynatici.id && stroke.ses === oynatici.id && stroke.t > oynatici.audio.currentTime * 1000),
-      onSelection: (bounds) => renderSelection(stack, page, bounds),
+      onSelection: (bounds) => { const kement = ink.sonKement; ink.sonKement = null; renderSelection(stack, page, bounds, kement); },
       onEraseEnd: () => { if (tool.tool === "eraser" && lastPen) { tool = { ...lastPen }; renderBench(); renderTopbar(); applyModes(); } },
       toPageCoords: (e) => toPageCoords(e, stack, page),
       neighborFor: (dir) => {
@@ -887,7 +958,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     stack.addEventListener("pointerdown", () => { if (selectedPageId !== page.id) { selectedPageId = page.id; renderTopbar(); } }, true);
     renderObjects(objectsLayer, page, stack);
     renderCovers(coversLayer, page, stack);
-    stack._layers = { objectsLayer, coversLayer, canvas, selectLayer, textLayer };
+    stack._layers = { objectsLayer, coversLayer, canvas, selectLayer, textLayer, linkLayer };
     stack._pageId = page.id;
     renderRuler(stack, page);
     return stack;
@@ -895,10 +966,17 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
 
   // ---------- kement seçimi (kutuya alıp taşı / büyüt / döndür) ----------
 
-  function renderSelection(stack, page, bounds) {
+  function renderSelection(stack, page, bounds, kement = null) {
     const layer = stack._layers.selectLayer;
     layer.replaceChildren();
-    if (!bounds) { if (popover && popover.dataset.kind === "selection") closePopover(); return; }
+    // Kement nesneleri de kapsadıysa (merkezi içinde kalan en az iki nesne): "Grupla" sunulur.
+    // Grup yalnız nesnelerden oluşur; çizgiler gruba girmez.
+    const kementtekiler = kement ? nesnelerKementte(page, kement) : [];
+    if (!bounds) {
+      if (popover && popover.dataset.kind === "selection") closePopover();
+      if (kementtekiler.length >= 2) layer.append(grupCubugu(page, kementtekiler));
+      return;
+    }
     const ink = inks.get(page.id);
     const item = { id: "selection", rect: { ...bounds }, rotation: 0 };
     const start = { rect: { ...bounds } };
@@ -920,12 +998,12 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       });
     });
     addHandles(box);
-    layer.append(box, selectionBar(ink, stack, page, bounds));
+    layer.append(box, selectionBar(ink, stack, page, bounds, kementtekiler));
     if (popover && popover.dataset.kind === "selection") closePopover();
   }
 
   /** Seçimin üstünde küçük cam çubuk: taşı/kopyala/çoğalt/kes/renk/öne/arkaya/sil. Sayfayı kaplamaz. */
-  function selectionBar(ink, stack, page, bounds) {
+  function selectionBar(ink, stack, page, bounds, kementtekiler = []) {
     const acts = selectionActions(ink);
     const item = (icon, label, fn, cls = "") => h("button", { type: "button", class: "sel-item" + (cls ? " " + cls : ""), "aria-label": label, onTap: (e) => { e.stopPropagation(); fn(); } }, svgIcon(icon, 18), h("span", {}, label));
     const bar = h("div", { class: "sel-bar", style: { left: Math.min(Math.max(bounds.x + bounds.w / 2, 215), Math.max(page.size.w - 215, 215)) + "px", top: Math.max(bounds.y - 14, 70) + "px" } },
@@ -933,6 +1011,8 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       item("pen", "Renk", () => openColorPanel({ onPick: acts.recolor, title: "Seçim Rengi" })),
       item("layerUp", "Öne", acts.front), item("layerDown", "Arkaya", acts.back),
       item("text", "Düzenle", acts.duzenle),
+      item("link", "Bağlantı", () => kementBaglantisi(ink, page, ink.selectionBounds() || bounds)),
+      kementtekiler.length >= 2 ? item("objects", "Grupla", () => grupla(page, kementtekiler)) : null,
       item("trash", "Sil", acts.remove, "danger"));
     bar.addEventListener("pointerdown", (e) => e.stopPropagation());
     return bar;
@@ -949,6 +1029,206 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       duzenle: () => openYaziPanel(ink),
       remove: () => ink.deleteSelection()
     };
+  }
+
+  /** Kementin içinde (merkezi çokgende) kalan nesneler: yalnız sayfanın kendi nesneleri. */
+  function nesnelerKementte(page, cokgen) {
+    if (!cokgen || cokgen.length < 3) return [];
+    const icinde = (x, y) => {
+      let ic = false;
+      for (let i = 0, j = cokgen.length - 1; i < cokgen.length; j = i++) {
+        const [xi, yi] = cokgen[i], [xj, yj] = cokgen[j];
+        if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi || 1e-9) + xi) ic = !ic;
+      }
+      return ic;
+    };
+    return (page.objects || []).filter((o) => icinde(o.rect.x + o.rect.w / 2, o.rect.y + o.rect.h / 2));
+  }
+
+  /** Kement yalnız nesneleri aldıysa: küçük çubuk, "Grupla" (hepsi aynı gruptaysa "Grubu çöz"). */
+  function grupCubugu(page, nesneler) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity;
+    for (const o of nesneler) { x0 = Math.min(x0, o.rect.x); y0 = Math.min(y0, o.rect.y); x1 = Math.max(x1, o.rect.x + o.rect.w); }
+    const ayniGrup = nesneler[0].grup && nesneler.every((o) => o.grup === nesneler[0].grup);
+    const item = (icon, label, fn) => h("button", { type: "button", class: "sel-item", "aria-label": label, onTap: (e) => { e.stopPropagation(); fn(); } }, svgIcon(icon, 18), h("span", {}, label));
+    const bar = h("div", { class: "sel-bar grup-bar", style: { left: Math.min(Math.max((x0 + x1) / 2, 130), Math.max(page.size.w - 130, 130)) + "px", top: Math.max(y0 - 14, 70) + "px" } },
+      h("span", { class: "sel-bilgi" }, `${nesneler.length} nesne`),
+      ayniGrup
+        ? item("objects", "Grubu çöz", () => { bar.remove(); grubuCoz(page, nesneler[0].grup); })
+        : item("objects", "Grupla", () => { bar.remove(); grupla(page, nesneler); }),
+      item("close", "Kapat", () => bar.remove()));
+    bar.addEventListener("pointerdown", (e) => e.stopPropagation());
+    return bar;
+  }
+
+  function grupla(page, nesneler) {
+    const ids = new Set(nesneler.map((o) => o.id));
+    const g = uid();
+    nesneAdimi(page.id);
+    store.updatePage(notebookId, page.id, (p) => { for (const o of p.objects) if (ids.has(o.id)) o.grup = g; });
+    nesneKatmaniniYenile(page);
+    toast(`${ids.size} nesne gruplandı · düzenleme kipinde birlikte taşınır`);
+  }
+
+  function grubuCoz(page, g) {
+    nesneAdimi(page.id);
+    store.updatePage(notebookId, page.id, (p) => { for (const o of p.objects) if (o.grup === g) delete o.grup; });
+    nesneKatmaniniYenile(page);
+    toast("Grup çözüldü");
+  }
+
+  /** Seçili mürekkep için bağlantı: seçimin kutusunu kaplayan görünmez bağlantı nesnesi (kind "link"). */
+  function kementBaglantisi(ink, page, bounds) {
+    if (!bounds) return;
+    baglantiPenceresi(null, (hedef) => {
+      const object = { id: uid(), kind: "link", rect: { x: bounds.x, y: bounds.y, w: Math.max(24, bounds.w), h: Math.max(24, bounds.h) }, rotation: 0, z: maxZ(page) + 1, baglanti: hedef };
+      nesneAdimi(page.id);
+      store.updatePage(notebookId, page.id, (p) => { p.objects.push(object); });
+      ink.clearSelection();
+      nesneKatmaniniYenile(page);
+      toast("Bağlantı eklendi: rozete dokun (parmakla alanın kendisine de)");
+    });
+  }
+
+  // ---------- bağlantılar (sayfa / defter / web) ----------
+  //
+  // object.baglanti = { tur: "sayfa", defter, sayfa } ya da { tur: "web", url }. Sayfa KİMLİĞİYLE tutulur:
+  // sayfa taşınsa da bağlantı aynı sayfaya gider; numara her gösterimde yeniden hesaplanır.
+
+  function webAdresi(metin) {
+    let s = (metin || "").trim();
+    if (!s) return null;
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(s)) s = "https://" + s;
+    try {
+      const u = new URL(s);
+      if (!/^https?:$/.test(u.protocol) || !(u.hostname.includes(".") || u.hostname === "localhost")) return null;
+      return u.href;
+    } catch (_) { return null; }
+  }
+
+  function baglantiEtiketi(b) {
+    if (!b) return "";
+    if (b.tur === "web") { try { return new URL(b.url).host; } catch (_) { return b.url || ""; } }
+    const n = store.notebook(b.defter);
+    if (!n || n.isTrashed) return "silinmiş defter";
+    const i = b.sayfa ? n.pages.findIndex((p) => p.id === b.sayfa) : -1;
+    const sayfa = i >= 0 ? `${i + 1}. sayfa` : (b.sayfa ? "silinmiş sayfa" : "baştan");
+    return b.defter === notebookId ? sayfa : `${n.title} · ${sayfa}`;
+  }
+
+  function baglantiyaGit(b) {
+    if (!b) return;
+    if (b.tur === "web") {
+      const url = webAdresi(b.url);
+      if (!url) { toast("Bağlantının adresi geçersiz"); return; }
+      confirmDialog("Web sayfası açılsın mı?", url, "Aç", () => { window.open(url, "_blank", "noopener,noreferrer"); }, false);
+      return;
+    }
+    const n = store.notebook(b.defter);
+    if (!n || n.isTrashed) { toast("Bağlantının defteri artık yok"); return; }
+    const sayfaVar = !!b.sayfa && n.pages.some((p) => p.id === b.sayfa);
+    if (b.sayfa && !sayfaVar) toast("Bağlantının sayfası silinmiş");
+    if (b.defter === notebookId) {
+      const hedef = sayfaVar ? b.sayfa : null;
+      if (hedef && hedef !== selectedPageId) selectPage(hedef);
+      return;
+    }
+    flushInk();
+    navigate(`#/n/${b.defter}` + (sayfaVar ? `/p/${b.sayfa}` : ""));
+  }
+
+  /** Bağlantı penceresi: bu defterde sayfa no, başka defter (+ sayfa) ya da web adresi. */
+  function baglantiPenceresi(mevcut, kaydet, kaldir = null) {
+    const digerleri = store.activeNotebooks.filter((n) => n.id !== notebookId);
+    let tur = !mevcut ? "sayfa" : mevcut.tur === "web" ? "web" : mevcut.defter === notebookId ? "sayfa" : "defter";
+    if (tur === "defter" && !digerleri.some((n) => n.id === mevcut.defter)) tur = "sayfa";
+    const sayiGirdisi = (ph) => h("input", { class: "text-input", type: "number", inputmode: "numeric", min: "1", placeholder: ph, autocomplete: "off" });
+    const sayfaNo = sayiGirdisi(`Sayfa no (1–${pages().length})`);
+    const defterSec = h("select", { class: "select baglanti-defter", "aria-label": "Defter" }, ...digerleri.map((n) => h("option", { value: n.id }, n.title)));
+    const defterSayfa = sayiGirdisi("Sayfa no (boş: kaldığı yer)");
+    const webGirdi = h("input", { class: "text-input", type: "url", inputmode: "url", placeholder: "ornek.com/sayfa", autocomplete: "off", spellcheck: "false" });
+    if (mevcut && mevcut.tur === "web") webGirdi.value = mevcut.url || "";
+    else if (mevcut && mevcut.defter === notebookId) { const i = pages().findIndex((p) => p.id === mevcut.sayfa); if (i >= 0) sayfaNo.value = String(i + 1); }
+    else if (mevcut && mevcut.defter) {
+      defterSec.value = mevcut.defter;
+      const n = store.notebook(mevcut.defter);
+      const i = n ? n.pages.findIndex((p) => p.id === mevcut.sayfa) : -1;
+      if (i >= 0) defterSayfa.value = String(i + 1);
+    }
+    const govde = h("div", { class: "baglanti-govde" });
+    const ileti = h("p", { class: "kilit-ileti", role: "alert" });
+    const seg = h("div", { class: "segmented baglanti-tur", role: "group", "aria-label": "Bağlantı türü" });
+    const ciz = () => {
+      seg.replaceChildren(...[["sayfa", "Bu defter"], ["defter", "Başka defter"], ["web", "Web"]].map(([k, ad]) =>
+        h("button", { type: "button", class: tur === k ? "active" : "", "aria-pressed": String(tur === k), disabled: k === "defter" && !digerleri.length,
+          onTap: () => { tur = k; ileti.textContent = ""; ciz(); } }, ad)));
+      govde.replaceChildren(...(tur === "sayfa" ? [sayfaNo]
+        : tur === "defter" ? [defterSec, defterSayfa]
+        : [webGirdi, h("p", { class: "kilit-not" }, "Dokununca önce sorulur, sonra yeni sekmede açılır.")]));
+    };
+    const tamam = () => {
+      let hedef = null;
+      if (tur === "sayfa") {
+        const k = parseInt(sayfaNo.value, 10);
+        if (!(k >= 1 && k <= pages().length)) { ileti.textContent = `1 ile ${pages().length} arasında bir sayfa no yaz.`; return; }
+        hedef = { tur: "sayfa", defter: notebookId, sayfa: pages()[k - 1].id };
+      } else if (tur === "defter") {
+        const n = store.notebook(defterSec.value);
+        if (!n) { ileti.textContent = "Bir defter seç."; return; }
+        const k = defterSayfa.value.trim() ? parseInt(defterSayfa.value, 10) : 0;
+        if (defterSayfa.value.trim() && !(k >= 1 && k <= n.pages.length)) { ileti.textContent = `Bu defterde 1–${n.pages.length} arası sayfa var.`; return; }
+        hedef = { tur: "sayfa", defter: n.id, sayfa: k ? n.pages[k - 1].id : null };
+      } else {
+        const url = webAdresi(webGirdi.value);
+        if (!url) { ileti.textContent = "Geçerli bir web adresi yaz (ör. ornek.com)."; return; }
+        hedef = { tur: "web", url };
+      }
+      closeModal();
+      kaydet(hedef);
+    };
+    for (const g of [sayfaNo, defterSayfa, webGirdi]) g.addEventListener("keydown", (e) => { if (e.key === "Enter") tamam(); });
+    ciz();
+    openModal(h("div", { class: "dialog baglanti-pencere", style: { width: "100%" } },
+      h("h3", {}, mevcut ? "Bağlantıyı Düzenle" : "Bağlantı Ekle"),
+      seg, govde, ileti,
+      h("div", { class: "dialog-buttons" },
+        kaldir ? h("button", { class: "btn danger", type: "button", onTap: () => { closeModal(); kaldir(); } }, "Kaldır") : null,
+        h("button", { class: "btn", type: "button", onTap: closeModal }, "Vazgeç"),
+        h("button", { class: "btn primary", type: "button", onTap: tamam }, "Kaydet"))));
+    setTimeout(() => { const g = govde.querySelector("input"); if (g) g.focus(); }, 60);
+  }
+
+  /** Bağlantılı nesnenin sağ üst köşesindeki rozet (döndürülmüşse döndürülmüş köşede). */
+  function baglantiRozeti(object, dx) {
+    const a = (object.rotation || 0) * Math.PI / 180;
+    const cx = object.rect.x + dx + object.rect.w / 2, cy = object.rect.y + object.rect.h / 2;
+    const ox = object.rect.w / 2, oy = -object.rect.h / 2;
+    const b = object.baglanti;
+    const rozet = h("button", { class: "baglanti-rozet" + (b.tur === "web" ? " web" : ""), type: "button", title: baglantiEtiketi(b), "aria-label": "Bağlantı: " + baglantiEtiketi(b),
+      style: { left: (cx + ox * Math.cos(a) - oy * Math.sin(a)) + "px", top: (cy + ox * Math.sin(a) + oy * Math.cos(a)) + "px" },
+      onTap: (e) => { e.stopPropagation(); if (!editingObjects) baglantiyaGit(b); } }, svgIcon("link", 15));
+    rozet.dataset.obj = object.id;
+    rozet.addEventListener("pointerdown", (e) => e.stopPropagation());
+    return rozet;
+  }
+
+  /** Dışa aktarma (PDF) için sayfadaki bağlantı alanları: web adresi ya da bu defterde sayfa sırası. */
+  function baglantiAlanlari(page) {
+    const list = pages();
+    const out = [];
+    for (const o of page.objects || []) {
+      const b = o.baglanti;
+      if (!b) continue;
+      const a = (o.rotation || 0) * Math.PI / 180, c = Math.abs(Math.cos(a)), sn = Math.abs(Math.sin(a));
+      const w = o.rect.w * c + o.rect.h * sn, hh = o.rect.w * sn + o.rect.h * c;
+      const cx = o.rect.x + o.rect.w / 2, cy = o.rect.y + o.rect.h / 2;
+      const x0 = Math.max(0, cx - w / 2), y0 = Math.max(0, cy - hh / 2), x1 = Math.min(page.size.w, cx + w / 2), y1 = Math.min(page.size.h, cy + hh / 2);
+      if (x1 - x0 < 2 || y1 - y0 < 2) continue;
+      const alan = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+      if (b.tur === "web") { const url = webAdresi(b.url); if (url) out.push({ ...alan, url }); }
+      else if (b.defter === notebookId) { const k = list.findIndex((p) => p.id === b.sayfa); if (k >= 0) out.push({ ...alan, sayfa: k }); }
+    }
+    return out;
   }
 
   /**
@@ -1480,6 +1760,8 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
   function renderObjects(layer, page, stack) {
     layer.replaceChildren();
     layer.classList.toggle("editing", editingObjects);
+    const baglantiKatmani = stack._linkLayer || null;
+    if (baglantiKatmani) { baglantiKatmani.replaceChildren(); baglantiKatmani.classList.toggle("editing", editingObjects); }
     // Kendi nesneleri + komşu sayfadan foldu geçip buraya taşanlar.
     //
     // Taşan yarı da TAM nesne: seçiliyor, tutamakları görünüyor, buradan
@@ -1495,9 +1777,14 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       }
     }
     items.sort((a, b) => (a.object.z || 0) - (b.object.z || 0));
+    // Seçili nesnenin grubu: düzenleme kipinde grup üyeleri kesik çizgiyle belli olur.
+    const seciliGrup = editingObjects && selectedObjectId ? (items.find((it) => it.object.id === selectedObjectId) || { object: {} }).object.grup : null;
     for (const { object, owner, ownerStack, dx } of items) {
-      const el = h("div", { class: `placed ${object.kind}` + (object.kind === "postit" && object.style ? " " + object.style : "") + (object.id === selectedObjectId ? " selected" : "") + (object.id === editingTextId ? " editing" : ""), style: { "--tint": object.tint || "#FFE566" } });
+      const grupta = !!(seciliGrup && object.grup === seciliGrup && object.id !== selectedObjectId);
+      const el = h("div", { class: `placed ${object.kind}` + (object.kind === "postit" && object.style ? " " + object.style : "") + (object.id === selectedObjectId ? " selected" : "") + (object.id === editingTextId ? " editing" : "") + (object.kilitli ? " kilitli" : "") + (grupta ? " grupta" : ""), style: { "--tint": object.tint || "#FFE566" } });
       el.dataset.obj = object.id;
+      const gr = grupHareketi(object, owner);
+      if (object.baglanti && baglantiKatmani && menuBurada(object, dx, page)) baglantiKatmani.append(baglantiRozeti(object, dx));
       if (object.kind === "tape") {
         el.classList.add(object.pattern || "plain");
         el.append(h("div", { class: "tape-body" }));
@@ -1527,8 +1814,8 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
               syncAll(object, owner);
               touchPage(owner);
             }, () => { selectedObjectId = object.id; renderObjects(layer, page, stack); refreshNeighbour(page); renderCovers(stack._layers.coversLayer, page, stack); renderBanner(); },
-            () => syncAll(object, owner), () => nesneAdimi(owner.id));
-            if (object.id === selectedObjectId) { addHandles(el); if (menuBurada(object, dx, page)) layer.append(objectMenu(object, owner, textActions(object, owner, ownerStack, layer), () => { touchPage(owner); renderObjects(layer, page, stack); renderBanner(); }, dx)); }
+            gr.canli, gr.baslangic);
+            if (object.id === selectedObjectId) { nesneTutamaklari(el, object); if (menuBurada(object, dx, page)) layer.append(objectMenu(object, owner, textActions(object, owner, ownerStack, layer), () => { touchPage(owner); renderObjects(layer, page, stack); renderBanner(); }, dx)); }
           }
           layer.append(el);
           continue;
@@ -1564,9 +1851,14 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
           if (oynatici.id === object.id && !oynatici.audio.paused) oynatici.audio.pause();
           else sesiCal(object.id, oynatici.id === object.id ? oynatici.audio.currentTime : 0);
         } }, svgIcon("play", 16));
-        el.append(play, h("div", { class: "audio-wave" }, ...Array.from({ length: 16 }, () => h("i"))), h("span", { class: "audio-time" }, formatDuration(object.duration || 0)));
+        const hiz = h("button", { class: "ses-hiz", type: "button", "aria-label": "Oynatma hızı (dokununca değişir)", onTap: (e) => { e.stopPropagation(); sesHiziDegistir(); } }, hizYazisi(sesHizi()));
+        el.append(play, h("div", { class: "audio-wave" }, ...Array.from({ length: 16 }, () => h("i"))), h("span", { class: "audio-time" }, formatDuration(object.duration || 0)), hiz);
+      } else if (object.kind === "link") {
+        // Kementle seçilen mürekkebe bağlantı: görünmez alan (düzenleme kipinde kesik çizgili kutu).
       } else if (object.kind !== "postit" && object.kind !== "tape") {
         const image = h("img", { alt: "", draggable: "false" });
+        // Yatay/dikey çevirme: fotoğrafta yalnız görsel (polaroid çerçevesi yerinde), çıkartmada hepsi.
+        if (object.cevirX || object.cevirY) image.style.transform = `scale(${object.cevirX ? -1 : 1}, ${object.cevirY ? -1 : 1})`;
         store.assetURL(object.asset).then((url) => { if (url) image.src = url; });
         el.append(image);
       }
@@ -1578,9 +1870,9 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
           syncAll(object, owner);
           touchPage(owner);
         }, () => { selectedObjectId = object.id; renderObjects(layer, page, stack); refreshNeighbour(page); renderCovers(stack._layers.coversLayer, page, stack); renderBanner(); },
-        () => syncAll(object, owner), () => nesneAdimi(owner.id));
+        gr.canli, gr.baslangic);
         if (object.id === selectedObjectId) {
-          addHandles(el);
+          nesneTutamaklari(el, object);
           if (menuBurada(object, dx, page)) layer.append(objectMenu(object, owner, textActions(object, owner, ownerStack, layer), () => { touchPage(owner); renderObjects(layer, page, stack); refreshNeighbour(page); renderBanner(); }, dx));
         }
       }
@@ -1589,6 +1881,61 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     if (editingObjects) {
       layer.addEventListener("pointerdown", (e) => { if (e.target === layer) { selectedObjectId = null; renderObjects(layer, page, stack); refreshNeighbour(page); renderCovers(stack._layers.coversLayer, page, stack); renderBanner(); } });
     }
+  }
+
+  /** Seçili nesnenin tutamakları; kilitliyse tutamak yerine küçük kilit. */
+  function nesneTutamaklari(el, object) {
+    if (object.kilitli) el.append(h("span", { class: "nesne-kilit", "aria-label": "Kilitli" }, svgIcon("lock", 14)));
+    else addHandles(el)
+  }
+
+  /**
+   * Gruplu nesne düzenleme kipinde sürüklenince grubun öbür üyeleri de aynı kadar kayar
+   * (boyutlandırma ve döndürme yalnız tutulan nesneye). Kilitli üyeler yerinde kalır.
+   * Üyeler sayfanın veri nesneleri: yerinde değişir, kayıt sürükleyenin updatePage'iyle gider.
+   */
+  function grupHareketi(object, owner) {
+    let bas = null;
+    return {
+      baslangic: () => {
+        const adim = nesneAdimi(owner.id);
+        bas = object.grup ? { rect: { ...object.rect }, uyeler: (owner.objects || []).filter((o) => o.grup === object.grup && o.id !== object.id && !o.kilitli).map((o) => ({ o, rect: { ...o.rect } })) } : null;
+        return adim;
+      },
+      canli: (rect) => {
+        if (bas && bas.uyeler.length && Math.abs(rect.w - bas.rect.w) < 0.01 && Math.abs(rect.h - bas.rect.h) < 0.01) {
+          const ddx = rect.x - bas.rect.x, ddy = rect.y - bas.rect.y;
+          for (const { o, rect: r } of bas.uyeler) { o.rect = { ...r, x: r.x + ddx, y: r.y + ddy }; syncAll(o, owner); }
+        }
+        syncAll(object, owner);
+      }
+    };
+  }
+
+  function nesneGuncelle(page, object, fn) {
+    store.updatePage(notebookId, page.id, (p) => { const o = p.objects.find((x) => x.id === object.id); if (o) fn(o); });
+  }
+
+  /** Nesne katmanını (ve çift sayfada komşuyu) baştan kurar. */
+  function nesneKatmaniniYenile(page) {
+    const st = stackFor(page.id);
+    if (st && st._layers) renderObjects(st._layers.objectsLayer, page, st);
+    refreshNeighbour(page);
+    touchPage(page);
+    renderBanner();
+  }
+
+  /** Nesne menüsündeki "Daha": bağlantı, kilit, çevirme, grup. */
+  function nesneDahaMenusu(object, page, actions) {
+    const yap = (fn) => () => { fn(); nesneKatmaniniYenile(page); };
+    actionSheet(object.baglanti ? "Bağlantı: " + baglantiEtiketi(object.baglanti) : "Nesne", [
+      { title: object.baglanti ? "Bağlantıyı Düzenle…" : "Bağlantı Ekle…", icon: "link", onSelect: actions.baglanti },
+      object.baglanti ? { title: "Bağlantıya Git", icon: "forward", onSelect: actions.git } : null,
+      { title: "Kilitle", icon: "lock", onSelect: yap(actions.kilit) },
+      actions.cevirX ? { title: "Yatay Çevir", icon: "rotate", onSelect: yap(actions.cevirX) } : null,
+      actions.cevirY ? { title: "Dikey Çevir", icon: "rotate", onSelect: yap(actions.cevirY) } : null,
+      actions.grupCoz ? { title: "Grubu Çöz", icon: "objects", onSelect: yap(actions.grupCoz) } : null
+    ]);
   }
 
   /** Kullanılmayan görselleri siler; panodaki nesnenin görseli henüz sayfada olmayabilir, o varken beklenir. */
@@ -1620,6 +1967,14 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
             rotate: () => { nesneAdimi(page.id); store.updatePage(notebookId, page.id, (p) => { const o = p.objects.find((x) => x.id === object.id); if (o) o.rotation = (o.rotation + 90) % 360; }); },
             duplicate: () => { clipboard.objects = [structuredClone(object)]; clipboard.strokes = []; toast("Kopyalandı: sayfada parmağını basılı tut, Yapıştır çıkar"); renderBench(); },
             front: () => { nesneAdimi(page.id); store.updatePage(notebookId, page.id, (p) => { const o = p.objects.find((x) => x.id === object.id); if (o) o.z = maxZ(p) + 1; }); },
+            baglanti: () => baglantiPenceresi(object.baglanti || null,
+              (hedef) => { nesneAdimi(page.id); nesneGuncelle(page, object, (o) => { o.baglanti = hedef; }); nesneKatmaniniYenile(page); },
+              object.baglanti ? () => { nesneAdimi(page.id); nesneGuncelle(page, object, (o) => { delete o.baglanti; }); nesneKatmaniniYenile(page); } : null),
+            git: object.baglanti ? () => { const b = object.baglanti; setEditing(false); baglantiyaGit(b); } : null,
+            kilit: () => { nesneAdimi(page.id); nesneGuncelle(page, object, (o) => { if (o.kilitli) delete o.kilitli; else o.kilitli = true; }); },
+            cevirX: (object.kind === "photo" || object.kind === "sticker" || object.kind === "postit") ? () => { nesneAdimi(page.id); nesneGuncelle(page, object, (o) => { if (o.cevirX) delete o.cevirX; else o.cevirX = true; }); } : null,
+            cevirY: (object.kind === "photo" || object.kind === "sticker" || object.kind === "postit") ? () => { nesneAdimi(page.id); nesneGuncelle(page, object, (o) => { if (o.cevirY) delete o.cevirY; else o.cevirY = true; }); } : null,
+            grupCoz: object.grup ? () => grubuCoz(page, object.grup) : null,
             remove: () => { nesneAdimi(page.id); store.updatePage(notebookId, page.id, (p) => { p.objects = p.objects.filter((x) => x.id !== object.id); }); selectedObjectId = null; varlikTemizle(); }
     };
   }
@@ -1717,7 +2072,8 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     el.style.top = item.rect.y + "px";
     el.style.width = item.rect.w + "px";
     el.style.height = item.rect.h + "px";
-    el.style.transform = `rotate(${item.rotation || 0}deg)`;
+    // Post-it çevrilince bütünüyle aynalanır (kıvrık köşe de); fotoğraf/çıkartmada yalnız görsel (renderObjects).
+    el.style.transform = `rotate(${item.rotation || 0}deg)` + (item.kind === "postit" && (item.cevirX || item.cevirY) ? ` scale(${item.cevirX ? -1 : 1}, ${item.cevirY ? -1 : 1})` : "");
   }
 
   /**
@@ -1816,6 +2172,8 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     el.addEventListener("pointermove", (e) => {
       if (!session || e.pointerId !== session.pointerId) return;
       e.preventDefault();
+      // Kilitli nesne: seçilir (menüde "Kilidi aç"), ama taşınmaz / boyutlanmaz / döndürülmez.
+      if (item.kilitli) return;
       const p = toPageCoords(e, stack, page);
       if (!session.moved && onBaslangic) session.adim = onBaslangic();
       session.moved = true;
@@ -1857,7 +2215,21 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
   function objectMenu(item, page, actions, rerender, dx = 0) {
     const x = Math.min(Math.max(item.rect.x + item.rect.w / 2 + dx, 150), Math.max(page.size.w - 150, 150));
     const y = Math.max(item.rect.y - 12, 60);
-    const btn = (title, icon, fn, cls = "") => h("button", { type: "button", class: cls, onTap: (e) => { e.stopPropagation(); fn(); rerender(); } }, svgIcon(icon, 16), title);
+    const btn = (title, icon, fn, cls = "", yenile = true) => h("button", { type: "button", class: cls, onTap: (e) => { e.stopPropagation(); fn(); if (yenile) rerender(); } }, svgIcon(icon, 16), title);
+    // Kilitli nesne: yalnız kilidi açma, bağlantı ve kopyalama.
+    if (item.kilitli) {
+      const kmenu = h("div", { class: "object-menu", style: { left: x + "px", top: y + "px", maxWidth: (page.size.w - 16) + "px" } },
+        btn("Kilidi aç", "lock", actions.kilit), h("div", { class: "sep" }),
+        actions.git ? [btn("Bağlantıya git", "link", actions.git, "", false), h("div", { class: "sep" })] : null,
+        btn("Kopyala", "copy", actions.duplicate));
+      kmenu.addEventListener("pointerdown", (e) => e.stopPropagation());
+      requestAnimationFrame(() => {
+        const yari = kmenu.offsetWidth / 2;
+        if (yari) kmenu.style.left = Math.min(Math.max(x, yari + 8), page.size.w - yari - 8) + "px";
+        if (kmenu.offsetHeight) kmenu.style.top = Math.max(y, kmenu.offsetHeight + 8) + "px";
+      });
+      return kmenu;
+    }
     const menu = h("div", { class: "object-menu", style: { left: x + "px", top: y + "px", maxWidth: (page.size.w - 16) + "px" } },
       actions.edit && btn("Düzenle", "pen", actions.edit), actions.edit && h("div", { class: "sep" }),
       actions.todo && btn(item.todo ? "Kutuları kaldır" : "Onay kutuları", "check", actions.todo), actions.todo && h("div", { class: "sep" }),
@@ -1869,6 +2241,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       btn("Döndür", "rotate", actions.rotate), h("div", { class: "sep" }),
       btn("Kopyala", "copy", actions.duplicate), h("div", { class: "sep" }),
       btn("Öne al", "front", actions.front), h("div", { class: "sep" }),
+      btn(item.baglanti ? "Bağlantı…" : "Daha…", item.baglanti ? "link" : "more", () => nesneDahaMenusu(item, page, actions), "", false), h("div", { class: "sep" }),
       btn("Sil", "trash", actions.remove, "danger"));
     menu.addEventListener("pointerdown", (e) => e.stopPropagation());
     // Sayfa menüyü kırpıyor: ölçülüp sayfanın içine çekiliyor (iki satıra inebilir).
@@ -2243,7 +2616,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       renderSelection(stage.querySelector(`.page-stack[data-page="${page.id}"]`) || [...stage.querySelectorAll(".page-stack")].find((st) => st._pageId === page.id), page, ink.selectionBounds());
     } else if (clipboard.objects.length) {
       const copies = clipboard.objects.map((o) => {
-        const c = structuredClone(o); c.id = uid();
+        const c = structuredClone(o); c.id = uid(); delete c.grup; delete c.kilitli;
         c.rect = konum ? { x: konum.x - o.rect.w / 2, y: konum.y - o.rect.h / 2, w: o.rect.w, h: o.rect.h } : centeredRect(page, o.rect.w, o.rect.h);
         c.z = maxZ(page) + 1; return c;
       });
@@ -2685,6 +3058,24 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
   function inkleriCiz() { for (const ink of inks.values()) ink.redraw(); }
   desenYenilemeBagla(inkleriCiz);
 
+  // Oynatma hızı: 0,5× / 1× / 1,5× / 2×, dokundukça döner; son seçilen ayarda (sesHizi) hatırlanır.
+  const HIZLAR = [0.5, 1, 1.5, 2];
+  function sesHizi() { const v = Number(store.settings.sesHizi); return HIZLAR.includes(v) ? v : 1; }
+  function hizYazisi(v) { return String(v).replace(".", ",") + "×"; }
+  function hiziUygula() {
+    const v = sesHizi();
+    oynatici.audio.defaultPlaybackRate = v;
+    oynatici.audio.playbackRate = v;
+    for (const el of stage.querySelectorAll(".ses-hiz")) el.textContent = hizYazisi(v);
+    if (oynatici.cubuk) oynatici.cubuk._ogeler.hiz.textContent = hizYazisi(v);
+  }
+  function sesHiziDegistir() {
+    store.setSetting("sesHizi", HIZLAR[(HIZLAR.indexOf(sesHizi()) + 1) % HIZLAR.length]);
+    hiziUygula();
+  }
+  try { oynatici.audio.preservesPitch = true; } catch (_) { /* eski tarayıcı */ }
+  hiziUygula();
+
   async function sesiCal(id, saniye = 0) {
     const nesne = sesNesnesi(id);
     if (!nesne) { toast("Bu çizginin ses kaydı silinmiş"); return; }
@@ -2696,6 +3087,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     }
     const baslat = () => {
       try { oynatici.audio.currentTime = Math.max(0, saniye); } catch (_) { /* meta gelmediyse baştan */ }
+      hiziUygula();   // yeni kaynak yüklenince hız 1'e dönüyor
       oynatici.audio.play().catch(() => toast("Ses çalınamadı"));
     };
     if (oynatici.audio.readyState >= 1) baslat(); else oynatici.audio.addEventListener("loadedmetadata", baslat, { once: true });
@@ -2719,8 +3111,9 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       const cizgi = h("input", { type: "range", class: "ses-cizgi", min: "0", max: "1000", value: "0", "aria-label": "Kayıtta ilerle" });
       cizgi.addEventListener("input", () => { if (a.duration && isFinite(a.duration)) a.currentTime = (cizgi.value / 1000) * a.duration; inkleriCiz(); });
       const kapat = h("button", { class: "ses-kapat", type: "button", "aria-label": "Oynatıcıyı kapat", onTap: sesiKapat }, svgIcon("close", 16));
-      oynatici.cubuk = h("div", { class: "ses-cubuk", role: "group", "aria-label": "Sesli not oynatıcısı" }, dugme, cizgi, sure, kapat);
-      oynatici.cubuk._ogeler = { dugme, sure, cizgi };
+      const hiz = h("button", { class: "ses-hiz-cubuk", type: "button", "aria-label": "Oynatma hızı (dokununca değişir)", onTap: sesHiziDegistir }, hizYazisi(sesHizi()));
+      oynatici.cubuk = h("div", { class: "ses-cubuk", role: "group", "aria-label": "Sesli not oynatıcısı" }, dugme, cizgi, sure, hiz, kapat);
+      oynatici.cubuk._ogeler = { dugme, sure, cizgi, hiz };
       editorBody.append(oynatici.cubuk);
     }
     clearInterval(oynatici.zamanlayici);
@@ -2756,11 +3149,17 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     // hiç almıyordu. Dokunulan noktadaki düğme burada çalıştırılıyor.
     if (e.pointerType === "touch" && store.settings.fingerAction === "navigate" && !okumaModu && !e.target.closest(".placed")) {
       const pay = 8;
-      const dugme = [...stackEl.querySelectorAll(".layer-objects .todo-box, .layer-objects .placed.audio")].reverse().find((el) => {
+      const dugme = [...stackEl.querySelectorAll(".layer-objects .todo-box, .layer-objects .placed.audio, .layer-objects .placed.audio .ses-hiz")].reverse().find((el) => {
         const r = el.getBoundingClientRect();
         return e.clientX >= r.left - pay && e.clientX <= r.right + pay && e.clientY >= r.top - pay && e.clientY <= r.bottom + pay;
       });
       if (dugme) { (dugme.querySelector(".audio-play") || dugme).click(); return; }
+    }
+    // Bağlantılı nesneye / bağlantı alanına parmakla dokunuş: hedefe git (rozet kendi dokunuşunu alıyor).
+    if (e.pointerType === "touch" && (store.settings.fingerAction === "navigate" || okumaModu) && !(e.target.closest && e.target.closest(".baglanti-rozet"))) {
+      const bPage = pages().find((p) => p.id === stackEl.dataset.pageId);
+      const vur = bPage ? noktadakiNesne(bPage, toPageCoords(e, stackEl, bPage)) : null;
+      if (vur && vur.nesne.baglanti) { baglantiyaGit(vur.nesne.baglanti); return; }
     }
     const page = pages().find((p) => p.id === stackEl.dataset.pageId);
     if (!page || !(page.strokes || []).some((st) => st.ses)) return;
@@ -2808,7 +3207,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     const stackEl = e.target && e.target.closest && e.target.closest(".page-stack");
     if (!stackEl) return;
     // Kendi basılı tutması ya da dokunuşu olanlar: buzlu şerit, yapılacak kutusu, ses notu, onay kutusu, cetvel, seçim kutusu.
-    if (e.target.closest(".cover-mark, .todo-box, .placed.audio, .placed.check, .ruler, .layer-select > *")) return;
+    if (e.target.closest(".cover-mark, .todo-box, .placed.audio, .placed.check, .ruler, .layer-select > *, .baglanti-rozet")) return;
     const basPage = pages().find((p) => p.id === stackEl.dataset.pageId);
     const nesne = basPage ? noktadakiNesne(basPage, toPageCoords(e, stackEl, basPage)) : null;
     if (!nesne && !clipboard.strokes.length && !clipboard.objects.length) return;
@@ -2829,7 +3228,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
         hedef ? { title: "Düzenle", icon: "objects", onSelect: () => { if (sahip.id !== selectedPageId) selectedPageId = sahip.id; selectedObjectId = hedef.id; setEditing(true); } } : null,
         hedef && (hedef.kind === "photo" || hedef.kind === "sticker") ? { title: "Çıkartma Yap", icon: "scissors", onSelect: () => cikartmaYapNesneden(hedef, sahip) } : null,
         // Onay sorulmuyor: silme artık Geri Al'a giriyor (görseli de geri gelir; dosyası editör kapanana dek korunur).
-        hedef ? { title: "Sil", icon: "trash", destructive: true, onSelect: () => {
+        hedef && !hedef.kilitli ? { title: "Sil", icon: "trash", destructive: true, onSelect: () => {
           nesneAdimi(sahip.id);
           store.updatePage(notebookId, sahip.id, (p) => { p.objects = p.objects.filter((x) => x.id !== hedef.id); });
           varlikTemizle(); touchPage(sahip); renderStage();
@@ -3108,6 +3507,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
 
   function clearSelections() {
     for (const ink of inks.values()) ink.clearSelection();
+    for (const bar of stage.querySelectorAll(".grup-bar")) bar.remove();
   }
 
   // ---------- kalem paneli (07-KalemPaneli.png) ----------
@@ -3164,7 +3564,8 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       pageCount: () => pages().length,
       currentIndex: () => selectedIndex(),
       pageSize: (i) => pages()[i].size,
-      renderPage: (i, scale, opts) => { flushInk(); return renderPageCanvas(pages()[i], scale, opts); }
+      renderPage: (i, scale, opts) => { flushInk(); return renderPageCanvas(pages()[i], scale, opts); },
+      pageLinks: (i) => baglantiAlanlari(pages()[i])
     }), "export");
   }
 
@@ -3209,7 +3610,10 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       flip.finish(commit, (committed) => { if (committed && target) selectPage(target); });
     }
   });
-  const onSettings = (e) => { if (e.detail && ["pens", "palette", "defaultPenId", "benchCollapsed", "favDock"].includes(e.detail.key)) renderBenchKeepPopover(); };
+  const onSettings = (e) => {
+    if (e.detail && ["pens", "palette", "defaultPenId", "benchCollapsed", "favDock"].includes(e.detail.key)) renderBenchKeepPopover();
+    if (e.detail && e.detail.key === "defterSekmeleri") renderDefterSekmeleri();
+  };
   store.addEventListener("settings", onSettings);
   function aramaAc() {
     flushInk();
@@ -3238,6 +3642,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
 
   rememberOpen(notebookId, selectedPageId);
   sonSayfaYaz(notebookId, selectedPageId);
+  renderDefterSekmeleri();
   renderStage();
   renderBench();
   applyModes();
