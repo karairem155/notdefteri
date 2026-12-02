@@ -163,6 +163,11 @@ Tam metin: "tasarımı değiştirirken bazı özellikler mi gitmiş, basılı tu
 - [i] (50) Fosforlu vurgu: hazır renkler, "Düz Vurgu"; yakınlaştırmada ve **koyu sayfada** doğru karışıyor mu (yazı vurgunun üstünde okunuyor mu); PDF satırında uç satırdan kaymıyor mu; Renk Seçici > Paletler ve kalem panelinde palet adı düğmesi — v121
 - [i] (51) Renkli masalarda (gece, ceviz, lacivert…) paneller beyaz/okunur mu; panel açarken/kaydırırken takılma var mı (buzlu yüzey performansı) — v121
 - [i] (52) Dışa Aktar ve Yazdır'da "Ezber Örtülerini Dahil Et" (kapalıyken örtüsüz çıkıyor mu, seçim hatırlanıyor mu) — v121
+- [i] (53) Dikey sürekli kaydırma (Tek | Çift | Kaydır): kaydırma akıcı mı (120 Hz), fiske (hızlı itince devam ediyor mu) — v122 (d157d1d, 2 Ara)
+- [i] (54) Kaydır modunda Pencil'la yazarken avuç değince sayfa kaymıyor mu — v122
+- [i] (55) Uzun kaydırmadan sonra yeni gelen sayfalar boş/eksik görünüyor mu (tuval belleği) — v122
+- [i] (56) Kaydır modunda yazı kutusu ve tablo düzenleme — v122
+- [i] (57) Kaydırıp Geri Al: son yazılan sayfaya dönüp oradan geri alıyor mu — v122
 
 ## Yapılacaklar
 
@@ -187,7 +192,7 @@ Tam metin: "tasarımı değiştirirken bazı özellikler mi gitmiş, basılı tu
 ### Rakip listesi — ilk dalgadan kalanlar
 Kaynak: https://claude.ai/artifact/4DXNBCSUMUHur7nEssLmfY (150 madde; "eksik değil fazla olmalıyız")
 - [i] Sayfa ve defter arası bağlantılar — nesne menüsü "Daha… > Bağlantı Ekle" (bu defterde sayfa, başka defter + sayfa, web) ve kement çubuğunda "Bağlantı"; PDF dışa aktarmada da bağlantı — **v119** (c96e198, 2 Ara). iPad denemesi (37).
-- [~] Dikey sürekli kaydırma modu — 2 Ara: üzerinde çalışılıyor (v121'e girmedi, hâlâ sürüyor)
+- [i] Dikey sürekli kaydırma modu — üst çubukta Tek | Çift | **Kaydır**, ··· menüsünde ve Ayarlar > varsayılan görünümde (ayar `surekliKaydirma`). Yalnız görünen sayfalar kurulur (100 sayfada en çok 5 tuval); Geri Al son yazılan sayfaya bağlı (görünmüyorsa önce oraya kayar); kalem basılıyken parmak kaydırma/kıstırma yutulur (avuç koruması); "Parmak çizer" ayarında iki parmak kaydırır; kaydırma Geri Al geçmişlerini silmez — **v122** (10bd7c3 + inceleme düzeltmeleri 877d4fc, d157d1d, 2 Ara). Bilinen sınırlar: kıstırmadan sonra kalan tek parmak kaydırmıyor (parmağı kaldırıp koymak gerek); kapak animasyonu kaydırmada yok; kalem 1 sn kıpırdamadan basılı kalırsa avuç koruması düşer. iPad denemesi (53)–(57).
 - [i] Defter kilidi — web: yalnız gizlilik kapağı (gerçek şifreleme değil). Face ID kilidi aşağıda native bölümünde. Yapıldı: 4–6 haneli kod (PBKDF2 özeti), rafta buzlu kapak + kilit, aramada içerik gizli; arka plana gidince yeniden kilitleniyor; çöpe atma/silme/sürüm geçmişi kod istiyor — **v119** (c96e198, 2 Ara). iPad denemesi (38).
 - [i] Daire çizerek seçme: kalem aracındayken seçim aracına geçmeden, çevresini çizerek seçmek (Goodnotes'taki gibi). Ayrı kement aracı zaten var (editor.js, ink.js finishLasso); o yeniden yazılmayacak. Kalemi basılı tutmak şekil düzeltmeyi tetikliyor; seçme hareketi bununla çakışmamalı. Yapıldı: kapalı halkanın içinde çizgi varsa yanında 2,6 sn "Seç"; şekle dönen daire ve karalama öneri getirmez; Yazma ayarlarında "Daireyle Seç" anahtarı — **v119** (c96e198, 2 Ara). iPad denemesi (41).
 - [i] Lazer işaretçi — kalem kutusunda ayrı çubuk, iz ya da nokta, kırmızı/yeşil/mavi, ~1 sn'de söner; sayfaya ve Geri Al'a girmez — **v119** (c96e198, 2 Ara). iPad denemesi (41).
@@ -268,6 +273,7 @@ Takip v86'dan (41ef65b, 29 Eki) başlar; öncesi (raf görünümü, sekmeler, ma
 - [i] Chrome gibi defter sekmeleri; sayfa/defter/web bağlantıları; defter kilidi (gizlilik kapağı); ses hızı 0,5–2×; nesne kilitle/çevir/grupla; lazer işaretçi; kesik/noktalı çizgi; eğimle gölgeleyen kurşun; daireyle seç — v119 (c96e198, 2 Ara)
 - [i] Tablolar; Yazdır…; iç içe klasör; akıllı karanlık mod (Açık/Koyu/Sistem + Koyu sayfa); klasör görseli temizlikte silinmiyor; koyuya geçişte açık defter baştan kurulmuyor — v120 (8d9d129, 2 Ara; canlı doğrulandı)
 - [i] Desenli ezber bandı (5 desen + renk, Stili/Rengi Değiştir); tema renk paletleri; kement > Görüntü (Kopyala/Paylaş/Sayfaya Ekle, saydam); PDF'te temiz vurgu (hazır renkler, Düz Vurgu, çarpma karışımı); renkli masalarda Apple paneli; Dışa Aktar/Yazdır'da "Ezber Örtülerini Dahil Et"; eski hatalar: buzlu bant 2–4 kez kayıt, PDF satırında fosforlu ucu kayması — v121 (19ba41d, 2 Ara; canlı doğrulandı)
+- [i] Dikey sürekli kaydırma (Tek | Çift | Kaydır; yalnız görünen sayfalar kurulur, avuç koruması, Geri Al son yazılan sayfaya bağlı) — v122 (10bd7c3, 877d4fc, d157d1d, 2 Ara; canlı doğrulandı)
 - [x] GitHub Pages yayını iki kez "No artifacts named github-pages" ile düştü (kod dışı, GitHub gecikmesi) → `pages.yml` ilk deneme düşerse 45 sn bekleyip yeniden deniyor — 9fa663c (23 Kas; v117 canlıda doğrulandı, yeniden deneme adımının gerçek bir düşüşte çalıştığı görülmedi)
 - [x] Pinterest sayfa tasarımları sorusu cevaplandı (kişisel kullanım: Şablonlarım; dağıtım: kendi/AI tasarımı)
 - [x] Pazar araştırması ve rakip açığı listesi (150 madde) — https://claude.ai/artifact/4DXNBCSUMUHur7nEssLmfY
