@@ -97,10 +97,10 @@ Tam metin: "tasarımı değiştirirken bazı özellikler mi gitmiş, basılı tu
   - [?] **Yazı boyunu ve satır aralığını eşitleme** (kaydırıcılar) + düzeltme şiddeti — tanıma gerektirmeden geometrik yapılabilir, **ilk iş** — Freenotes (@studiwithmai), 18 Kas. Yapıldı: Kement > **Düzenle** paneli (Yazı boyu, Satır aralığı, Çizgiye otur, Düzeltme şiddeti); canlı önizleme sayfa verisine yazılmıyor; şekil çizgileri işaretlenip dokunulmuyor (`web/js/duzenle.js`). İnceleyici 2 tur (5+3 bulgu), doğrulayıcı 1 tur (6 bulgu), hepsi düzeltildi; `test/duzenle-testi.mjs` 234/234. iPad'de gerçek el yazısıyla denenmeli, özellikle ayrık harfli ve l/k/d'li yazı — **v109** (e7d617d, 18 Kas). 19 Kas: "kement anlamadım bunu" → kullanıcı bulamadı/anlamadı; önce anlatılacak, keşfedilebilirlik sorunu olabilir (yukarıda [?]). 19 Kas: "kementi yine anlamadım ya" → önce/sonra görseliyle yeniden anlatıldı.
   - [ ] **Yazarken otomatik düzenleme (2. aşama)**: yazma durunca son kelime/satır aynı çözümlemeyle düşük şiddette düzenlensin, ayardan kapatılabilsin — **1. aşama (v109) iPad'de iyi çalışırsa** — 18 Kas
   - [ ] **Başlık güzelleştirme** (el yazısı başlık seçili stilde) — el yazısı güzelleştirme kararına bağlı — Freenotes (@studiwithmai), 18 Kas
-  - [ ] **Ezber bandı**: desenli bant yazıyı örter, dokununca açılır. Bizde buzlu kalem benzeri var; desenli bant stilleri eklenecek — Freenotes (@studiwithmai), 18 Kas
-  - [ ] **Tema renk paletleri** (favori renkler, kişisel tema, en çok kullanılanlar) — bizde favori/son renkler var, tema paletleri yok — Freenotes (@studiwithmai), 18 Kas
-  - [ ] **Kementle seçilen alanın ekran görüntüsü** / kırpıp görsel yapma — Freenotes (@studiwithmai), 18 Kas
-  - [ ] **PDF'te istenen yeri istenen renkle temiz vurgulama** — bizde satıra hizalama var (v96); renk paleti entegrasyonu kontrol edilecek — Freenotes (@studiwithmai), 18 Kas
+  - [~] **Ezber bandı**: desenli bant yazıyı örter, dokununca açılır. Bizde buzlu kalem benzeri var; desenli bant stilleri eklenecek — Freenotes (@studiwithmai), 18 Kas. 2 Ara: üzerinde çalışılıyor.
+  - [~] **Tema renk paletleri** (favori renkler, kişisel tema, en çok kullanılanlar) — bizde favori/son renkler var, tema paletleri yok — Freenotes (@studiwithmai), 18 Kas. 2 Ara: üzerinde çalışılıyor.
+  - [~] **Kementle seçilen alanın ekran görüntüsü** / kırpıp görsel yapma — Freenotes (@studiwithmai), 18 Kas. 2 Ara: üzerinde çalışılıyor.
+  - [~] **PDF'te istenen yeri istenen renkle temiz vurgulama** — bizde satıra hizalama var (v96); renk paleti entegrasyonu kontrol edilecek — Freenotes (@studiwithmai), 18 Kas. 2 Ara: üzerinde çalışılıyor.
 
 ## iPad'de denenmesi gerekenler (canlı)
 
@@ -142,6 +142,18 @@ Tam metin: "tasarımı değiştirirken bazı özellikler mi gitmiş, basılı tu
 - [i] (33) Yazma ayarları açık/kapalı hatırlanıyor mu; kalem kutusu gizliyken favori noktaları — v118
 - [i] (34) Cetvel çubuğunda şekil işareti (üçgen + daire); buzlu şerit açıkken kesik çizgiyle görünüyor mu — v118
 - [i] (35) Hazır şablonlar (10 tane) ve ··· > çalışma zamanlayıcısı (sürüklenebilir hap) — v118
+- [i] (36) Defter sekmeleri: birkaç defter aç, şeritte geçiş, × ile kapatma, +; odak modunda gizleniyor mu — v119 (c96e198, 2 Ara)
+- [i] (37) Bağlantılar: nesneye ve kementle seçilen yazıya sayfa/defter/web bağlantısı; parmakla ve kalemle dokununca gidiyor mu — v119
+- [i] (38) Defter kilidi: kod koy, rafa dön, uygulamayı arka plana al → yeniden kod istiyor mu; aramada içerik gizli mi — v119
+- [i] (39) Ses notunda 0,5/1/1,5/2× hız — v119
+- [i] (40) Nesne kilitle, yatay/dikey çevir, kementle grupla ve Grubu çöz; Geri Al — v119
+- [i] (41) Lazer işaretçi (iz/nokta); kesik ve noktalı çizgi; kurşunu Apple Pencil'ı yatırarak gölgeleme; kalemle daire çizince "Seç" çıkıyor mu, yazıyla karışıyor mu — v119
+- [i] (42) Tablo: Metin ve Ses > Tablo, hücreye Scribble ile yazma, Tab, satır/sütun ekle, taşı/boyutlandır — v120 (8d9d129, 2 Ara)
+- [i] (43) **Ana ekran uygulamasından Yazdır çalışıyor mu** (iOS'ta ana ekrana eklenmiş PWA'da yazdırma kısıtlı olabilir); Safari'de de dene; 30+ sayfalı defterde çıktı okunur mu — v120
+- [i] (44) Koyu görünüm: Ayarlar > Görünüm Açık/Koyu/Sistem, "Koyu sayfa"; defter açıkken iPad'i koyuya al → Geri Al geçmişi ve ses kaydı duruyor mu; dışa aktarma açık kâğıtta mı — v120
+- [i] (45) Koyu sayfada tablo hücresine yazarken imleç görünüyor mu, Scribble çalışıyor mu — v120
+- [i] (46) Ayarlarda "Parmak çizer" açıkken tabloya parmakla yazılabiliyor mu — v120
+- [i] (47) İç içe klasör: alt klasör aç, basılı tutup sürükle, Taşı…, "‹ Üst klasör"; klasöre görsel koyup uygulamayı kapat-aç → görsel duruyor mu — v120
 
 ## Yapılacaklar
 
@@ -158,30 +170,32 @@ Tam metin: "tasarımı değiştirirken bazı özellikler mi gitmiş, basılı tu
   - üç nokta menüsünde tekrar eden (kopya) öğeler kalkar
 - [i] **HATA: Medya > "Fotoğraftan Çıkartma Yap" çalışmıyor** (19 Kas, menü incelemesinde bulundu) — panelde `ctx.makeSticker` verilmemiş (`web/js/panels.js` 646. satır çağırıyor); v90 özelliği. Düzeldi — **v111** (00198e8, 19 Kas).
 - [i] **Tek sayfa görünümü daha erişilebilir yerde** (19 Kas, "tek sayfa görünümü daha erişilebilir bir yerde olsun") — Tek/Çift artık dikeyde de üst çubukta (önce dikeyde gizliydi); bölmede menüde — **v111** (00198e8, 19 Kas).
-- [ ] **Chrome sekmesi gibi defter sekmeleri** (19 Kas, "sekmeler Chrome sekmesi gibi açılabilsin") — açık defterler üstte sekme şeridi gibi.
+- [i] **Chrome sekmesi gibi defter sekmeleri** (19 Kas, "sekmeler Chrome sekmesi gibi açılabilsin") — açık defterler üstte sekme şeridi gibi. Yapıldı: üst çubuğun altında açık defterler şeridi (sabit sıra, ×, +); tek defterde, odak modunda ve yan yanada gizli; Ayarlar'da anahtar; koyu görünümde de (v120) — **v119** (c96e198, 2 Ara). iPad denemesi (36).
 - [i] **HATA: Geri Al geçmişi sıfırlanıyor** (19 Kas, "geri tuşu hemen sıfırlanıyor, 2 kere basıyorum örneğin öncekine gitmiyor, kalıyor belli bir yerde") — iki hata düzeltildi: Geri Al geçmişi sayfa çevirince / yazı kutusu-nesne ekleyince / sesle yazınca siliniyordu → artık sayfa başına tutuluyor (son 30 sayfa, defter kapanınca biter); çevirme sırasında önceki/sonraki düğmesine iki hızlı basış tek sayfa gidiyordu → artık iki. Test: `test/geri-al-testi.mjs` — **v115** (76183d3, 19 Kas). iPad denemesi yukarıda (21).
 - [i] **Geri Al nesneleri de kapsasın** (19 Kas, v115 sırasında bulundu) — yazı kutusu, fotoğraf, çıkartma, sesli not ve nesne taşıma Geri Al'a girmiyor (yalnız mürekkep geri alınıyor); `web/js/editor.js`'teki ~20 `store.updatePage` çağrısı geçmişe bağlanmalı. v116'daki basılı tut > Sil de Geri Al ile gelmiyor (onay penceresinde yazıyor). Yapıldı: yazı kutusu, foto, çıkartma, post-it, bant, ses notu, buzlu örtü Geri Al'da; taşıma tek adım; silinen foto dosyasıyla geri gelir; basılı tut > Sil artık **onaysız** + "Geri almak için ⟲" bildirimi; `test/geri-al-testi.mjs` 30/30 — **v118** (b31047e, 2 Ara). iPad denemesi (29).
 - [i] **Gece mavisi masada seçili "Tümü" etiketi zeminle karışıyor** (19 Kas, v114 sonrası bilinen küçük konu) — rafta etiket çipinin seçili hali koyu masada okunmuyor. Düzeldi — **v118** (b31047e, 2 Ara). iPad denemesi (32).
 
 ### Rakip listesi — ilk dalgadan kalanlar
 Kaynak: https://claude.ai/artifact/4DXNBCSUMUHur7nEssLmfY (150 madde; "eksik değil fazla olmalıyız")
-- [ ] Sayfa ve defter arası bağlantılar
-- [ ] Dikey sürekli kaydırma modu
-- [ ] Defter kilidi — web: yalnız gizlilik kapağı (gerçek şifreleme değil). Face ID kilidi aşağıda native bölümünde
-- [ ] Daire çizerek seçme: kalem aracındayken seçim aracına geçmeden, çevresini çizerek seçmek (Goodnotes'taki gibi). Ayrı kement aracı zaten var (editor.js, ink.js finishLasso); o yeniden yazılmayacak. Kalemi basılı tutmak şekil düzeltmeyi tetikliyor; seçme hareketi bununla çakışmamalı
-- [ ] Lazer işaretçi
-- [ ] Kesik ve noktalı çizgi
-- [ ] Eğimle gölgeleyen kurşun kalem (PointerEvent altitudeAngle)
+- [i] Sayfa ve defter arası bağlantılar — nesne menüsü "Daha… > Bağlantı Ekle" (bu defterde sayfa, başka defter + sayfa, web) ve kement çubuğunda "Bağlantı"; PDF dışa aktarmada da bağlantı — **v119** (c96e198, 2 Ara). iPad denemesi (37).
+- [~] Dikey sürekli kaydırma modu — 2 Ara: üzerinde çalışılıyor
+- [i] Defter kilidi — web: yalnız gizlilik kapağı (gerçek şifreleme değil). Face ID kilidi aşağıda native bölümünde. Yapıldı: 4–6 haneli kod (PBKDF2 özeti), rafta buzlu kapak + kilit, aramada içerik gizli; arka plana gidince yeniden kilitleniyor; çöpe atma/silme/sürüm geçmişi kod istiyor — **v119** (c96e198, 2 Ara). iPad denemesi (38).
+- [i] Daire çizerek seçme: kalem aracındayken seçim aracına geçmeden, çevresini çizerek seçmek (Goodnotes'taki gibi). Ayrı kement aracı zaten var (editor.js, ink.js finishLasso); o yeniden yazılmayacak. Kalemi basılı tutmak şekil düzeltmeyi tetikliyor; seçme hareketi bununla çakışmamalı. Yapıldı: kapalı halkanın içinde çizgi varsa yanında 2,6 sn "Seç"; şekle dönen daire ve karalama öneri getirmez; Yazma ayarlarında "Daireyle Seç" anahtarı — **v119** (c96e198, 2 Ara). iPad denemesi (41).
+- [i] Lazer işaretçi — kalem kutusunda ayrı çubuk, iz ya da nokta, kırmızı/yeşil/mavi, ~1 sn'de söner; sayfaya ve Geri Al'a girmez — **v119** (c96e198, 2 Ara). iPad denemesi (41).
+- [i] Kesik ve noktalı çizgi — jel, fineliner, dolma, kurşun, fosforlu ve şekil aracında; favoriye kaydoluyor — **v119** (c96e198, 2 Ara). iPad denemesi (41).
+- [i] Eğimle gölgeleyen kurşun kalem (PointerEvent altitudeAngle) — ~29°'nin altında çizgi 7 kata kadar genişler; karalama silme sayılmaz; `test/kalem-ozellikleri-testi.mjs` — **v119** (c96e198, 2 Ara). Gerçek Apple Pencil eğimiyle denenmedi. iPad denemesi (41).
 
 ### Rakip listesi — kalan kolay/orta maddeler (seçme)
 - [i] Hazır şablon kitaplığı (Cornell, planlayıcı, alışkanlık) — 10 şablon: Cornell, haftalık plan, aylık takvim, alışkanlık, yapılacaklar, dar çizgili, ilkokul, milimetrik, izometrik, nota (`web/js/paper.js`) — **v118** (b31047e, 2 Ara). iPad denemesi (35).
-- [ ] Nesne kilitleme, gruplama, aynalama
-- [ ] Tablolar
-- [ ] Yazdırma (sayfa aralığıyla dışa aktarma zaten var: Dışa Aktar > Sayfa Aralığı)
+- [i] Nesne kilitleme, gruplama, aynalama — kilitleme, yatay/dikey çevirme (foto, çıkartma, post-it), kementle gruplama (birlikte taşınır, Grubu çöz); hepsi Geri Al'da — **v119** (c96e198, 2 Ara). iPad denemesi (40).
+- [i] Tablolar — Metin ve Ses > Tablo (2x2…8x6 ızgara seçici); hücreye dokununca yazma (Scribble), Tab ile hücre geçişi, satır/sütun ekle-sil, başlık satırı, kenarlık/zemin rengi; dışa aktarmada çiziliyor; `test/tablo-testi.mjs` — **v120** (8d9d129, 2 Ara). iPad denemesi (42), (45), (46).
+- [i] Yazdırma (sayfa aralığıyla dışa aktarma zaten var: Dışa Aktar > Sayfa Aralığı) — ··· menüsünde ve Dışa Aktar'da "Yazdır…": Bu sayfa / Seçili / Tüm defter, A4/A5/Letter; 30+ sayfada çözünürlük düşüyor; kabukta yazdırma yerine PDF paylaşımı; çıktı hep açık kâğıt — **v120** (8d9d129, 2 Ara). iPad denemesi (43).
 - [i] Pomodoro / çalışma zamanlayıcısı — ··· menüsünden, sürüklenebilir hap (`web/js/pomodoro.js`) — **v118** (b31047e, 2 Ara). iPad denemesi (35).
-- [ ] Ses oynatma hızı (0,5×–2×)
-- [ ] İç içe klasör
-- [ ] Akıllı karanlık mod
+- [i] Ses oynatma hızı (0,5×–2×) — 0,5/1/1,5/2× ses notunda ve oynatıcıda, seçim hatırlanıyor — **v119** (c96e198, 2 Ara). iPad denemesi (39).
+- [i] İç içe klasör — klasör içinde Yeni Alt Klasör, basılı tutup başka klasöre sürükleme, "Taşı…" ağaç seçici, "‹ Üst klasör" geri yolu; silinince içindekiler üst klasöre çıkar — **v120** (8d9d129, 2 Ara). iPad denemesi (47).
+  - [i] **ESKİ HATA: klasöre konan görsel temizlikte siliniyordu** (2 Ara, v120 incelemesinde bulundu) — düzeldi — **v120** (8d9d129, 2 Ara). iPad denemesi (47).
+- [i] Akıllı karanlık mod — Ayarlar > Görünüm (Açık / Koyu / Sistem) + "Koyu sayfa" (açık kâğıt koyu, koyu mürekkep açık, yalnız ekranda); dışa aktarma ve yazdırma hep açık kâğıt — **v120** (8d9d129, 2 Ara). iPad denemesi (44).
+  - [i] **HATA: iPad kendiliğinden koyuya geçince açık defter baştan kuruluyordu** (2 Ara, v120 incelemesinde bulundu; Geri Al geçmişi ve ses kaydı gidiyordu) — artık yalnız yeniden çiziliyor — **v120** (8d9d129, 2 Ara). iPad denemesi (44).
 
 ### Yalnız native (App Store) sürümde
 - [ ] Apple Pencil çift dokunma ve sıkma
@@ -240,6 +254,8 @@ Takip v86'dan (41ef65b, 29 Eki) başlar; öncesi (raf görünümü, sekmeler, ma
 - [i] Paneller Apple tarzı; favori kalemler ve favori renk çıkarma geri; Nesneleri Düzenle/Yapıştır Fotoğraf ve Dosya'da, nesneye basılı tut menüsü; yapılacak/onay kutusu ve ses notu parmak dokunuşu; kalınlık kaydırıcısı — v116 (3895e66)
 - [i] Ayarlar, Sayfalar, Sayfa Ekle, Sayfa Boyutu, Dışa Aktar, arama penceresi yeni dilde; beyaz masada kâğıt beyaz; Sayfa Ekle'de seçili sekme okunuyor — v117 (cdabf61)
 - [i] Geri Al nesneleri kapsıyor (test 30/30), basılı tut > Sil onaysız; klasörlerin hepsi cama, cam kapak 96 px + yumuşak bulanıklık; klasör yelpazesi; Procreate fırçası; desen kalemi hatası; 10 hazır şablon; çalışma zamanlayıcısı; Gece mavisi etiket; yazma ayarları hatırlanıyor, gizli kutuda favoriler; şekil işareti; buzlu şerit kesik çizgi — v118 (b31047e, 2 Ara)
+- [i] Chrome gibi defter sekmeleri; sayfa/defter/web bağlantıları; defter kilidi (gizlilik kapağı); ses hızı 0,5–2×; nesne kilitle/çevir/grupla; lazer işaretçi; kesik/noktalı çizgi; eğimle gölgeleyen kurşun; daireyle seç — v119 (c96e198, 2 Ara)
+- [i] Tablolar; Yazdır…; iç içe klasör; akıllı karanlık mod (Açık/Koyu/Sistem + Koyu sayfa); klasör görseli temizlikte silinmiyor; koyuya geçişte açık defter baştan kurulmuyor — v120 (8d9d129, 2 Ara; canlı doğrulandı)
 - [x] GitHub Pages yayını iki kez "No artifacts named github-pages" ile düştü (kod dışı, GitHub gecikmesi) → `pages.yml` ilk deneme düşerse 45 sn bekleyip yeniden deniyor — 9fa663c (23 Kas; v117 canlıda doğrulandı, yeniden deneme adımının gerçek bir düşüşte çalıştığı görülmedi)
 - [x] Pinterest sayfa tasarımları sorusu cevaplandı (kişisel kullanım: Şablonlarım; dağıtım: kendi/AI tasarımı)
 - [x] Pazar araştırması ve rakip açığı listesi (150 madde) — https://claude.ai/artifact/4DXNBCSUMUHur7nEssLmfY
