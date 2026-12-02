@@ -112,6 +112,12 @@ export class InkCanvas {
     c.addEventListener("pointermove", (e) => this.onMove(e));
     c.addEventListener("pointerup", (e) => this.onUp(e));
     c.addEventListener("pointercancel", (e) => this.onUp(e));
+    // Yakalama pointerup'sız kaybolursa (iOS, sistem jesti) kalem takılı kalmasın: çizgi bitirilir.
+    // Bitiş noktası son gerçek olaydan alınır (bu olayın konumu güvenilir değil).
+    c.addEventListener("lostpointercapture", (e) => {
+      if (e.pointerId !== this.activePointer) return;
+      this.onUp(this.sonHareket && this.sonHareket.pointerId === e.pointerId ? this.sonHareket : e);
+    });
     c.addEventListener("pointerleave", (e) => {
       if (this.live) this.onUp(e);
       // Fareyle / Pencil'ın havada gezinmesiyle gösterilen lazer noktası tuvalden çıkınca söner.
@@ -165,6 +171,8 @@ export class InkCanvas {
       return;
     }
     this.activePointer = e.pointerId;
+    this.sonOlay = performance.now();   // editör "yazıyor mu"yu buna bakarak zaman aşımına uğratır
+    this.sonHareket = e;
     this.activeTool = tool.tool;
     try { this.canvas.setPointerCapture(e.pointerId); } catch (_) { /* sentetik olaylarda yakalama olmayabilir */ }
     e.preventDefault();
@@ -232,6 +240,8 @@ export class InkCanvas {
       return;
     }
     e.preventDefault();
+    this.sonOlay = performance.now();
+    this.sonHareket = e;
     if (this.activeTool === "lazer") {
       const coalesced = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
       for (const ev of (coalesced && coalesced.length ? coalesced : [e])) this.lazerEkle(this.rawPoint(ev));

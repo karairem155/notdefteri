@@ -5,6 +5,8 @@
 // Dikey sürekli kaydırma kipinde (handlers.kaydirma.aktif()) sayfa çevirme yok: bir parmak sayfaları
 // dikey (yakınken her yöne) kaydırır, bırakınca hızıyla akar; iki parmak parmakların ortasındaki noktayı
 // sabit tutarak yakınlaştırır ve kaydırır. Koordinatlar ekran pikseli (clientX/Y); çevirisi editörde.
+// Avuç koruması: kalem kâğıttayken (handlers.kaydirma.engel()) parmaklar yutulur; kalem inince süren
+// sürükleme / kıstırma bırakılır.
 
 const FLIP_START = 10;     // px, bu kadar yatay hareketten sonra çevirme başlar
 const KAYDIR_START = 6;    // px, kaydırma kipinde bu kadar hareketten sonra kaydırma başlar
@@ -25,6 +27,15 @@ export function attachEditorGestures(el, handlers) {
 
   const kaydirmaKipi = () => !!(handlers.kaydirma && handlers.kaydirma.aktif());
 
+  /** Süren parmak hareketini bırak (kalem indi: avuç kaydırmasın, yakınlaştırmasın). */
+  function parmaklariBirak() {
+    if (mode === "pinch" && handlers.kaydirma) handlers.kaydirma.pinchBitti();
+    pointers.clear();
+    mode = null; pending = null; kaydir = null; pinch = null; lastTap = 0;
+  }
+  // Kaydırma kipinde Apple Pencil kâğıttayken parmaklar (avuç) yutulur.
+  const kalemVar = () => kaydirmaKipi() && !!handlers.kaydirma.engel && handlers.kaydirma.engel();
+
   function accepts(e) {
     if (e.pointerType === "touch") return true;
     if (e.pointerType === "mouse" && e.button === 0) return handlers.acceptsMouse(e);
@@ -32,7 +43,10 @@ export function attachEditorGestures(el, handlers) {
   }
 
   el.addEventListener("pointerdown", (e) => {
+    // Kaydırırken kalem inerse sürükleme / kıstırma hemen durur.
+    if (e.pointerType === "pen" && kaydirmaKipi()) { if (mode) parmaklariBirak(); return; }
     if (!accepts(e)) return;
+    if (e.pointerType === "touch" && kalemVar()) return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const k = kaydirmaKipi() ? handlers.kaydirma : null;
     // Akan sayfaya dokunmak onu durdurur (iOS'taki gibi).
@@ -67,6 +81,7 @@ export function attachEditorGestures(el, handlers) {
 
   el.addEventListener("pointermove", (e) => {
     if (!pointers.has(e.pointerId)) return;
+    if (mode && e.pointerType === "touch" && kalemVar()) { parmaklariBirak(); return; }
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (mode === "pinch" && pointers.size >= 2 && kaydirmaKipi()) {
       const [a, b] = [...pointers.values()];
