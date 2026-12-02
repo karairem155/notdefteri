@@ -6,6 +6,7 @@ import { importTemplateFromFile, shrinkImage, openTemplatePicker } from "./addpa
 import { kalemCubugu, CUBUK_TURU } from "./editor.js";
 import { exportBackup, importBackup } from "./backup.js";
 import { navigate } from "./app.js";
+import { ipuclariAcik, ipuclariniAc, ipuclariniSifirla, ipucuListesiAc } from "./ipucu.js";
 
 export function renderSettings(root) {
   const screen = h("div", { class: "screen screen-light" });
@@ -70,6 +71,13 @@ export function renderSettings(root) {
           row("Sayfa ve kapak sesi", toggle(s.flipSound !== false, (v) => store.setSetting("flipSound", v))),
           row("Stabilizatör", select([["0", "Temel"], ["1", "Yumuşak"], ["2", "İpek"], ["3", "Akıcı"]], String(s.smoothing == null ? 2 : s.smoothing), (v) => store.setSetting("smoothing", Number(v))))
         )),
+        // İlk kullanım ipuçları (ipucu.js): kapatılabilir, görülenler sıfırlanınca yeniden çıkar.
+        section("İpuçları", h("div", { class: "settings-rows" },
+          row("İpuçlarını göster", toggle(ipuclariAcik(), (v) => ipuclariniAc(v))),
+          h("div", { class: "settings-row ayar-ipucu-dugmeler" },
+            h("button", { class: "btn", type: "button", onTap: () => { ipuclariniSifirla(); toast("İpuçları defter açınca yeniden çıkacak"); render(); } }, "İpuçlarını Yeniden Göster"),
+            h("button", { class: "btn", type: "button", onTap: ipucuListesiAc }, "Bütün İpuçları"))),
+          h("div", { class: "note ayar-dipnot" }, "Kement, buzlu uç, dikey kaydırma gibi gözden kaçabilecek özellikleri ilk kullanımda küçük bir baloncukla gösterir. Her ipucu bir kez çıkar.")),
         section("Uygulama", h("div", { class: "card" },
           h("div", { class: "settings-row" }, h("span", {}, "Yüklü sürüm"), h("span", { class: "app-version", style: { color: "var(--muted)" } }, "…")),
           h("div", { class: "note" }, "Güncelleme gelmediyse uygulamayı tamamen kapatıp yeniden aç. Sürüm yine eskiyse aşağıdaki düğme önbelleği temizler."),

@@ -6,6 +6,7 @@
 
 import { h, svgIcon, openModal, closeModal } from "./ui.js";
 import { pdfSayfaMetniAl, pdfIcindekiler } from "./paper.js";
+import { icindekilerListesi, icindekilerAc } from "./icindekiler.js";
 
 const KATLA = { ç: "c", ğ: "g", ı: "i", i̇: "i", ö: "o", ş: "s", ü: "u", â: "a", î: "i", û: "u" };
 
@@ -48,9 +49,12 @@ export function openNotebookSearch({ notebook, sekmeTurleri, mevcutSayfa, onJump
   };
   const bolum = (baslik, ...cocuklar) => h("div", { class: "ara-bolum" }, h("div", { class: "ara-baslik" }, baslik), ...cocuklar);
 
-  // ---------- boş arama: sekmeler + içindekiler ----------
+  // ---------- boş arama: başlıklar + sekmeler + içindekiler ----------
   async function gezinme() {
     const parcalar = [];
+    // Sayfa başlıkları (İçindekiler panelindekiyle aynı liste: elle verilen ya da sayfanın üstündeki yazı).
+    const { basliklar } = icindekilerListesi(notebook, sekmeTurleri);
+    if (basliklar.length) parcalar.push(bolum("Başlıklar", ...basliklar.map((b) => satir(b.pageId, b.baslik, null))));
     const sekmeli = sayfalar.filter((p) => p.sekme);
     if (sekmeli.length) {
       parcalar.push(bolum("Yer işaretleri", ...sekmeli.map((p) => {
@@ -73,9 +77,16 @@ export function openNotebookSearch({ notebook, sekmeTurleri, mevcutSayfa, onJump
       }).filter(Boolean);
       if (satirlar.length) liste.append(bolum("İçindekiler", ...satirlar));
     }
-    if (!liste.children.length) {
+    if (giris.value.trim()) return;
+    if (!liste.querySelector(".ara-bolum")) {
       liste.replaceChildren(h("div", { class: "ara-bos" }, "Yazı kutularında, yapılacaklarda ve PDF metninde arayabilirsin. Sayfaya yer işareti takınca burada da listelenir."));
     }
+    // İçindekiler paneli: sayfaya başlık verme ve bütün liste orada.
+    liste.append(h("button", { class: "ara-satir ara-icindekiler", type: "button", onTap: () => {
+      iptal.yapildi = true;
+      closeModal();
+      icindekilerAc({ notebook, sekmeTurleri, mevcutSayfa, onJump });
+    } }, h("span", { class: "ara-no" }, svgIcon("list", 16)), h("span", { class: "ara-metin" }, "İçindekiler panelini aç", h("span", { class: "ara-alt" }, "Sayfalara başlık ver, bütün başlıkları ve yer işaretlerini gör"))));
     durum.textContent = "";
   }
 
@@ -96,6 +107,7 @@ export function openNotebookSearch({ notebook, sekmeTurleri, mevcutSayfa, onJump
     };
     // 1) Sekme adları ve yazılı nesneler: anında
     for (const p of sayfalar) {
+      if (typeof p.baslik === "string" && p.baslik.trim()) ekle(p, p.baslik, "Başlık");
       if (p.sekme) { const t = sekmeTurleri[(p.sekme.tur | 0)]; const ad = p.sekme.ad || (t && t.ad); if (ad) ekle(p, ad, "Yer işareti"); }
       const nm = nesneMetni(p);
       if (nm) ekle(p, nm, "Yazı");
