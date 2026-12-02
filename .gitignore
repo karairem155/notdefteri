@@ -21,3 +21,8 @@ ios/App/CapApp-SPM/.build/
 *.xcarchive
 *.p8
 *.mobileprovision
+
+# Ajan çalışma ağaçları ve yerel ses denemeleri
+.claude/worktrees/
+tasarim/ses/
+tmp_kanit/
