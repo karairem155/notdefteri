@@ -664,3 +664,19 @@ html[data-logo] .folder-sheet .folder-item.add { color: var(--p-vurgu, #172a45);
 /* Ayarlar > Görünüm: dipnot kartın altında */
 .settings-section .ayar-dipnot { margin: 8px 16px 0; }
 .ayar-bolumlu { display: inline-flex; }
+
+/* Eski renkli masalarda (gece, ceviz, lacivert…) paneller de Apple paneli: yarı saydam zemin koyu masayı
+   içine alıp gri-mor bir bulanıklık veriyordu (2 Ara). Vurgu rengi masanınki kalır. */
+html[data-masa]:not([data-logo]) { --p-zemin: rgba(242, 242, 247, 0.94); --p-kart: #ffffff; --p-ayrac: rgba(60, 60, 67, 0.16); --p-ikincil: rgba(60, 60, 67, 0.62); --p-dolgu: rgba(118, 118, 128, 0.12); }
+html[data-masa]:not([data-logo]) .side-panel, html[data-masa]:not([data-logo]) .popover { background: var(--p-zemin); color: #1c1c1e; border: 0;
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.1), 0 24px 64px rgba(0, 0, 0, 0.28), 0 4px 14px rgba(0, 0, 0, 0.1);
+  -webkit-backdrop-filter: blur(36px) saturate(1.9); backdrop-filter: blur(36px) saturate(1.9); }
+html[data-masa]:not([data-logo]) :is(.side-panel, .popover) :is(.sp-value, .sp-row-sub, .sp-section) { color: var(--p-ikincil); }
+html[data-masa]:not([data-logo]) :is(.side-panel, .popover) .segmented { background: var(--p-dolgu); }
+html[data-masa]:not([data-logo]) :is(.side-panel, .popover) button:not(.active):not(.dolu) { color: #1c1c1e; }
+html[data-masa]:not([data-logo]) :is(.side-panel, .popover) .segmented button.active { background: #ffffff; color: #1c1c1e; box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.04), 0 2px 6px rgba(0, 0, 0, 0.14); }
+html[data-masa]:not([data-logo]) :is(.side-panel, .popover) button.active:not(.segmented button) { color: #1c1c1e; }
+/* Bölmeli seçiciler (Çizgi, Şekil için basılı tut, Stabilizatör) de Apple bölmesi. */
+html[data-masa]:not([data-logo]) .sp-seg, html[data-masa]:not([data-logo]) .sp-tabs { display: flex; gap: 0; padding: 2px; border: 0; border-radius: 10px; background: var(--p-dolgu); overflow: visible; box-shadow: none; }
+html[data-masa]:not([data-logo]) .sp-seg button, html[data-masa]:not([data-logo]) .sp-tabs button { flex: 1 1 auto; min-height: 34px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: #1c1c1e; font-size: 13px; font-weight: 500; white-space: nowrap; }
+html[data-masa]:not([data-logo]) .sp-seg button.active, html[data-masa]:not([data-logo]) .sp-tabs button.active { background: #ffffff; color: #1c1c1e; font-weight: 600; box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.04), 0 3px 8px rgba(0, 0, 0, 0.12); }
