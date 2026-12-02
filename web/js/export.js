@@ -3,10 +3,23 @@
 import { h, svgIcon, toast, promptDialog } from "./ui.js";
 import { shell } from "./panels.js";
 
-export function exportPanel(ctx) {
-  const state = { format: "pdf", range: "current", rangeText: "", quality: 1, background: true, custom: null };
+// Yazdırma kâğıtları (mm, dikey). 300 dpi'de uzun kenar piksel ölçüsü buradan.
+export const KAGITLAR = { A4: [210, 297], A5: [148, 210], Letter: [215.9, 279.4] };
+
+/** App Store kabuğu (Capacitor/WKWebView): window.print orada çalışmıyor, PDF paylaşımına düşülür. */
+function yerliKabuk() {
+  try { return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()); } catch (_) { return false; }
+}
+
+/** opts.yazdir → panel Yazdır olarak açılır (··· menüsünden). */
+export function exportPanel(ctx, opts = {}) {
+  const state = { format: "pdf", range: "current", rangeText: "", quality: 1, background: true, custom: null, yazdir: !!opts.yazdir, kagit: (ctx.kagit && ctx.kagit()) || "A4" };
+  if (!KAGITLAR[state.kagit]) state.kagit = "A4";
   const body = h("div");
+  let panel = null;
   const build = () => {
+    const baslik = panel && panel.querySelector(".sp-head h2");
+    if (baslik) baslik.textContent = state.yazdir ? "Yazdır" : "Dışa Aktar";
     const card = (key, title, icon) => h("button", { type: "button", class: "sp-option" + (state.format === key ? " active" : ""), onTap: () => { state.format = key; build(); } },
       h("div", { class: "sp-option-icon" }, svgIcon(icon, 28)), h("div", { class: "sp-option-title" }, title));
     const radio = (key, title, sub, onPick) => h("button", { type: "button", class: "sp-radio" + (state.range === key ? " active" : ""), onTap: onPick || (() => { state.range = key; build(); }) },
@@ -16,21 +29,37 @@ export function exportPanel(ctx) {
       const t = h("button", { class: "toggle pink" + (on ? " on" : ""), type: "button", role: "switch", "aria-checked": String(on), onTap: () => { on = !on; t.classList.toggle("on", on); t.setAttribute("aria-checked", String(on)); onChange(on); } });
       return h("div", { class: "sp-toggle-row" }, h("div", { class: "sp-row-text" }, h("div", { class: "sp-row-title" }, title), h("div", { class: "sp-row-sub" }, sub)), t);
     };
-    body.replaceChildren(
-      h("p", { class: "sp-desc" }, "Notlarınızı farklı formatlarda kaydedin veya paylaşın."),
-      h("div", { class: "sp-section" }, "Format"),
-      h("div", { class: "sp-cards", style: { gridTemplateColumns: "repeat(3, 1fr)" } }, card("pdf", "PDF", "page"), card("png", "PNG", "photo"), card("jpg", "JPG", "photo")),
+    const aralik = [
       h("div", { class: "sp-section" }, "Sayfa Aralığı"),
       h("div", { class: "sp-radios" },
         radio("current", "Bu Sayfa"),
         radio("custom", "Seçili Sayfalar", state.range === "custom" && state.rangeText ? state.rangeText : null, () => promptDialog("Sayfa aralığı", "Örn. 1-3, 5", state.rangeText || "", (v) => { state.rangeText = v; state.range = "custom"; build(); })),
-        radio("all", "Tüm Defter", `${ctx.pageCount()} sayfa`)),
+        radio("all", "Tüm Defter", `${ctx.pageCount()} sayfa`))
+    ];
+    if (state.yazdir) {
+      body.replaceChildren(
+        h("p", { class: "sp-desc" }, "Sayfalar yüksek çözünürlükte, her biri ayrı kâğıda, kenar boşluğu olmadan yazdırılır (iPad'de AirPrint)."),
+        ...aralik,
+        h("div", { class: "sp-section" }, "Kâğıt"),
+        seg(Object.keys(KAGITLAR).map((k) => [k, k]), state.kagit, (v) => { state.kagit = v; if (ctx.setKagit) ctx.setKagit(v); build(); }),
+        h("div", { class: "sp-row-sub", style: { marginTop: "8px" } }, "Sayfa kâğıda oranı bozulmadan sığdırılır; yatay sayfa yatay kâğıda basılır."),
+        h("button", { class: "sp-primary-btn blue", type: "button", onTap: yazdir }, svgIcon("printer", 20), "Yazdır"),
+        h("button", { class: "sp-outline-btn", type: "button", onTap: () => { state.yazdir = false; build(); } }, "Dışa Aktar'a dön")
+      );
+      return;
+    }
+    body.replaceChildren(
+      h("p", { class: "sp-desc" }, "Notlarınızı farklı formatlarda kaydedin veya paylaşın."),
+      h("div", { class: "sp-section" }, "Format"),
+      h("div", { class: "sp-cards", style: { gridTemplateColumns: "repeat(3, 1fr)" } }, card("pdf", "PDF", "page"), card("png", "PNG", "photo"), card("jpg", "JPG", "photo")),
+      ...aralik,
       h("div", { class: "sp-section" }, "Kalite"),
       seg([[1, "Standart"], [2, "Yüksek"], [3, "En Yüksek"]], state.quality, (v) => { state.quality = v; build(); }),
       h("div", { class: "sp-row-sub", style: { marginTop: "8px" } }, state.quality === 1 ? "Daha küçük dosya boyutu, günlük kullanım için idealdir." : state.quality === 2 ? "Baskı ve paylaşım için net görüntü." : "En ayrıntılı çıktı, büyük dosya."),
       toggleRow("Arka Planı Dahil Et", "Sayfa arka planını dışa aktar.", state.background, (v) => { state.background = v; }),
       toggleRow("Katmanları Birleştir", "Tüm katmanları tek katman olarak kaydet.", true, () => {}),
-      h("button", { class: "sp-primary-btn blue", type: "button", onTap: run }, svgIcon("share", 20), "Dışa Aktar")
+      h("button", { class: "sp-primary-btn blue", type: "button", onTap: run }, svgIcon("share", 20), "Dışa Aktar"),
+      h("button", { class: "sp-outline-btn", type: "button", onTap: () => { state.yazdir = true; build(); } }, svgIcon("printer", 18), "Yazdır…")
     );
   };
 
@@ -79,6 +108,41 @@ export function exportPanel(ctx) {
     }
   }
 
+  /**
+   * Yazdır: seçili sayfalar 300 dpi'ye yakın görsellere çizilir, gizli yazdırma görünümüne konur,
+   * window.print() açılır. Uygulama kabuğunda (Capacitor) print yok: aynı sayfalar PDF olarak paylaşılır.
+   */
+  async function yazdir() {
+    const indexes = pagesToExport();
+    if (!indexes.length) { toast("Geçerli bir sayfa aralığı gir (örn. 1-3, 5)"); return; }
+    toast("Yazdırma hazırlanıyor…");
+    try {
+      const [kw, kh] = KAGITLAR[state.kagit] || KAGITLAR.A4;
+      const uzunPx = Math.max(kw, kh) / 25.4 * 300;
+      const pdfeDus = yerliKabuk() || typeof window.print !== "function";
+      const sayfalar = [];
+      const images = [];
+      for (const i of indexes) {
+        const size = ctx.pageSize(i);
+        // iOS tuval sınırı (~16 MP) içinde kalır; ekrandan küçük çizmez.
+        const olcek = Math.max(1, Math.min(4, uzunPx / Math.max(size.w, size.h), Math.sqrt(16e6 / (size.w * size.h))));
+        const canvas = await ctx.renderPage(i, olcek, { background: true, opaque: true });
+        if (pdfeDus) {
+          images.push({ data: dataUrlToBytes(canvas.toDataURL("image/jpeg", 0.9)), width: canvas.width, height: canvas.height, pageW: size.w, pageH: size.h });
+        } else {
+          const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
+          sayfalar.push({ url: URL.createObjectURL(blob), yatay: size.w > size.h });
+        }
+        canvas.width = canvas.height = 0;   // iOS tuval belleği hemen geri dönsün
+      }
+      const title = ctx.title().replace(/[\\/:*?"<>|]+/g, "-") || "defter";
+      if (pdfeDus) { await deliver([new File([buildPdf(images)], `${title}.pdf`, { type: "application/pdf" })]); return; }
+      await yazdirmaGorunumu(sayfalar, state.kagit, title);
+    } catch (error) {
+      toast("Yazdırılamadı: " + error.message);
+    }
+  }
+
   async function deliver(files) {
     if (navigator.canShare && navigator.canShare({ files })) {
       try { await navigator.share({ files, title: ctx.title() }); return; } catch (error) { if (error.name === "AbortError") return; }
@@ -97,7 +161,61 @@ export function exportPanel(ctx) {
   }
 
   build();
-  return shell("Dışa Aktar", ctx.close, body);
+  panel = shell(state.yazdir ? "Yazdır" : "Dışa Aktar", ctx.close, body);
+  return panel;
+}
+
+/**
+ * Gizli yazdırma görünümü: her sayfa bir kâğıt, kenar boşluğu sıfır, kâğıt boyutu @page ile.
+ * Ekranda görünmez; @media print'te uygulamanın kendisi gizlenir, yalnız bu görünüm basılır.
+ * Yazdırma penceresi kapanınca (afterprint) kaldırılır.
+ */
+export async function yazdirmaGorunumu(sayfalar, kagit = "A4", baslik = "") {
+  for (const eski of document.querySelectorAll("#yazdirma-gorunumu, #yazdirma-stili")) eski.remove();
+  const [kw, kh] = KAGITLAR[kagit] || KAGITLAR.A4;
+  const stil = document.createElement("style");
+  stil.id = "yazdirma-stili";
+  // Kâğıt yüksekliğinden yarım mm eksik: yuvarlama boş bir kâğıt daha açmasın.
+  stil.textContent = `
+@page { size: ${kw}mm ${kh}mm; margin: 0; }
+@page yazdirmaYatay { size: ${kh}mm ${kw}mm; margin: 0; }
+@media print {
+  html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; width: auto !important; height: auto !important; min-height: 0 !important; overflow: visible !important; position: static !important; }
+  body > *:not(#yazdirma-gorunumu) { display: none !important; }
+  #yazdirma-gorunumu { display: block !important; }
+  .yazdirma-sayfa { width: ${kw}mm; height: ${kh - 0.5}mm; display: flex; align-items: center; justify-content: center; overflow: hidden; break-after: page; page-break-after: always; break-inside: avoid; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .yazdirma-sayfa.yatay { page: yazdirmaYatay; width: ${kh}mm; height: ${kw - 0.5}mm; }
+  .yazdirma-sayfa:last-child { break-after: auto; page-break-after: auto; }
+  .yazdirma-sayfa img { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; }
+}`;
+  const kok = document.createElement("div");
+  kok.id = "yazdirma-gorunumu";
+  kok.setAttribute("aria-hidden", "true");
+  const resimler = sayfalar.map((s, i) => {
+    const sayfa = document.createElement("div");
+    sayfa.className = "yazdirma-sayfa" + (s.yatay ? " yatay" : "");
+    const img = document.createElement("img");
+    img.alt = `${baslik} sayfa ${i + 1}`;
+    img.src = s.url;
+    sayfa.append(img);
+    kok.append(sayfa);
+    return img;
+  });
+  document.head.append(stil);
+  document.body.append(kok);
+  // Görseller çözülmeden print açılırsa boş kâğıt çıkabiliyor.
+  await Promise.all(resimler.map((img) => (img.decode ? img.decode().catch(() => null) : null)));
+  const eskiBaslik = document.title;
+  if (baslik) document.title = baslik;   // yazdırma/PDF'e kaydetmede dosya adı
+  const temizle = () => {
+    window.removeEventListener("afterprint", temizle);
+    document.title = eskiBaslik;
+    kok.remove();
+    stil.remove();
+    for (const s of sayfalar) URL.revokeObjectURL(s.url);
+  };
+  window.addEventListener("afterprint", temizle);
+  window.print();
 }
 
 function dataUrlToBytes(dataUrl) {

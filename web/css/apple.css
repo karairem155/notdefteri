@@ -539,3 +539,32 @@ html[data-masa] .bench .kk-gizli .bench-peek { width: 44px; height: 36px; backgr
 .cover-mark.revealed { opacity: 1; background: transparent; box-shadow: none; outline: 1.5px dashed rgba(23, 42, 69, 0.38); outline-offset: -1.5px; }
 .cover-mark.revealed .frost-inner, .cover-mark.revealed .frost-tint { opacity: 0; }
 .cover-mark .frost-inner, .cover-mark .frost-tint { transition: opacity 0.2s ease; }
+
+/* ---------- Tablo nesnesi (tablo.js) ---------- */
+/* Ölçüler tablo.js'teki tuval çizimiyle aynı: dolgu 4/6, satır aralığı 1,3, sistem yazısı. */
+.placed.table .tablo-izgara { display: grid; width: 100%; height: 100%; box-sizing: border-box; border: 1px solid var(--tbl-border); background: rgba(255, 255, 255, 0.92); }
+.placed.table .tablo-hucre { box-sizing: border-box; min-width: 0; min-height: 0; overflow: hidden; padding: 4px 6px; border-right: 1px solid var(--tbl-border); border-bottom: 1px solid var(--tbl-border); color: var(--tbl-color); font-family: -apple-system, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; font-size: var(--tbl-size); line-height: 1.3; white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere; outline: none; }
+.placed.table .tablo-hucre.son-sutun { border-right: 0; }
+.placed.table .tablo-hucre.son-satir { border-bottom: 0; }
+.placed.table .tablo-hucre.baslik { background: var(--tbl-head); font-weight: 600; }
+/* Yazarken: o sayfada çizim katmanı dokunuşu bırakır, hücreler dokunuşu ve Scribble'ı alır. */
+.page-stack.tablo-yaziyor .layer-ink { pointer-events: none; }
+.placed.table.yaziyor { pointer-events: auto; outline: 2px solid #2f7cf6; outline-offset: 1px; }
+.placed.table.yaziyor .tablo-hucre { cursor: text; -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+.placed.table.yaziyor .tablo-hucre:focus { box-shadow: inset 0 0 0 2px rgba(47, 124, 246, 0.55); background: rgba(47, 124, 246, 0.06); }
+.placed.table.yaziyor .tablo-hucre.baslik:focus { background: color-mix(in srgb, var(--tbl-head) 85%, #2f7cf6); }
+.tablo-cubuk { pointer-events: auto; }
+
+/* Tablo ekle / Tablo menüsü */
+.tablo-hazir { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+.tablo-secici { display: grid; gap: 4px; width: min(100%, 300px); }
+.tablo-secici-kutu { aspect-ratio: 1.4; border: 1px solid rgba(127, 127, 140, 0.45); border-radius: 4px; background: transparent; padding: 0; cursor: pointer; }
+.tablo-secici-kutu.on { background: rgba(47, 124, 246, 0.35); border-color: #2f7cf6; }
+.tablo-secici-etiket { margin-top: 8px; font-size: 14px; opacity: 0.8; font-variant-numeric: tabular-nums; }
+.tablo-bolum { margin: 14px 0 6px; font-size: 13px; font-weight: 600; opacity: 0.75; }
+.tablo-dugmeler { display: flex; gap: 8px; flex-wrap: wrap; }
+.tablo-dugmeler .btn[disabled] { opacity: 0.4; }
+.tablo-renkler { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+
+/* Yazdırma görünümü (export.js yazdirmaGorunumu): ekranda gizli, @media print kuralı sayfayla birlikte eklenir. */
+#yazdirma-gorunumu { display: none; }

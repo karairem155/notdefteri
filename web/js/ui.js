@@ -94,6 +94,7 @@ export function svgIcon(name, size = 22) {
     link: "M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1",
     lock: "M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3",
     table: "M4 5h16v14H4zM4 10h16M4 15h16M10 5v14",
+    printer: "M7 9V3h10v6M7 17H4v-8h16v8h-3M7 14h10v7H7z",
     laser: "M12 12m-2 0a2 2 0 1 0 4 0 2 2 0 1 0-4 0M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1",
     moon: "M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z",
     libraryBook: "M4 5h16v14H4zM12 5v14M7 9h2M15 9h2",

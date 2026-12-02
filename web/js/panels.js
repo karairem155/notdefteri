@@ -780,6 +780,7 @@ export function textPanel(ctx) {
       karo("textTool", "Yazı Kutusu", "#172a45", () => ctx.addText(false)),
       karo("check", "Yapılacaklar", "#34a853", () => ctx.addText(true)),
       karo("lassoRect", "Onay Kutusu", "#e79a1c", () => ctx.addCheckBox()),
+      karo("table", "Tablo", "#0e8f8a", () => ctx.addTable()),
       karo("translate", "Çeviri", "#2f7cf6", () => ctx.openTranslate())),
     h("div", { class: "sp-section" }, "Ses"),
     h("div", { class: "sp-nav" },

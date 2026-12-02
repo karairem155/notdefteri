@@ -3,6 +3,7 @@
 import { store } from "./store.js";
 import { paintPaper, drawImageURL, pdfPageImage, PDF_GENISLIK } from "./paper.js";
 import { drawStroke, orderForDrawing } from "./ink.js";
+import { tabloCiz } from "./tablo.js";
 
 /**
  * Çift sayfada foldu geçen nesne: sahibi tek sayfa, ama komşuda da görünür.
@@ -125,6 +126,8 @@ export async function renderPageCanvas(page, scale, opts = {}) {
       ctx.fillStyle = object.checked ? "#f27ab0" : "rgba(255,255,255,0.7)";
       ctx.beginPath(); ctx.roundRect(-r, -r, r * 2, r * 2, 8); ctx.fill(); ctx.stroke();
       if (object.checked) { ctx.strokeStyle = "#fff"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-r * 0.5, 0); ctx.lineTo(-r * 0.1, r * 0.4); ctx.lineTo(r * 0.55, -r * 0.4); ctx.stroke(); }
+    } else if (object.kind === "table") {
+      tabloCiz(ctx, object);
     } else if (object.kind === "text") {
       ctx.fillStyle = object.color || "#1C1C1E";
       ctx.font = `${object.size || 24}px ${object.font || "'Bradley Hand', 'Segoe Script', cursive"}`;   // editor.js ESKI_YAZI_TIPI

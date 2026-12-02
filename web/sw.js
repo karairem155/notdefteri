@@ -49,6 +49,7 @@ const SHELL = [
   "./js/gestures.js",
   "./js/split.js",
   "./js/pagerender.js",
+  "./js/tablo.js",
   "./vendor/pdf.min.mjs",
   "./vendor/pdf.worker.min.mjs",
   "./icons/icon-180.png",
