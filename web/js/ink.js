@@ -91,7 +91,9 @@ export class InkCanvas {
       const v = this.vurgu.style;
       v.width = this.canvas.style.width; v.height = this.canvas.style.height;
       v.transformOrigin = "top left"; v.transform = this.canvas.style.transform;
-      if (this.vurgu.width !== width || this.vurgu.height !== height) { this.vurgu.width = width; this.vurgu.height = height; }
+      // Boyut yalnız sayfada fosforlu varken verilir (vurguBoyutu): ikinci tam boy tuval iPad'de onlarca MB.
+      this.vurguHedef = [width, height];
+      this.vurguBoyutu();
     }
     if (this.canvas.width === width && this.canvas.height === height) return false;
     this.canvas.width = width;
@@ -952,7 +954,7 @@ export class InkCanvas {
     const ctx = this.ctx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, this.page.size.w, this.page.size.h);
-    const vctx = this.vctx;
+    const vctx = this.vurguBoyutu() ? this.vctx : null;
     if (vctx) {
       vctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
       vctx.clearRect(0, 0, this.page.size.w, this.page.size.h);
@@ -977,6 +979,16 @@ export class InkCanvas {
    * Fosforlu tuvalinin karışımı: açık kâğıtta çarpma (yazı koyu kalır), koyu kâğıtta (koyu sayfa ya da
    * koyu renkli kâğıt) normal — çarpma koyu zeminde vurguyu görünmez yapardı.
    */
+  /** Fosforlu tuvali yalnız sayfada (ya da canlı çizgide) fosforlu varken tam boy; yoksa 0×0. Gerekiyorsa true. */
+  vurguBoyutu() {
+    const v = this.vurgu;
+    if (!v || !this.vurguHedef) return false;
+    const gerekli = (this.live && this.live.tool === "highlighter") || this.page.strokes.some((s) => s.tool === "highlighter");
+    const [w, h] = gerekli ? this.vurguHedef : [0, 0];
+    if (v.width !== w || v.height !== h) { v.width = w; v.height = h; }
+    return gerekli;
+  }
+
   vurguKarisimi() {
     const v = this.vurgu;
     if (!v || !v.classList) return;
@@ -988,7 +1000,7 @@ export class InkCanvas {
   /** Canlı çizgi tek parça çizildiği için her harekette baştan çizilir; sayfa çizimleri az olduğundan ucuzdur. */
   redrawWithLive() {
     this.redraw();
-    if (this.live) drawStroke(this.vctx && this.live.tool === "highlighter" ? this.vctx : this.ctx, this.live);
+    if (this.live) drawStroke(this.vctx && this.live.tool === "highlighter" && this.vurgu.width ? this.vctx : this.ctx, this.live);
     if (this.lasso && this.lasso.length > 1) {
       const ctx = this.ctx;
       ctx.save();

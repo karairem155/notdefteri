@@ -34,7 +34,7 @@ export async function dosyalariPaylas(files, baslik) {
 
 /** opts.yazdir → panel Yazdır olarak açılır (··· menüsünden). */
 export function exportPanel(ctx, opts = {}) {
-  const state = { format: "pdf", range: "current", rangeText: "", quality: 1, background: true, ortuler: true, custom: null, yazdir: !!opts.yazdir, kagit: (ctx.kagit && ctx.kagit()) || "A4" };
+  const state = { format: "pdf", range: "current", rangeText: "", quality: 1, background: true, ortuler: ctx.ortuler ? !!ctx.ortuler() : false, custom: null, yazdir: !!opts.yazdir, kagit: (ctx.kagit && ctx.kagit()) || "A4" };
   if (!KAGITLAR[state.kagit]) state.kagit = "A4";
   const body = h("div");
   let panel = null;
@@ -46,6 +46,8 @@ export function exportPanel(ctx, opts = {}) {
     const radio = (key, title, sub, onPick) => h("button", { type: "button", class: "sp-radio" + (state.range === key ? " active" : ""), onTap: onPick || (() => { state.range = key; build(); }) },
       h("span", { class: "sp-radio-dot" }), h("span", { class: "sp-radio-text" }, title, sub ? h("span", { class: "sp-row-sub" }, sub) : null), onPick ? svgIcon("forward", 16) : null);
     const seg = (values, current, onPick) => h("div", { class: "sp-seg" }, ...values.map(([v, t]) => h("button", { type: "button", class: v === current ? "active" : "", onTap: () => onPick(v) }, t)));
+    // Ezber örtüleri: v120'ye kadar dışa aktarmaya hiç girmiyordu; varsayılan kapalı, seçim hatırlanır.
+    const ortuSatiri = () => toggleRow("Ezber Örtülerini Dahil Et", "Buzlu ve desenli bantlar kapalı hâlleriyle çizilir.", state.ortuler, (v) => { state.ortuler = v; if (ctx.setOrtuler) ctx.setOrtuler(v); });
     const toggleRow = (title, sub, on, onChange) => {
       const t = h("button", { class: "toggle pink" + (on ? " on" : ""), type: "button", role: "switch", "aria-checked": String(on), onTap: () => { on = !on; t.classList.toggle("on", on); t.setAttribute("aria-checked", String(on)); onChange(on); } });
       return h("div", { class: "sp-toggle-row" }, h("div", { class: "sp-row-text" }, h("div", { class: "sp-row-title" }, title), h("div", { class: "sp-row-sub" }, sub)), t);
@@ -64,6 +66,7 @@ export function exportPanel(ctx, opts = {}) {
         h("div", { class: "sp-section" }, "Kâğıt"),
         seg(Object.keys(KAGITLAR).map((k) => [k, k]), state.kagit, (v) => { state.kagit = v; if (ctx.setKagit) ctx.setKagit(v); build(); }),
         h("div", { class: "sp-row-sub", style: { marginTop: "8px" } }, "Sayfa kâğıda oranı bozulmadan sığdırılır; yatay sayfa yatay kâğıda basılır."),
+        ortuSatiri(),
         h("button", { class: "sp-primary-btn blue", type: "button", onTap: yazdir }, svgIcon("printer", 20), "Yazdır"),
         h("button", { class: "sp-outline-btn", type: "button", onTap: () => { state.yazdir = false; build(); } }, "Dışa Aktar'a dön")
       );
@@ -78,7 +81,7 @@ export function exportPanel(ctx, opts = {}) {
       seg([[1, "Standart"], [2, "Yüksek"], [3, "En Yüksek"]], state.quality, (v) => { state.quality = v; build(); }),
       h("div", { class: "sp-row-sub", style: { marginTop: "8px" } }, state.quality === 1 ? "Daha küçük dosya boyutu, günlük kullanım için idealdir." : state.quality === 2 ? "Baskı ve paylaşım için net görüntü." : "En ayrıntılı çıktı, büyük dosya."),
       toggleRow("Arka Planı Dahil Et", "Sayfa arka planını dışa aktar.", state.background, (v) => { state.background = v; }),
-      toggleRow("Ezber Örtülerini Dahil Et", "Buzlu ve desenli bantlar kapalı hâlleriyle çizilir.", state.ortuler, (v) => { state.ortuler = v; }),
+      ortuSatiri(),
       toggleRow("Katmanları Birleştir", "Tüm katmanları tek katman olarak kaydet.", true, () => {}),
       h("button", { class: "sp-primary-btn blue", type: "button", onTap: run }, svgIcon("share", 20), "Dışa Aktar"),
       h("button", { class: "sp-outline-btn", type: "button", onTap: () => { state.yazdir = true; build(); } }, svgIcon("printer", 18), "Yazdır…")
@@ -153,7 +156,7 @@ export function exportPanel(ctx, opts = {}) {
         const size = ctx.pageSize(i);
         // iOS tuval sınırı (~16 MP) içinde kalır; ekrandan küçük çizmez.
         const olcek = Math.max(1, Math.min(4, uzunPx / Math.max(size.w, size.h), Math.sqrt(16e6 / (size.w * size.h))));
-        const canvas = await ctx.renderPage(i, olcek, { background: true, opaque: true, ortuler: true });
+        const canvas = await ctx.renderPage(i, olcek, { background: true, opaque: true, ortuler: state.ortuler });
         if (pdfeDus) {
           images.push({ data: dataUrlToBytes(canvas.toDataURL("image/jpeg", 0.9)), width: canvas.width, height: canvas.height, pageW: size.w, pageH: size.h });
         } else {

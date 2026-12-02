@@ -164,7 +164,6 @@ html[data-koyu] .defter-sekme-ekle { color: var(--k-vurgu-yazi); }
 /* Koyu sayfada tablo da koyu görünsün: renk tonu korunur, açık/koyu yer değiştirir (yalnız ekranda). */
 html[data-koyu-sayfa] .page-bg.koyu-kagit ~ .layer-objects .placed.table .tablo-izgara { filter: invert(1) hue-rotate(180deg); }
 
-html[data-koyu-sayfa] .placed.table .tablo-izgara { filter: invert(1) hue-rotate(180deg); }
 
 /* Desenli ezber bandı, paletler, Görüntü Al (Freenotes kalanları, 2 Ara) */
 html[data-koyu] .ezber-stil.secili { background: rgba(10, 132, 255, 0.16); }

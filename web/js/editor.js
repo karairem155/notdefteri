@@ -777,7 +777,12 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
   // ---------- sahne ----------
 
   function renderStage() {
-    for (const ink of inks.values()) ink.canvas.remove();
+    // Eski tuvallerin belleği hemen geri dönsün (iOS toplam tuval sınırı): hızlı çevirmede iki kurulum birikmesin.
+    for (const ink of inks.values()) {
+      ink.canvas.remove();
+      ink.canvas.width = ink.canvas.height = 0;
+      if (ink.vurgu) ink.vurgu.width = ink.vurgu.height = 0;
+    }
     inks.clear();
     activeInk = null;
     stage.replaceChildren();
@@ -909,7 +914,11 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
   function repaintBackgrounds() {
     for (const el of stage.querySelectorAll(".page-stack")) {
       const page = pages().find((p) => p.id === el.dataset.pageId);
-      if (page) renderBackground(el.querySelector(".page-bg"), page);
+      if (!page) continue;
+      renderBackground(el.querySelector(".page-bg"), page);
+      // Kâğıt açık/koyu değişmiş olabilir: fosforlu karışımı ve koyu sayfa mürekkep eşlemesi yeniden.
+      const ink = !el.classList.contains("static") && inks.get(page.id);
+      if (ink) ink.redraw();
     }
   }
 
@@ -1143,7 +1152,9 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       const korumayiBirak = store.varlikKoru(() => (asset ? [asset] : []));
       let sticker = null;
       try {
-        asset = await store.importAsset(durum.blob, "goruntu.png");
+        // Kement görüntüsü 2-3 kat ölçekte çiziliyor: sayfaya konan kopya diğer görseller gibi küçültülür.
+        const { blob: kucuk } = await shrinkImage(durum.blob, 1600);
+        asset = await store.importAsset(kucuk || durum.blob, "goruntu.png");
         const w = kutu.w, yuk = kutu.h;
         sticker = { id: uid(), kind: "sticker", asset, rect: { x: Math.max(0, Math.min(kutu.x + 24, page.size.w - w)), y: Math.max(0, Math.min(kutu.y + 24, page.size.h - yuk)), w, h: yuk }, rotation: 0, z: maxZ(page) + 1 };
         nesneAdimi(page.id);
@@ -4218,7 +4229,9 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       renderPage: (i, scale, opts) => { flushInk(); return renderPageCanvas(pages()[i], scale, opts); },
       pageLinks: (i) => baglantiAlanlari(pages()[i]),
       kagit: () => store.settings.yazdirmaKagidi || "A4",
-      setKagit: (v) => store.setSetting("yazdirmaKagidi", v)
+      setKagit: (v) => store.setSetting("yazdirmaKagidi", v),
+      ortuler: () => !!store.settings.disaOrtuler,
+      setOrtuler: (v) => store.setSetting("disaOrtuler", v)
     }, { yazdir: secenek.yazdir === true }), "export");
   }
 
