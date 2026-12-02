@@ -162,4 +162,4 @@ html[data-koyu] .defter-sekme.etkin, html[data-koyu][data-masa] .defter-sekme.et
 html[data-koyu] .defter-sekme + .defter-sekme:not(.etkin)::before { background: var(--k-ayrac); }
 html[data-koyu] .defter-sekme-ekle { color: var(--k-vurgu-yazi); }
 /* Koyu sayfada tablo da koyu görünsün: renk tonu korunur, açık/koyu yer değiştirir (yalnız ekranda). */
-html[data-koyu-sayfa] .placed.table .tablo-izgara { filter: invert(1) hue-rotate(180deg); }
+html[data-koyu-sayfa] .page-bg.koyu-kagit ~ .layer-objects .placed.table .tablo-izgara { filter: invert(1) hue-rotate(180deg); }

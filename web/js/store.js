@@ -679,6 +679,8 @@ class Store extends EventTarget {
     for (const g of this.settings.myStickers || []) used.add(g.asset);
     for (const f of this.settings.ozelFircalar || []) used.add(f.asset);
     if (this.settings.defaultCover && this.settings.defaultCover.imageAsset) used.add(this.settings.defaultCover.imageAsset);
+    // Klasöre konan kendi görsel: eskiden sayılmıyordu, defter kapanınca siliniyordu.
+    for (const st of Object.values(this.settings.folderStyles || {})) if (st && st.imageAsset) used.add(st.imageAsset);
     // Geri Al geçmişi gibi bellekteki kopyalar: silinen fotoğraf geri alınınca dosyası yerinde olsun.
     // Biri hata verirse hiçbir şey silinmez (veri kaybından iyidir).
     try { for (const fn of this.varlikKoruyucular) for (const a of fn() || []) used.add(a); } catch (_) { return; }

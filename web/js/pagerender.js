@@ -145,7 +145,10 @@ export async function renderPageCanvas(page, scale, opts = {}) {
       ctx.beginPath(); ctx.roundRect(-r, -r, r * 2, r * 2, 8); ctx.fill(); ctx.stroke();
       if (object.checked) { ctx.strokeStyle = "#fff"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-r * 0.5, 0); ctx.lineTo(-r * 0.1, r * 0.4); ctx.lineTo(r * 0.55, -r * 0.4); ctx.stroke(); }
     } else if (object.kind === "table") {
+      // Koyu sayfada ekrandaki tabloyla aynı: açık/koyu yer değiştirir, renk tonu kalır (eski Safari filtreyi yok sayar).
+      if (koyu) ctx.filter = "invert(1) hue-rotate(180deg)";
       tabloCiz(ctx, object);
+      if (koyu) ctx.filter = "none";
     } else if (object.kind === "text") {
       ctx.fillStyle = koyu ? koyuMurekkep(object.color || "#1C1C1E") : object.color || "#1C1C1E";
       ctx.font = `${object.size || 24}px ${object.font || "'Bradley Hand', 'Segoe Script', cursive"}`;   // editor.js ESKI_YAZI_TIPI

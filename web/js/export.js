@@ -119,7 +119,11 @@ export function exportPanel(ctx, opts = {}) {
     toast("Yazdırma hazırlanıyor…");
     try {
       const [kw, kh] = KAGITLAR[state.kagit] || KAGITLAR.A4;
-      const uzunPx = Math.max(kw, kh) / 25.4 * 300;
+      // Çok sayfada çözünürlük düşer: bütün sayfalar yazdırma görünümünde aynı anda bellekte duruyor
+      // (60 sayfa × 300 dpi A4 ≈ 2,3 GB, iPad Safari sekmeyi kapatıyordu). Toplam ~100 MP, en az 120 dpi.
+      const sayfaMP = (Math.max(kw, kh) / 25.4) * (Math.min(kw, kh) / 25.4) / 1e6;   // 1 dpi² başına MP
+      const dpi = Math.max(120, Math.min(300, Math.sqrt(100 / (indexes.length * sayfaMP))));
+      const uzunPx = Math.max(kw, kh) / 25.4 * dpi;
       const pdfeDus = yerliKabuk() || typeof window.print !== "function";
       const sayfalar = [];
       const images = [];
@@ -205,7 +209,8 @@ export async function yazdirmaGorunumu(sayfalar, kagit = "A4", baslik = "") {
   document.head.append(stil);
   document.body.append(kok);
   // Görseller çözülmeden print açılırsa boş kâğıt çıkabiliyor.
-  await Promise.all(resimler.map((img) => (img.decode ? img.decode().catch(() => null) : null)));
+  // Sırayla: hepsini aynı anda çözmek belleği bir anda dolduruyordu.
+  for (const img of resimler) { if (img.decode) await img.decode().catch(() => null); }
   const eskiBaslik = document.title;
   if (baslik) document.title = baslik;   // yazdırma/PDF'e kaydetmede dosya adı
   const temizle = () => {

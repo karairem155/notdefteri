@@ -563,6 +563,8 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     // yoksa "Uygula" değişikliği görünmeden önceki sayfaya yazıyordu (ok tuşuyla çevirince).
     if (popover && (popover.dataset.kind === "yazi" || popover.dataset.kind === "selection")) closePopover();
     flushInk();
+    // Tablo yazma kipi sayfa değişince biter (Safari, kaldırılan hücre için focusout göndermiyor).
+    tabloBitir(false);
     selectedPageId = id;
     selectedObjectId = null;
     rememberOpen(notebookId, id);
@@ -1955,7 +1957,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
         if (object.id === editingTextId) setTimeout(() => { content.focus(); }, 30);
       } else if (object.kind === "table") {
         tabloDuzelt(object);
-        const yaziyor = dx === 0 && !editingObjects && !!tabloYazi && tabloYazi.id === object.id;
+        const yaziyor = dx === 0 && !editingObjects && !!tabloYazi && tabloYazi.id === object.id && !(stack && stack.classList.contains("static"));
         el.classList.toggle("yaziyor", yaziyor);
         const izgara = tabloIzgarasi(object, yaziyor);
         el.append(izgara);
@@ -4135,6 +4137,13 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
   if (takeCoverOpening(notebookId)) playCover(1);
 
   return {
+    /** Görünüm (açık/koyu) değişti: editörü baştan kurmadan kâğıtları ve mürekkebi yeniden çiz.
+     *  Geri Al geçmişi, ses kaydı ve yakınlaştırma yerinde kalır. */
+    gorunumYenile() {
+      flushInk();
+      tabloBitir(false);
+      renderStage();
+    },
     destroy() {
       pomoTemizle();
       clearTimeout(fitTimer);

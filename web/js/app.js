@@ -208,7 +208,10 @@ function gorunumDegisti() {
   const sayfaDegisti = gorunumUygula();
   masaUygula();
   const parca = location.hash.slice(1).split("/").filter(Boolean)[0];
-  if (sayfaDegisti && (parca === "n" || parca === "s")) route();
+  if (!sayfaDegisti || (parca !== "n" && parca !== "s")) return;
+  // Açık defter baştan kurulmasın (Geri Al geçmişi, ses kaydı, yazılan hücre giderdi): yalnız yeniden çizilsin.
+  if (current && current.gorunumYenile) current.gorunumYenile();
+  else route();
 }
 sistemDegisince(gorunumDegisti);
 
