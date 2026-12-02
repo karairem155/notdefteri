@@ -5,14 +5,14 @@ import { renderPageCanvas as renderPageCanvasShared, spillFor, alanKutusu, alanO
 import { store, TOOLS, uid, COVER_PRESETS, SEKME_TURLERI } from "./store.js";
 import { h, svgIcon, iconButton, openModal, closeModal, actionSheet, promptDialog, confirmDialog, toast, pickFile, pickFiles, formatPt, pressable, popoverMenu } from "./ui.js";
 import { renderBackground, paintPaper, drawImageURL, pdfPageImage, pdfTextLines, pdfTextItems, pdfNotlari, PAPER_COLOR } from "./paper.js";
-import { metinKatmaniKur, metinSeciminiBirak, pdfBaglantilariniBagla, isaretCubuguBagla, secimParcalari, satirlaraBirlestir, isaretCizgileri, hedefSayfa, eylemSirasi, formKatmaniKur, formYaziKutusu, formIsaretKutusu } from "./pdfbag.js";
+import { metinKatmaniKur, metinSeciminiBirak, pdfBaglantilariniBagla, isaretCubuguBagla, secimParcalari, satirlaraBirlestir, isaretCizgileri, hedefSayfa, eylemSirasi, formKatmaniKur, formYaziKutusu, formIsaretKutusu, formAlanKimligi, formIlkMetni } from "./pdfbag.js";
 import { pomodoroBaslat, pomodoroAcik, pomodoroKapat, pomodoroHapi } from "./pomodoro.js";
 import { InkCanvas, drawStroke, renderStrokesToDataURL, orderForDrawing, strokeHits, desenYenilemeBagla, gecmiseEkle, gecmisVarliklari, CIZGILI_UCLAR } from "./ink.js";
 import { openAddPageSheet, openPageSizeSheet, shrinkImage } from "./addpage.js";
 import { createCurlFlip, createCoverAnim } from "./curl.js";
 import { coverBitmap, coverElement, sameCover, takeCoverOpening, openCoverFit } from "./covers.js";
 import { ortuSinifi, desenliMi, EZBER_STILLERI, BANT_RENKLERI } from "./ortu.js";
-import { attachEditorGestures } from "./gestures.js";
+import { attachEditorGestures, KAYDIR_START, DOUBLE_TAP_MS } from "./gestures.js";
 import { penPanel, eraserPanel, shapesPanel, selectionPanel, kementPanel, yaziPanel, favoritesPanel, colorPanel, stickerPanel, mediaPanel, textPanel, pageColorPanel, lazerPanel, colorName, VURGU_RENKLERI } from "./panels.js";
 import { exportPanel, dosyalariPaylas } from "./export.js";
 import { openStickerMaker } from "./stickermaker.js";
@@ -1318,7 +1318,8 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     const t = e.target;
     if (!t || !t.closest) return true;
     // Düğmeye ("Sayfa ekle", yer işareti dili) inen parmak ne kaydırır ne çift dokunuşla yakınlaşır.
-    if (t.closest("button, .sekme-dil")) return false;
+    // Form doldurma çerçevesi düğme ama üstünden başlayan parmak kaydırabilir (dokunup kalkınca doldurur).
+    if (t.closest("button:not(.pdf-form-alan), .sekme-dil")) return false;
     if (isFrosted() && !store.settings.pencilOnly && t.closest(".layer-covers.capture")) return false;
     if (textSelectMode && t.closest(".layer-text")) return false;
     if (store.settings.fingerAction === "navigate" || okumaModu) return true;
@@ -1353,8 +1354,10 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     kaydirKaydir(-e.deltaX * birim, -e.deltaY * birim);
   };
   editorBody.addEventListener("wheel", onTekerlek, { passive: false });
-  // Akan sayfaya kalemle de dokununca durur: kâğıt kalemin altından kaymasın.
-  const kaydirmayiDurdur = () => { if (kay.akis || kay.anim) kaydirDur(); };
+  // Akan sayfaya kalemle de dokununca durur: kâğıt kalemin altından kaymasın. Akışı durduran dokunuş
+  // yalnız durdurur: altındaki PDF bağlantısını açmaz (akarken dokunan parmak bağlantıyı hedeflemiyor).
+  const akisiDurduranlar = new WeakSet();
+  const kaydirmayiDurdur = (e) => { if (kay.akis || kay.anim) { akisiDurduranlar.add(e); kaydirDur(); } };
   editorBody.addEventListener("pointerdown", kaydirmayiDurdur, true);
   // Gövde overflow: hidden ama sütun ondan çok uzun: ekran dışındaki yazı kutusuna odaklanmak
   // (focus / scrollIntoView) gövdeyi tarayıcı eliyle kaydırıp transform'la kaydırmayı kaydırıyordu.
@@ -1566,6 +1569,9 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     stack._layers = { objectsLayer, coversLayer, canvas, selectLayer, textLayer, linkLayer, formLayer };
     stack._pageId = page.id;
     renderRuler(stack, page);
+    // Geçerli kipler (form doldurma, metin seçme, okuma, nesne düzenleme) yeni kurulan yığına da: sayfa
+    // sayfa görünümde çevirince form katmanı görünmüyor, tuval devre dışı kalmıyordu.
+    stackKipi(stack);
     return stack;
   }
 
@@ -2118,14 +2124,38 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     const notlar = () => pdfNotlari(page.pdf, page.size);
     pdfBaglantilariniBagla(stack, {
       notlar,
-      // Kalem yazarken bağlantı açılmasın: parmak (Sayfa çevirir ayarında) ya da Okuma modunda her dokunuş.
-      izin: (e) => !editingObjects && !textSelectMode && !formModu && !flip.active &&
-        (okumaModu || (e.pointerType === "touch" && store.settings.fingerAction === "navigate")),
+      izin: (e) => pdfBagIzni(e),
       noktasi: (e) => toPageCoords(e, stack, page),
       git: (b) => pdfBagaGit(b, page.id),
-      ipucu: pdfBagIpucu
+      ipucu: pdfBagIpucu,
+      // Kaydırma kipinde parmak 6 px kayınca kaydırma başlıyor (gestures.js): bağlantı da o eşikte bırakılır.
+      yol: () => (kaydirmaModu() ? KAYDIR_START : 0),
+      // Parmak dokunuşu çift dokunuş (yakınlaştırma) penceresi bitene kadar bekler; ikinci dokunuş iptal eder.
+      ertele: (e) => (e.pointerType === "touch" ? DOUBLE_TAP_MS + 20 : 0)
     });
-    notlar().then((n) => { formLayer._alanlar = n.alanlar; if (n.alanlar.length) formAlanlariniCiz(stack, page.id); }).catch(() => {});
+    notlar().then((n) => {
+      formLayer._alanlar = n.alanlar;
+      if (!n.alanlar.length) return;
+      formIlkDegerleriniAktar(page.id, n.alanlar);
+      formAlanlariniCiz(stack, page.id);
+    }).catch(() => {});
+  }
+
+  /**
+   * PDF bağlantısı bu dokunuşla açılabilir mi. Kalem yazarken bağlantı açılmasın: parmak (Sayfa çevirir
+   * ayarında) ya da Okuma modunda her dokunuş; fare avuç değil, Okuma modunda tıklayınca açar.
+   * Avuç koruması: kalem kâğıttayken, bir tuval yazılırken ya da kalem kalkalı PDF_BAG_KALEM_ARA ms
+   * olmadan inen parmak açmaz (yazarken kâğıda değen avuç Etsy planlayıcısında gün bağlantısına basıyordu).
+   * Akan kaydırmayı durduran dokunuş da açmaz.
+   */
+  const PDF_BAG_KALEM_ARA = 600;
+  function pdfBagIzni(e) {
+    if (editingObjects || textSelectMode || formModu || flip.active || akisiDurduranlar.has(e)) return false;
+    if (e.pointerType === "touch") {
+      if (yaziyor() || performance.now() - kalem.son < PDF_BAG_KALEM_ARA) return false;
+      return okumaModu || store.settings.fingerAction === "navigate";
+    }
+    return okumaModu;
   }
 
   /** PDF bağlantısını izler: dış adres önce sorulur, iç bağlantı aynı PDF'ten gelen defter sayfasına gider. */
@@ -2151,7 +2181,11 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
   /** İlk bağlantılı PDF'te bir kez: nasıl açılacağını söyle. */
   function pdfBagIpucu() {
     try { if (localStorage.getItem("notdefteri.pdfBagIpucu")) return; localStorage.setItem("notdefteri.pdfBagIpucu", "1"); } catch (_) { return; }
-    toast(store.settings.fingerAction === "navigate" ? "Bu PDF'te bağlantılar var: açmak için parmağınla dokun" : "Bu PDF'te bağlantılar var: Okuma modunda dokununca açılır", 4200);
+    // Dokunmatik olmayan ekranda (fare) bağlantı Okuma modunda tıklayınca açılır.
+    const dokunmatik = typeof navigator !== "undefined" && navigator.maxTouchPoints > 0;
+    toast(!dokunmatik ? "Bu PDF'te bağlantılar var: Okuma modunda tıklayınca açılır"
+      : store.settings.fingerAction === "navigate" ? "Bu PDF'te bağlantılar var: açmak için parmağınla dokun"
+      : "Bu PDF'te bağlantılar var: Okuma modunda dokununca açılır", 4200);
   }
 
   // Seçimden işaretleme (4.1): PDF metni seçilince altında renk + Vurgula / Altını Çiz / Üstünü Çiz.
@@ -2197,7 +2231,51 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     }
   }
 
-  const formNesneleri = (page, alan) => (page.objects || []).filter((o) => o.formAlani === alan.ad);
+  const formNesneleri = (page, alan) => { const k = formAlanKimligi(alan); return (page.objects || []).filter((o) => o.formAlani === k); };
+
+  /** Form değeri yazı nesnesi (onay kutusunda işaret, metinde alanın içine oturan yazı). */
+  function formNesnesi(p, alan, metin) {
+    const isaret = alan.tur === "kutu";
+    const { size, rect } = isaret ? formIsaretKutusu(alan) : formYaziKutusu(alan, alan.cokSatir);
+    const o = { id: uid(), kind: "text", text: metin, font: "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif", size, color: "#1C1C1E", rect, rotation: 0, z: maxZ(p) + 1, formAlani: formAlanKimligi(alan) };
+    if (isaret && alan.radyo) o.formDeger = alan.disa;
+    return o;
+  }
+
+  /**
+   * PDF'te önceden doldurulmuş değerler ilk açılışta bir kez yazı nesnesine aktarılır ve sayfa
+   * (page.pdf.formAktarildi) bundan sonra form alanları olmadan çizilir (paper.js pdfPageImage).
+   * Böylece değiştirilen değer eskisinin üstüne binmiyor, basılı onay kutusu ilk dokunuşta kalkıyor.
+   * Geri Al adımı değil: kullanıcının yaptığı bir değişiklik yok, görünüm aynı kalıyor.
+   */
+  function formIlkDegerleriniAktar(pageId, alanlar) {
+    const page = pages().find((p) => p.id === pageId);
+    if (!page || !page.pdf || page.pdf.formAktarildi) return;
+    let aktarildi = false;
+    store.updatePage(notebookId, pageId, (p) => {
+      if (!p.pdf || p.pdf.formAktarildi) return;
+      p.objects = p.objects || [];
+      const kimlikler = new Set(p.objects.map((o) => o.formAlani).filter(Boolean));
+      for (const alan of alanlar) {
+        const metin = formIlkMetni(alan);
+        if (!metin || kimlikler.has(formAlanKimligi(alan))) continue;
+        if (alan.tur === "kutu" && alan.radyo) kimlikler.add(formAlanKimligi(alan));
+        p.objects.push(formNesnesi(p, alan, metin));
+      }
+      p.pdf.formAktarildi = true;
+      aktarildi = true;
+    });
+    if (!aktarildi) return;
+    const guncel = pages().find((p) => p.id === pageId);
+    nesneKatmaniniYenile(guncel);
+    // Arka plan yeniden: bu kez form alanları olmadan (değerler artık yazı nesnesi).
+    for (const st of stage.querySelectorAll(".page-stack")) {
+      if (st._pageId !== pageId) continue;
+      const bg = st.querySelector(".page-bg");
+      if (bg) renderBackground(bg, guncel);
+    }
+    invalidateSnapshot(guncel);
+  }
 
   function formAlanlariniCiz(stack, pageId) {
     const page = pages().find((p) => p.id === pageId);
@@ -2205,6 +2283,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     if (!page || !katman || !katman._alanlar) return;
     formKatmaniKur(katman, {
       h, alanlar: katman._alanlar,
+      yol: () => (kaydirmaModu() ? KAYDIR_START : 0),
       dolu: (alan) => formNesneleri(page, alan).some((o) => alan.tur !== "kutu" || !alan.radyo || o.formDeger === alan.disa),
       doldur: (alan) => formAlaniDoldur(pageId, alan)
     });
@@ -2216,15 +2295,10 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     const mevcut = formNesneleri(page, alan);
     const yaz = (metin) => {
       nesneAdimi(page.id);
+      const kimlik = formAlanKimligi(alan);
       store.updatePage(notebookId, page.id, (p) => {
-        p.objects = (p.objects || []).filter((o) => o.formAlani !== alan.ad);
-        if (metin) {
-          const isaret = alan.tur === "kutu";
-          const { size, rect } = isaret ? formIsaretKutusu(alan) : formYaziKutusu(alan, alan.cokSatir);
-          const o = { id: uid(), kind: "text", text: metin, font: "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif", size, color: "#1C1C1E", rect, rotation: 0, z: maxZ(p) + 1, formAlani: alan.ad };
-          if (isaret && alan.radyo) o.formDeger = alan.disa;
-          p.objects.push(o);
-        }
+        p.objects = (p.objects || []).filter((o) => o.formAlani !== kimlik);
+        if (metin) p.objects.push(formNesnesi(p, alan, metin));
       });
       nesneKatmaniniYenile(page);
       const st = stackFor(page.id);
@@ -2816,6 +2890,8 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     if (stack._layers) {
       renderObjects(stack._layers.objectsLayer, page, stack);
       renderCovers(stack._layers.coversLayer, page, stack);
+      // Form çerçevelerinin "dolu" görünümü geri alınan değere göre.
+      if (stack._layers.formLayer && stack._layers.formLayer._alanlar) formAlanlariniCiz(stack, page.id);
     }
     refreshNeighbour(page);
     touchPage(page);
@@ -4683,7 +4759,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     const stackEl = e.target && e.target.closest && e.target.closest(".page-stack");
     if (!stackEl) return;
     // Kendi basılı tutması ya da dokunuşu olanlar: buzlu şerit, yapılacak kutusu, ses notu, onay kutusu, cetvel, seçim kutusu.
-    if (e.target.closest(".cover-mark, .todo-box, .placed.audio, .placed.check, .placed.table.yaziyor, .tablo-cubuk, .ruler, .layer-select > *, .baglanti-rozet")) return;
+    if (e.target.closest(".cover-mark, .todo-box, .placed.audio, .placed.check, .placed.table.yaziyor, .tablo-cubuk, .ruler, .layer-select > *, .baglanti-rozet, .pdf-form-alan")) return;
     const basPage = pages().find((p) => p.id === stackEl.dataset.pageId);
     const nesne = basPage ? noktadakiNesne(basPage, toPageCoords(e, stackEl, basPage)) : null;
     if (!nesne && !clipboard.strokes.length && !clipboard.objects.length) return;

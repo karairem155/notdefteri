@@ -9,8 +9,8 @@
 // sürükleme / kıstırma bırakılır.
 
 const FLIP_START = 10;     // px, bu kadar yatay hareketten sonra çevirme başlar
-const KAYDIR_START = 6;    // px, kaydırma kipinde bu kadar hareketten sonra kaydırma başlar
-const DOUBLE_TAP_MS = 320;
+export const KAYDIR_START = 6;    // px, kaydırma kipinde bu kadar hareketten sonra kaydırma başlar (PDF bağlantısı da bu eşikte bırakılır)
+export const DOUBLE_TAP_MS = 320;
 const ZOOM_MIN = 0.4;      // uzaklaştırma sınırı
 const ZOOM_MAX = 6;        // yakınlaştırma sınırı
 const ZOOM_SNAP = 0.03;    // bu kadar yakınsa tam 1 sayılır (sayfa çevirme kilitlenmesin)
@@ -65,7 +65,9 @@ export function attachEditorGestures(el, handlers) {
       // Kaydırma kipinde parmak çizer/siler ayarındayken tuvale inen parmak çizgi başlatır: kaydırmaz,
       // çift dokunuşla da yakınlaşmaz (iki parmak yine yakınlaştırır ve kaydırır).
       if (k && !k.tekParmak(e)) { pending = null; mode = null; lastTap = 0; return; }
-      if (e.pointerType === "touch" && now - lastTap < DOUBLE_TAP_MS) {
+      // data-cift-yok: kendi dokunuşu olan öğe (PDF form çerçevesi): art arda iki dokunuş yakınlaştırmasın.
+      const ciftYok = !!(e.target && e.target.closest && e.target.closest("[data-cift-yok]"));
+      if (e.pointerType === "touch" && !ciftYok && now - lastTap < DOUBLE_TAP_MS) {
         if (k) k.ciftDokunus({ x: e.clientX, y: e.clientY });
         else if (Math.abs(handlers.getZoom() - 1) > 0.02) handlers.setZoom(1, { x: 0, y: 0 });
         else if (handlers.fillWidthZoom) handlers.setZoom(handlers.fillWidthZoom(), { x: 0, y: 0 });
@@ -73,7 +75,7 @@ export function attachEditorGestures(el, handlers) {
         mode = null;
         return;
       }
-      lastTap = now;
+      lastTap = ciftYok ? 0 : now;
       pending = { x: e.clientX, y: e.clientY, id: e.pointerId, moved: false };
       mode = "pending";
     }

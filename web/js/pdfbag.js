@@ -6,7 +6,8 @@
 //
 // Bağlantıya dokunma: kalem yazarken bağlantı alanına (Etsy planlayıcısında bütün takvim günleri
 // bağlantı) dokunduğu için kalemin dokunuşu bağlantıyı AÇMAZ, nokta koyar. Bağlantı parmakla dokununca
-// (parmak "Sayfa çevirir" ayarındayken) ya da Okuma modunda kalemle/parmakla dokununca açılır.
+// (parmak "Sayfa çevirir" ayarındayken) ya da Okuma modunda kalemle/parmakla/fareyle dokununca açılır.
+// Avuç koruması: kalem basılıyken ya da kalkalı kısa süre olmuşken parmak dokunuşu açmaz (editör izin'i).
 
 export const DOKUNUS_SURE = 450;   // ms: bundan uzun basış dokunuş sayılmaz
 export const DOKUNUS_YOL = 10;     // ekran pikseli: bundan çok kayan parmak kaydırıyor demektir
@@ -111,6 +112,38 @@ export function formIsaretKutusu(alan) {
   const boy = Math.max(8, Math.min(alan.w, alan.h) * 0.9);
   const yuk = boy * 1.25 + 12;
   return { size: yuvarla(boy), rect: { x: yuvarla(alan.x + alan.w / 2 - boy * 0.45 - 8), y: yuvarla(alan.y + alan.h / 2 - yuk / 2), w: yuvarla(boy + 16), h: yuvarla(yuk) } };
+}
+
+/**
+ * Form alanının sayfadaki kimliği (yazı nesnesinin formAlani'si). Radyo düğmeleri adıyla gruplanır
+ * (gruptan yalnız biri seçili); öteki alanlar ad + PDF açıklama kimliğiyle ayrılır: aynı sayfada aynı
+ * adlı iki metin alanı birbirinin değerini silmesin. nid PDF'in kendi kimliği ("12R"): kenar boşluğu
+ * ya da ölçek değişince de aynı kalır.
+ */
+export function formAlanKimligi(alan) {
+  if (alan.radyo || !alan.nid) return alan.ad;
+  return alan.ad + "#" + alan.nid;
+}
+
+/**
+ * PDF'te önceden doldurulmuş alanın başlangıç metni ("" = boş). Onay kutusu "✓", seçili radyo "●";
+ * seçim listesinde dışa değer görünen ada çevrilir. Arka plan form alanları olmadan çizildiği için
+ * bu değerler sayfaya yazı nesnesi olarak bir kez aktarılır.
+ */
+export function formIlkMetni(alan) {
+  const d = alan.deger;
+  if (alan.tur === "kutu") {
+    const v = d == null ? "" : String(d);
+    if (!v || v === "Off") return "";
+    if (alan.radyo) return alan.disa && v === String(alan.disa) ? "●" : "";
+    return !alan.disa || v === String(alan.disa) ? "✓" : "";
+  }
+  const goster = (v) => {
+    const i = (alan.secenekDegerleri || []).indexOf(String(v));
+    return i >= 0 && alan.secenekler && alan.secenekler[i] != null ? String(alan.secenekler[i]) : String(v);
+  };
+  if (Array.isArray(d)) return d.filter((v) => v != null && String(v) !== "").map(goster).join(", ");
+  return d == null ? "" : (alan.tur === "metin" ? String(d) : goster(d)).replace(/\s+$/, "");
 }
 
 // ---------- PDF metin katmanı ----------
@@ -271,10 +304,24 @@ export function isaretCubuguBagla(ctx) {
 
 // ---------- PDF içi bağlantılar (4.2 / 11.4) ----------
 
+// Parmakla dokununca bağlantı hemen açılmaz: çift dokunuş (yakınlaştırma) ikinci dokunuşla gelir, ilk
+// dokunuş sayfayı değiştirirse yakınlaştırma yanlış sayfada olur. Açma ertelenir; arada yeni bir dokunuş
+// gelirse iptal edilir ve o ikinci dokunuş da bağlantı açmaz. Bütün yığınlar için tek bekleyen açma.
+let bekleyenAcma = null;          // { zaman, dinleyici }
+let ciftDokunusOlayi = null;      // bekleyen açmayı iptal eden (çift dokunuşun ikinci) pointerdown
+function bekleyenAcmayiBirak() {
+  if (!bekleyenAcma) return;
+  clearTimeout(bekleyenAcma.zaman);
+  window.removeEventListener("pointerdown", bekleyenAcma.dinleyici, true);
+  bekleyenAcma = null;
+}
+
 /**
  * Sayfa yığınına PDF bağlantılarını bağlar. Bağlantı DOM'da düğme değil: yazma alanını kapatmasın diye
  * dokunuş yığının yakalama aşamasında ölçülüyor (yerinde, kısa basış = dokunuş).
- * ctx: { notlar() → Promise<{ baglar }>, izin(e), noktasi(e) → {x,y}, git(bag), ipucu() }
+ * ctx: { notlar() → Promise<{ baglar }>, izin(e) (inişte, kalkışta ve ertelenen açmada sorulur),
+ *        noktasi(e) → {x,y}, git(bag), ipucu(), yol() → iptal eşiği (ekran px; varsayılan DOKUNUS_YOL),
+ *        ertele(e) → inişten sonra açmanın en erken ms'si (0: hemen) }
  */
 export function pdfBaglantilariniBagla(stack, ctx) {
   let baglar = [];
@@ -285,21 +332,27 @@ export function pdfBaglantilariniBagla(stack, ctx) {
   }).catch(() => {});
   stack.addEventListener("pointerdown", (e) => {
     if (!baglar.length || (e.pointerType === "mouse" && e.button !== 0)) return;
-    const iz = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), iptal: false };
+    const yol = (ctx.yol && ctx.yol()) || DOKUNUS_YOL;
+    // Başka bir parmak zaten basılıyken inen parmak (avuç, iki parmak) ya da çift dokunuşun ikincisi açmaz.
+    const iz = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(),
+      iptal: e.isPrimary === false || ciftDokunusOlayi === e || !ctx.izin(e) };
+    if (iz.iptal) return;
+    let bitti = false;
     const birak = () => {
+      bitti = true;
       window.removeEventListener("pointermove", hareket, true);
       window.removeEventListener("pointerup", kalkti, true);
       window.removeEventListener("pointercancel", iptal, true);
       window.removeEventListener("pointerdown", ikinci, true);
     };
-    const hareket = (ev) => { if (ev.pointerId === iz.id && Math.hypot(ev.clientX - iz.x, ev.clientY - iz.y) > DOKUNUS_YOL) iz.iptal = true; };
+    const hareket = (ev) => { if (ev.pointerId === iz.id && Math.hypot(ev.clientX - iz.x, ev.clientY - iz.y) > yol) iz.iptal = true; };
     const ikinci = (ev) => { if (ev.pointerId !== iz.id) iz.iptal = true; };   // iki parmak: yakınlaştırma
     const iptal = (ev) => { if (ev.pointerId === iz.id) birak(); };
     const kalkti = (ev) => {
       if (ev.pointerId !== iz.id) return;
       birak();
       if (iz.iptal || performance.now() - iz.t > DOKUNUS_SURE) return;
-      if (Math.hypot(ev.clientX - iz.x, ev.clientY - iz.y) > DOKUNUS_YOL) return;
+      if (Math.hypot(ev.clientX - iz.x, ev.clientY - iz.y) > yol) return;
       if (!ctx.izin(e)) return;
       const t = e.target;
       if (t && t.closest && t.closest("button, a, input, textarea, select, [contenteditable='true'], .sel-bar, .placed.selected, .pdf-form-alan")) return;
@@ -307,10 +360,19 @@ export function pdfBaglantilariniBagla(stack, ctx) {
       const b = baglantiBul(baglar, p.x, p.y, 3);
       if (!b) return;
       flas(stack, b);
-      ctx.git(b);
+      const bekle = ctx.ertele ? Math.max(0, ctx.ertele(e) - (performance.now() - iz.t)) : 0;
+      bekleyenAcmayiBirak();
+      if (!bekle) { ctx.git(b); return; }
+      const dinleyici = (ev2) => { ciftDokunusOlayi = ev2; bekleyenAcmayiBirak(); };
+      bekleyenAcma = {
+        dinleyici,
+        zaman: setTimeout(() => { bekleyenAcmayiBirak(); if (stack.isConnected && ctx.izin(e)) ctx.git(b); }, bekle)
+      };
+      window.addEventListener("pointerdown", dinleyici, true);
     };
-    // Bir sonraki dokunuşun izi açık kalmasın.
-    setTimeout(() => window.addEventListener("pointerdown", ikinci, true), 0);
+    // Bir sonraki dokunuşun izi açık kalmasın. Bu iniş olayının kendisi yakalanmasın diye bir tur sonra
+    // ekleniyor; dokunuş o tura kadar bittiyse (birak çağrıldıysa) hiç eklenmez.
+    setTimeout(() => { if (!bitti) window.addEventListener("pointerdown", ikinci, true); }, 0);
     window.addEventListener("pointermove", hareket, true);
     window.addEventListener("pointerup", kalkti, true);
     window.addEventListener("pointercancel", iptal, true);
@@ -332,16 +394,44 @@ function flas(stack, b) {
 /**
  * Form doldurma kipinde alanların üstüne dokunulabilir çerçeveler. Değerler yazı nesnesi olarak
  * saklandığı için burada yalnız "hangi alan" seçiliyor; nesneyi editör (ctx.doldur) kuruyor.
- * ctx: { h, alanlar, doldur(alan), dolu(alan) → bool }
+ * ctx: { h, alanlar, doldur(alan), dolu(alan) → bool, yol() → hareket eşiği (ekran px) }
+ *
+ * İniş yayılmaya bırakılır: alanın üstünden başlayan parmak sayfayı kaydırabilsin / çevirebilsin.
+ * Alan yalnız yerinde dokunup kalkınca doldurulur; arada eşikten çok kayan parmak kaydırıyordur.
+ * data-cift-yok: art arda iki onay kutusuna dokunmak çift dokunuş (yakınlaştırma) sayılmasın.
  */
 export function formKatmaniKur(katman, ctx) {
   const { h } = ctx;
   katman.replaceChildren(...ctx.alanlar.map((alan) => {
     const el = h("button", { type: "button", class: "pdf-form-alan " + alan.tur + (ctx.dolu(alan) ? " dolu" : "") + (alan.salt ? " salt" : ""),
-      "aria-label": (alan.tur === "kutu" ? "Onay kutusu: " : "Form alanı: ") + alan.ad,
+      "aria-label": (alan.tur === "kutu" ? "Onay kutusu: " : "Form alanı: ") + alan.ad, "data-cift-yok": "",
       style: { left: alan.x + "px", top: alan.y + "px", width: alan.w + "px", height: alan.h + "px" } });
-    el.addEventListener("pointerdown", (e) => e.stopPropagation());
-    el.addEventListener("click", (e) => { e.stopPropagation(); if (!alan.salt) ctx.doldur(alan); });
+    let bas = null;
+    const hareket = (ev) => {
+      if (bas && ev.pointerId === bas.id && Math.hypot(ev.clientX - bas.x, ev.clientY - bas.y) > ((ctx.yol && ctx.yol()) || DOKUNUS_YOL)) bas.kaydi = true;
+    };
+    const birak = () => {
+      window.removeEventListener("pointermove", hareket, true);
+      window.removeEventListener("pointerup", kalkti, true);
+      window.removeEventListener("pointercancel", iptal, true);
+    };
+    const kalkti = (ev) => { if (bas && ev.pointerId === bas.id) birak(); };
+    const iptal = (ev) => { if (bas && ev.pointerId === bas.id) { bas.kaydi = true; birak(); } };
+    el.addEventListener("pointerdown", (e) => {
+      birak();
+      bas = { id: e.pointerId, x: e.clientX, y: e.clientY, kaydi: false };
+      window.addEventListener("pointermove", hareket, true);
+      window.addEventListener("pointerup", kalkti, true);
+      window.addEventListener("pointercancel", iptal, true);
+    });
+    el.addEventListener("click", (e) => {
+      e.stopPropagation();
+      // Klavyeyle (Enter / boşluk) basılan düğmede iniş yok (detail 0): o da doldurur.
+      const kaydi = e.detail !== 0 && (!bas || bas.kaydi);
+      bas = null;
+      birak();
+      if (!kaydi && !alan.salt) ctx.doldur(alan);
+    });
     return el;
   }));
 }

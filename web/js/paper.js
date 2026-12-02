@@ -534,13 +534,21 @@ export async function pdfPageSizes(assetId) {
   return sizes;
 }
 
-/** PDF sayfasını görsel adresine çevirir (önbellekli). */
+/**
+ * PDF sayfasını görsel adresine çevirir (önbellekli).
+ * Form değerleri sayfaya yazı nesnesi olarak aktarılmışsa (reference.formAktarildi, editör ilk açılışta
+ * yapar) arka plan form alanları OLMADAN çizilir (pdf.js ENABLE_FORMS: yalnız form alanları atlanır;
+ * vurgu, not, damga gibi öteki açıklamalar yine basılır). Yoksa PDF'teki değer arka planda kalıp
+ * değiştirilen değerin altında görünüyor, basılı onay kutusu da kaldırılamıyordu. Ekran, önizleme ve
+ * dışa aktarma (pagerender.js) hepsi buradan geçiyor: üçü aynı görünür.
+ */
 export async function pdfPageImage(reference, pixelWidth) {
   const kucuk = pixelWidth <= 400;
   const genislik = kucuk ? PDF_KUCUK : PDF_GENISLIK;
   const harita = kucuk ? pdfThumbs : pdfImages;
   const sinir = kucuk ? KUCUK_SINIR : BUYUK_SINIR;
-  const key = `${reference.asset}#${reference.index}@${genislik}`;
+  const formsuz = !!reference.formAktarildi;
+  const key = `${reference.asset}#${reference.index}@${genislik}` + (formsuz ? ":formsuz" : "");
   const hazir = onbellektenAl(harita, key);
   if (hazir) return hazir;
   // Aynı sayfa aynı anda iki yerden istenebiliyor (ekran ve çevirme dokusu);
@@ -561,7 +569,9 @@ export async function pdfPageImage(reference, pixelWidth) {
     // Ağır PDF'lerde çizim bazen hiç bitmiyor. Süre sınırı olmazsa bu sözü
     // bekleyen her şey (sayfa arka planı, çevirme dokusu, kapak animasyonu)
     // sonsuza kadar asılı kalıyor ve defterden çıkılamıyor.
-    const gorev = page.render({ canvasContext: ctx, viewport });
+    const secenek = { canvasContext: ctx, viewport };
+    if (formsuz) secenek.annotationMode = (await pdfjs()).AnnotationMode.ENABLE_FORMS;
+    const gorev = page.render(secenek);
     const bitti = await Promise.race([
       gorev.promise.then(() => true, () => false),
       new Promise((resolve) => setTimeout(() => resolve(false), 8000))
@@ -766,11 +776,23 @@ export async function pdfIcindekiler(assetId) {
   return liste;
 }
 
+// Adlı hedef → sayfa sırası, belge başına: Etsy planlayıcısında bir sayfada yüzlerce gün bağlantısı aynı
+// birkaç ada gidiyor, her biri için işçiye gidip gelmek sayfa açılışını yavaşlatıyordu.
+const adliHedefler = new WeakMap();   // doc -> Map(ad -> Promise<sıra | null>)
+
 /** PDF hedefi (ad ya da [sayfa, /XYZ ...] dizisi) → PDF sayfa sırası (0'dan); çözülemezse null. */
 async function hedefSirasi(doc, dest) {
   if (dest == null) return null;
+  if (typeof dest === "string") {
+    let harita = adliHedefler.get(doc);
+    if (!harita) adliHedefler.set(doc, (harita = new Map()));
+    if (!harita.has(dest)) harita.set(dest, doc.getDestination(dest).then((h) => diziSirasi(doc, h), () => null));
+    return harita.get(dest);
+  }
+  return diziSirasi(doc, dest);
+}
+async function diziSirasi(doc, hedef) {
   try {
-    const hedef = typeof dest === "string" ? await doc.getDestination(dest) : dest;
     if (!hedef || hedef[0] == null) return null;
     return typeof hedef[0] === "number" ? hedef[0] : await doc.getPageIndex(hedef[0]);
   } catch (_) { return null; }
@@ -778,27 +800,39 @@ async function hedefSirasi(doc, dest) {
 
 // ---------- PDF içi bağlantılar ve form alanları (getAnnotations) ----------
 
-const pdfNotlar = new Map();   // "asset#index@genişlik" -> { baglar, alanlar }
+const pdfNotlar = new Map();   // pdfAnahtar -> Promise<{ baglar, alanlar }>
 
 /**
- * PDF sayfasının bağlantıları ve form alanları, sayfa koordinatında (pdfTextItems ile aynı ölçek).
+ * PDF sayfasının bağlantıları ve form alanları, sayfa koordinatında (pdfTextItems ile aynı ölçek ve
+ * kenar boşluğu kayması: PDF kutusu reference.alan).
+ * Süren istek de önbellekte: aynı yığın için bağlantılar ve form alanları ayrı ayrı sorunca tek
+ * getAnnotations çağrısı yapılır.
  * baglar:  [{ x, y, w, h, url }] dış adres, [{ ..., pdfSayfa }] PDF içi sayfa (0'dan), [{ ..., eylem }] NextPage vb.
  * alanlar: [{ x, y, w, h, ad, tur: "metin"|"kutu"|"secim"|"liste", deger, secenekler, cokSatir, salt, disa }]
  * Etsy planlayıcıları: sekmeler ve takvim günleri PDF içi (GoTo / adlı hedef) bağlantılar.
  */
-export async function pdfNotlari(reference, pageSize) {
-  const key = `${reference.asset}#${reference.index}@${Math.round(pageSize.w)}`;
+export function pdfNotlari(reference, pageSize) {
+  const key = pdfAnahtar(reference, pageSize);
   if (pdfNotlar.has(key)) return pdfNotlar.get(key);
+  const is = pdfNotlariOku(reference, pageSize);
+  pdfNotlar.set(key, is);
+  // Hata önbellekte kalmasın (belge o an açılamadıysa sonraki istek yeniden denesin).
+  is.catch(() => { if (pdfNotlar.get(key) === is) pdfNotlar.delete(key); });
+  return is;
+}
+
+async function pdfNotlariOku(reference, pageSize) {
   const sonuc = { baglar: [], alanlar: [] };
   const doc = await pdfDocument(reference.asset);
   if (!doc || reference.index + 1 > doc.numPages) return sonuc;
   const page = await doc.getPage(reference.index + 1);
-  const viewport = page.getViewport({ scale: pageSize.w / page.getViewport({ scale: 1 }).width });
+  const kutu = pdfKutusu(reference, pageSize);
+  const viewport = page.getViewport({ scale: kutu.w / page.getViewport({ scale: 1 }).width });
   const notlar = await page.getAnnotations({ intent: "display" }).catch(() => []);
   for (const a of notlar || []) {
     if (!a || !a.rect) continue;
     const [x1, y1, x2, y2] = viewport.convertToViewportRectangle(a.rect);
-    const alan = { x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1) };
+    const alan = { x: Math.min(x1, x2) + kutu.x, y: Math.min(y1, y2) + kutu.y, w: Math.abs(x2 - x1), h: Math.abs(y2 - y1) };
     if (alan.w < 2 || alan.h < 2) continue;
     if (a.subtype === "Link") {
       if (a.url || a.unsafeUrl) sonuc.baglar.push({ ...alan, url: String(a.url || a.unsafeUrl) });
@@ -809,12 +843,13 @@ export async function pdfNotlari(reference, pageSize) {
         : a.fieldType === "Btn" && (a.checkBox || a.radioButton) ? "kutu"
         : a.fieldType === "Ch" ? (a.combo ? "secim" : "liste") : null;
       if (!tur) continue;
-      sonuc.alanlar.push({ ...alan, ad: a.fieldName, tur, radyo: !!a.radioButton, disa: a.buttonValue || a.exportValue || null,
+      const secenekler = Array.isArray(a.options) ? a.options : [];
+      sonuc.alanlar.push({ ...alan, ad: a.fieldName, nid: a.id || null, tur, radyo: !!a.radioButton, disa: a.buttonValue || a.exportValue || null,
         deger: a.fieldValue == null ? "" : a.fieldValue,
-        secenekler: Array.isArray(a.options) ? a.options.map((o) => String(o.displayValue != null ? o.displayValue : o.exportValue)) : [],
+        secenekler: secenekler.map((o) => String(o.displayValue != null ? o.displayValue : o.exportValue)),
+        secenekDegerleri: secenekler.map((o) => String(o.exportValue != null ? o.exportValue : o.displayValue)),
         cokSatir: !!a.multiLine, salt: !!a.readOnly, enFazla: a.maxLen || 0 });
     }
   }
-  pdfNotlar.set(key, sonuc);
   return sonuc;
 }
