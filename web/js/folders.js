@@ -250,7 +250,10 @@ function camOn(svg, defs, { id, W, H, renk, onYol, kapaklar }) {
         kg.append(im);
       }
       kg.append(el("path", { d: yol, fill: "none", stroke: "rgba(0,0,0,0.18)", "stroke-width": "0.5" }));
-      g.append(kg);
+      // Dışta ayrı grup: dokununca yelpaze gibi kalkması CSS'le (dönüş özniteliği içte kalıyor).
+      const yel = el("g", { class: "yel yel-" + i + " yel-son-" + (Math.min(kapaklar.length, 3) - 1 - i) });
+      yel.append(kg);
+      g.append(yel);
     });
     return g;
   };

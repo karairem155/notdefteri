@@ -90,5 +90,106 @@ ciz(a, 100);
 const b = new InkCanvas(tuval(), s3, {});
 kontrol("gecmis verilmezse yeni tuval boş geçmişle başlar", a.canUndo && !b.canUndo);
 
+// ---------- birleşik geçmiş (v118): bir adım mürekkep + nesneler + buzlu örtüler ----------
+// Eskiden yalnız mürekkep geri alınıyordu; fotoğraf ekleme/taşıma/silme Geri Al'a girmiyordu.
+const { gecmiseEkle, gecmisVarliklari, sayfaAnligi, anligiYukle } = await import("data:text/javascript;base64," + Buffer.from(src).toString("base64"));
+// Editörün yaptığı: nesne değişikliğinden ÖNCE gecmiseEkle (editor.js nesneAdimi), sonra yerinde değiştir.
+const ozet = (s) => `${s.strokes.length}c/${s.objects.map((o) => o.id + "@" + o.rect.x).join("+") || "-"}/${(s.covers || []).length}k`;
+
+// 6) Karışık sıra: çiz → foto ekle → taşı (çok pointermove, tek adım) → çiz → geri al ×4.
+{
+  const g = { undo: [], redo: [] };
+  const s = { size: { w: 600, h: 800 }, strokes: [], objects: [], covers: [] };
+  let yenidenKur = 0;
+  const yeni = () => new InkCanvas(tuval(), s, { gecmis: g, onNesneGeriYuklendi: () => yenidenKur++ });
+  let ink = yeni();
+  const durumlar = [ozet(s)];
+  ciz(ink, 100); durumlar.push(ozet(s));
+  gecmiseEkle(g, s);                                    // foto ekle (editör renderStage ile tuvali yeniden kurar)
+  s.objects.push({ id: "foto", kind: "photo", asset: "a1", rect: { x: 50, y: 50, w: 200, h: 150 }, rotation: 0, z: 1 });
+  ink = yeni(); durumlar.push(ozet(s));
+  const foto = s.objects[0];
+  gecmiseEkle(g, s);                                    // makeTransformable: ilk hareketten önce BİR kez
+  for (let x = 51; x <= 250; x++) foto.rect = { ...foto.rect, x };   // 200 pointermove, yerinde değişiyor
+  durumlar.push(ozet(s));
+  ciz(ink, 400); durumlar.push(ozet(s));
+  kontrol("karışık: 4 adım (taşıma 200 harekette tek adım)", g.undo.length === 4, `yığın ${g.undo.length}`);
+  ink = yeni();
+  const geri = [];
+  for (let i = 0; i < 4; i++) { ink.undo(); geri.push(ozet(s)); }
+  const beklenen = durumlar.slice(0, 4).reverse();
+  kontrol("karışık: geri al ×4 kullanıcının sırasının tersi", geri.join(" | ") === beklenen.join(" | "), geri.join(" | "));
+  kontrol("karışık: nesne katmanı yalnız nesne değişince yeniden kuruldu", yenidenKur === 2, `${yenidenKur} kez`);
+  const ileri = [];
+  for (let i = 0; i < 4; i++) { ink.redo(); ileri.push(ozet(s)); }
+  kontrol("karışık: ileri al ×4 aynı sırayla geri getiriyor", ileri.join(" | ") === durumlar.slice(1).join(" | "), ileri.join(" | "));
+  // Geçmişteki kopya canlı nesneden ayrı: geri alınmış hâl sonra yerinde değişse de yığındaki adım bozulmaz.
+  ink.undo(); ink.undo();                               // foto x=50'ye döndü
+  s.objects[0].rect.x = 999;                            // canlı nesne yerinde değişti (sürükleme)
+  ink.redo();
+  kontrol("adımlar canlı nesneden bağımsız (structuredClone)", s.objects[0].rect.x === 250, `x=${s.objects[0].rect.x}`);
+}
+
+// 7) Silinen fotoğraf geri gelir; buzlu örtü de; tuvalsiz sayfada da (InkCanvas yok) adım alınır.
+{
+  const g = { undo: [], redo: [] };
+  const s = { size: { w: 600, h: 800 }, strokes: [cizgi(10)], objects: [{ id: "f", kind: "photo", asset: "a2", rect: { x: 1, y: 1, w: 10, h: 10 } }], covers: [] };
+  gecmiseEkle(g, s); s.objects = s.objects.filter((o) => o.id !== "f");          // Sil (tuval yokken)
+  kontrol("geçmişteki görseller listeleniyor (silinen foto)", gecmisVarliklari(g).has("a2"));
+  gecmiseEkle(g, s); s.covers.push({ id: "k", style: "band", rect: { x: 0, y: 0, w: 50, h: 10 }, rotation: 0 });
+  const ink = new InkCanvas(tuval(), s, { gecmis: g });
+  ink.undo();
+  kontrol("buzlu şerit geri alındı", s.covers.length === 0 && s.objects.length === 0);
+  ink.undo();
+  kontrol("silinen fotoğraf geri geldi (asset aynı)", s.objects.length === 1 && s.objects[0].asset === "a2");
+  kontrol("mürekkep dokunulmadı", s.strokes.length === 1);
+}
+
+// 8) Eski biçim (düz çizgi dizisi) girdisi okunuyor; nesnelere dokunmuyor.
+{
+  const s = { size: { w: 600, h: 800 }, strokes: [cizgi(1), cizgi(2)], objects: [{ id: "o", rect: { x: 5 } }], covers: [] };
+  const g = { undo: [[cizgi(1)]], redo: [] };
+  const ink = new InkCanvas(tuval(), s, { gecmis: g });
+  ink.undo();
+  kontrol("eski düz dizi adımı geri alınıyor", s.strokes.length === 1 && s.objects.length === 1);
+  ink.redo();
+  kontrol("eski adımdan ileri al", s.strokes.length === 2 && s.objects.length === 1);
+  kontrol("anlık biçimi", Array.isArray(sayfaAnligi(s).strokes) && sayfaAnligi(s).objects[0] !== s.objects[0]);
+  kontrol("değişmeyen nesne dizisi yerinde kalır", anligiYukle(s, sayfaAnligi(s)) === false && s.objects[0].id === "o");
+}
+
+// 9) Görsel temizliği: geçmişte duran fotoğrafın dosyası silinmez; koruma kalkınca silinir.
+{
+  let ssrc = fs.readFileSync(path.join(kok, "web", "js", "store.js"), "utf8");
+  const dosyalar = new Map([["a2", {}], ["yetim", {}], ["sayfada", {}]]);
+  globalThis.__storeStub = {
+    db: { getAll: async () => [...dosyalar.keys()].map((id) => ({ id })), delete: async (_, id) => { dosyalar.delete(id); }, put: async () => {}, get: async () => null, setSetting: async () => {} },
+    surumAl: async () => {}, surumVarliklari: async () => new Set(), surumleriSil: async () => {}
+  };
+  ssrc = ssrc.replace(/^import .*$/gm, "");
+  ssrc = "const { db, surumAl, surumVarliklari, surumleriSil } = globalThis.__storeStub;\n" + ssrc;
+  const { store: st } = await import("data:text/javascript;base64," + Buffer.from(ssrc).toString("base64"));
+  st.notebooks = [{ id: "n", pages: [{ id: "p", size: { w: 600, h: 800 }, strokes: [], objects: [{ id: "x", asset: "sayfada" }], covers: [] }] }];
+  const g = { undo: [], redo: [] };
+  const s = st.notebooks[0].pages[0];
+  s.objects.push({ id: "f", kind: "photo", asset: "a2", rect: { x: 0, y: 0, w: 1, h: 1 } });
+  gecmiseEkle(g, s); s.objects = s.objects.filter((o) => o.id !== "f");          // fotoğraf silindi
+  const birak = st.varlikKoru(() => gecmisVarliklari(g));
+  await st.removeUnreferencedAssets();                                         // editör açıkken temizlik
+  kontrol("temizlik: geçmişteki fotoğrafın dosyası duruyor", dosyalar.has("a2") && dosyalar.has("sayfada") && !dosyalar.has("yetim"), [...dosyalar.keys()].join(","));
+  const ink = new InkCanvas(tuval(), s, { gecmis: g });
+  ink.undo();
+  kontrol("geri al: fotoğraf ve dosyası ikisi de yerinde", s.objects.some((o) => o.asset === "a2") && dosyalar.has("a2"));
+  ink.redo();                                                                  // yine silindi
+  birak();                                                                     // editör kapandı
+  await st.removeUnreferencedAssets();
+  kontrol("editör kapanınca yetim dosya temizleniyor", !dosyalar.has("a2") && dosyalar.has("sayfada"), [...dosyalar.keys()].join(","));
+  const bozuk = st.varlikKoru(() => { throw new Error("x"); });
+  dosyalar.set("yetim2", {});
+  await st.removeUnreferencedAssets();
+  kontrol("koruyucu hata verirse hiçbir şey silinmez", dosyalar.has("yetim2"));
+  bozuk();
+}
+
 console.log(hata ? `\n${hata} hata` : "\nHepsi ✓");
 process.exit(hata ? 1 : 0);

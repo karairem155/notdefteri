@@ -134,6 +134,8 @@ export function renderLibrary(root) {
     onTap: () => { aramaGirdi.value = ""; aramaUygula(); aramaGirdi.focus({ preventScroll: true }); } }, svgIcon("close", 14));
   const aramaKutusu = h("label", { class: "raf-arama", role: "search" }, svgIcon("search", 17), aramaGirdi, aramaTemizle);
   let aramaZamani = 0;
+  let yelpazeZamani = 0;      // cam klasörün yelpaze açılışı (380 ms sonra klasöre girer)
+  let kapandi = false;
   aramaGirdi.addEventListener("input", () => {
     aramaTemizle.hidden = !aramaGirdi.value;
     clearTimeout(aramaZamani);
@@ -426,7 +428,16 @@ export function renderLibrary(root) {
       const klasor = folderElement(folderStyle(hucre.ad), { count: hucre.sayi, kapaklar: store.activeNotebooks.filter((n) => n.folder === hucre.ad).slice(0, 3).map((n) => n.cover || store.settings.defaultCover) });
       const oge = h("div", { class: "raf-oge raf-klasor", role: "button", tabindex: "0", dataset: { klasor: hucre.ad }, "aria-label": `${hucre.ad} klasörü, ${hucre.sayi} defter` }, klasor);
       pressable(oge, {
-        onTap: () => { currentFolder = hucre.ad; currentIndex = 0; body.scrollTop = 0; render(); },
+        // Buzlu cam klasör: içindeki defterler önce yelpaze gibi yukarı kalkar, sonra klasör açılır (19 Kas, "açılsın").
+        onTap: () => {
+          const ac = () => { currentFolder = hucre.ad; currentIndex = 0; body.scrollTop = 0; render(); };
+          const azHareket = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+          if (!klasor.classList.contains("klasor-cam") || !hucre.sayi || azHareket || klasor.classList.contains("yelpaze")) { ac(); return; }
+          klasor.classList.add("yelpaze");
+          // Bu arada ekran kapandıysa (defter açıldı) klasörü açıp sessionStorage'a yazma.
+          clearTimeout(yelpazeZamani);
+          yelpazeZamani = setTimeout(() => { yelpazeZamani = 0; if (!kapandi) ac(); }, 380);
+        },
         onLong: () => folderMenu(hucre.ad)
       });
       const etiket = h("div", { class: "raf-etiket" }, h("span", { class: "ad" }, hucre.ad), h("span", { class: "say" }, hucre.sayi ? `${hucre.sayi} defter` : "Boş klasör"));
@@ -973,7 +984,9 @@ export function renderLibrary(root) {
 
   return {
     destroy() {
+      kapandi = true;
       clearTimeout(aramaZamani);
+      clearTimeout(yelpazeZamani);
       if (rafGozlemci) rafGozlemci.disconnect();
       document.removeEventListener("touchmove", kaydirmayiDurdur);
       if (surukleme) { surukleme.hayalet.remove(); surukleme = null; document.body.classList.remove("raf-surukleniyor"); }

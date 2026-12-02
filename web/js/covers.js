@@ -27,16 +27,45 @@ function rgba(hex, a) {
 }
 
 /**
- * Defterin ilk sayfasının çok küçük görüntüsü (40 px genişlik).
+ * Defterin ilk sayfasının küçük, önceden bulanıklaştırılmış görüntüsü (96 px genişlik).
  *
- * Kasıtlı olarak küçük: kapakta büyütülünce kendiliğinden bulanık duruyor, CSS
- * blur'a gerek kalmıyor (iPad'de rafta onlarca filtre kaydırmayı ağırlaştırırdı).
+ * Bulanıklık görüntüye bir kez işleniyor: CSS blur'a gerek kalmıyor (iPad'de rafta
+ * onlarca filtre kaydırmayı ağırlaştırırdı).
  * - Önbellekte söz (promise) tutuluyor: aynı defter için eşzamanlı istekler tek çizim.
  * - PDF sayfasında PDF açılmıyor (kütüphane açılırken bütün PDF'ler belleğe dolardı):
  *   yalnız kâğıt + mürekkep.
  * - `oge` verilirse ve iş sırası geldiğinde öğe artık sayfada değilse çizim atlanıyor.
  */
-const SAYFA_GENISLIK = 40;
+const SAYFA_GENISLIK = 96;
+/**
+ * Yumuşak bulanıklık (üç geçiş kutu bulanıklığı ≈ Gauss). 40 px'lik görüntüyü büyütmek iPad'in
+ * keskin ekranında kare kare ve lekeli duruyordu ("garip duruyor, hatalı gibi"); 96 px'e çizilip
+ * gerçekten bulanıklaştırılıyor. Tuvalin filter özelliği eski iPadOS'ta yok, elle yapılıyor.
+ */
+function yumusakBulanik(canvas, r) {
+  const g = canvas.getContext("2d");
+  const { width: w, height: h } = canvas;
+  const veri = g.getImageData(0, 0, w, h);
+  const a = veri.data, b = new Uint8ClampedArray(a.length);
+  const gecis = (kaynak, hedef, yatay) => {
+    const uzun = yatay ? w : h, kisa = yatay ? h : w, pay = 2 * r + 1;
+    for (let j = 0; j < kisa; j++) {
+      for (let c = 0; c < 3; c++) {
+        let top = 0;
+        const ix = (i) => (yatay ? (j * w + Math.min(uzun - 1, Math.max(0, i))) : (Math.min(uzun - 1, Math.max(0, i)) * w + j)) * 4 + c;
+        for (let i = -r; i <= r; i++) top += kaynak[ix(i)];
+        for (let i = 0; i < uzun; i++) {
+          hedef[ix(i)] = top / pay;
+          top += kaynak[ix(i + r + 1)] - kaynak[ix(i - r)];
+        }
+      }
+      for (let i = 0; i < uzun; i++) hedef[(yatay ? (j * w + i) : (i * w + j)) * 4 + 3] = 255;
+    }
+  };
+  for (let k = 0; k < 3; k++) { gecis(a, b, true); gecis(b, a, false); }
+  g.putImageData(veri, 0, 0);
+  return canvas;
+}
 export function ilkSayfaGorseli(notebook, { oge = null } = {}) {
   const sayfa = notebook && notebook.pages && notebook.pages[0];
   if (!sayfa) return Promise.resolve(null);
@@ -51,7 +80,8 @@ export function ilkSayfaGorseli(notebook, { oge = null } = {}) {
       const { renderPageCanvas } = await import("./pagerender.js");
       const pdfli = !!sayfa.pdf;
       const canvas = await renderPageCanvas(sayfa, SAYFA_GENISLIK / sayfa.size.w, pdfli ? { background: false, opaque: true } : { background: true, opaque: true });
-      const url = canvas.toDataURL("image/jpeg", 0.8);
+      yumusakBulanik(canvas, 1);
+      const url = canvas.toDataURL("image/jpeg", 0.82);
       sonGorsel.set(notebook.id, url);
       return url;
     } catch (_) { return null; }

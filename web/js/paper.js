@@ -15,8 +15,180 @@ export function pageInk(color) {
   return luma < 130 ? "rgba(255,255,255,0.28)" : INK;
 }
 
-/** Deseni verilen tuvale çizer (CSS piksel boyutu w×h, dpr ölçekli). */
-export function drawPaper(canvas, paper, w, h, color) {
+// ── Hazır şablon kitaplığı (2 Ara) ───────────────────────────────────────────
+//
+// Her şablon sayfa ölçüsüne göre basit parçalar üretir: { c: çizgi (kesik?) } { r: kutu } { o: nokta }
+// { y: yazı } { izgara: nokta deseni }.
+// Aynı liste ekranda SVG arka plan (yakınlaşınca keskin), anlık görüntü ve dışa aktarmada tuvalle çiziliyor;
+// ikisi birebir aynı kalıyor.
+const GUN_KISA = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"];
+const GUN_UZUN = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"];
+function sablonParcalari(paper, w, h) {
+  const P = [];
+  const cizgi = (x1, y1, x2, y2, k = 1, a = 1, kesik = null) => P.push({ c: [x1, y1, x2, y2], k, a, kesik });
+  const kutu = (x, y, bw, bh, k = 1, a = 1, yaricap = 0) => P.push({ r: [x, y, bw, bh], k, a, yaricap });
+  const nokta = (x, y, r = 1.4, a = 1) => P.push({ o: [x, y, r], a });
+  const yazi = (x, y, t, boy = 11, a = 0.9, hiza = "start", kalin = false) => P.push({ y: [x, y, t], boy, a, hiza, kalin });
+  const pay = Math.round(w * 0.06);
+  if (paper === "narrow") {
+    for (let y = 24; y <= h; y += 24) cizgi(0, y, w, y);
+  } else if (paper === "cornell") {
+    const ust = 96, sol = Math.round(w * 0.3), alt = h - Math.round(h * 0.2);
+    yazi(pay, 40, "Konu", 10, 0.75); yazi(w * 0.62, 40, "Tarih", 10, 0.75);
+    cizgi(pay, 52, w * 0.56, 52, 1, 0.8); cizgi(w * 0.7, 52, w - pay, 52, 1, 0.8);
+    cizgi(0, ust, w, ust, 1.4);
+    cizgi(sol, ust, sol, alt, 1.4);
+    cizgi(0, alt, w, alt, 1.4);
+    for (let y = ust + 32; y < alt; y += 32) cizgi(sol + 8, y, w, y, 1, 0.55);
+    yazi(12, ust + 20, "Anahtar kelimeler, sorular", 9, 0.6);
+    yazi(12, alt + 20, "Özet", 9, 0.6);
+    for (let y = alt + 48; y < h - 12; y += 32) cizgi(12, y, w - 12, y, 1, 0.55);
+  } else if (paper === "todo") {
+    yazi(pay, 44, "Yapılacaklar", 16, 0.85, "start", true);
+    cizgi(pay, 58, w - pay, 58, 1.2);
+    for (let y = 96; y <= h - 24; y += 36) { kutu(pay, y - 18, 14, 14, 1.2, 0.85, 3); cizgi(pay + 26, y, w - pay, y, 1, 0.55); }
+  } else if (paper === "weekly") {
+    yazi(pay, 42, "Hafta", 15, 0.85, "start", true);
+    cizgi(pay + 58, 46, w * 0.55, 46, 1, 0.7);
+    const ust = 70, sutun = (w - pay * 2 - 12) / 2, satir = (h - ust - pay) / 4;
+    for (let i = 0; i < 8; i++) {
+      const x = pay + (i % 2) * (sutun + 12), y = ust + Math.floor(i / 2) * satir;
+      kutu(x, y, sutun, satir - 10, 1, 0.7, 8);
+      yazi(x + 10, y + 20, i < 7 ? GUN_UZUN[i] : "Notlar", 11, 0.8, "start", true);
+      for (let yy = y + 40; yy < y + satir - 18; yy += 24) cizgi(x + 10, yy, x + sutun - 10, yy, 1, 0.35);
+    }
+  } else if (paper === "monthly") {
+    yazi(pay, 42, "Ay", 15, 0.85, "start", true);
+    cizgi(pay + 34, 46, w * 0.5, 46, 1, 0.7);
+    const ust = 84, en = (w - pay * 2) / 7, boy = (h - ust - pay) / 6;
+    GUN_KISA.forEach((g, i) => yazi(pay + en * i + en / 2, ust - 10, g, 10, 0.7, "middle", true));
+    for (let i = 0; i <= 7; i++) cizgi(pay + en * i, ust, pay + en * i, ust + boy * 6, 1, 0.6);
+    for (let j = 0; j <= 6; j++) cizgi(pay, ust + boy * j, w - pay, ust + boy * j, 1, 0.6);
+  } else if (paper === "habit") {
+    yazi(pay, 42, "Alışkanlık takibi", 15, 0.85, "start", true);
+    const ust = 80, adEn = Math.round(w * 0.24), gunEn = (w - pay * 2 - adEn) / 31, satirBoy = 28;
+    for (let d = 1; d <= 31; d++) yazi(pay + adEn + gunEn * (d - 0.5), ust - 8, String(d), 7, 0.6, "middle");
+    const satirSay = Math.floor((h - ust - pay) / satirBoy);
+    for (let j = 0; j <= satirSay; j++) cizgi(pay, ust + satirBoy * j, w - pay, ust + satirBoy * j, 1, j === 0 ? 0.8 : 0.45);
+    cizgi(pay + adEn, ust, pay + adEn, ust + satirBoy * satirSay, 1, 0.8);
+    for (let d = 1; d < 31; d++) cizgi(pay + adEn + gunEn * d, ust, pay + adEn + gunEn * d, ust + satirBoy * satirSay, 1, d % 7 === 0 ? 0.55 : 0.25);
+  } else if (paper === "primary") {
+    // İlkokul defteri: üst, orta (kesik) ve alt çizgi; harf boyu ve inen/çıkan harfler için.
+    for (let y = 40; y + 48 <= h; y += 64) {
+      cizgi(0, y, w, y, 1, 0.5);
+      cizgi(0, y + 16, w, y + 16, 1, 0.45, [5, 5]);   // kesik orta çizgi: 5 dolu, 5 boş
+      cizgi(0, y + 32, w, y + 32, 1.4, 0.8);
+      cizgi(0, y + 48, w, y + 48, 1, 0.35);
+    }
+  } else if (paper === "music") {
+    for (let y = 70; y + 32 <= h - 30; y += 72) for (let k = 0; k < 5; k++) cizgi(pay, y + k * 8, w - pay, y + k * 8, 1, 0.75);
+  } else if (paper === "mm") {
+    for (let x = 0; x <= w; x += 6) cizgi(x, 0, x, h, x % 30 === 0 ? 1 : 0.5, x % 30 === 0 ? 0.55 : 0.28);
+    for (let y = 0; y <= h; y += 6) cizgi(0, y, w, y, y % 30 === 0 ? 1 : 0.5, y % 30 === 0 ? 0.55 : 0.28);
+  } else if (paper === "iso") {
+    // Tek tek nokta yerine desen: SVG'de <pattern>, tuvalde döngü (satır satır kayan üçgen ızgara).
+    const a = 24;
+    P.push({ izgara: { x0: 12, y0: 12, dx: a, dy: a * Math.sqrt(3) / 2, kaydir: a / 2, r: 1.4, w, h }, a: 1 });
+  }
+  return P;
+}
+export const KARMASIK_SABLONLAR = new Set(["narrow", "cornell", "todo", "weekly", "monthly", "habit", "primary", "music", "mm", "iso"]);
+
+/**
+ * Koyu kâğıtta mürekkep zaten soluk (beyaz %28): parçaların kendi opaklığıyla bir daha çarpılınca
+ * milimetrik ince çizgiler kayboluyordu. Koyuda opaklık 0.5..1 aralığına sıkıştırılır (sıra korunur);
+ * açık kâğıt değişmez.
+ */
+const opaklik = (a, koyu) => {
+  const v = a == null ? 1 : a;
+  return koyu ? 0.5 + 0.5 * v : v;
+};
+
+/** Aynı kalınlık/opaklık/kesikteki çizgiler tek yol olur (SVG'de tek <path>, tuvalde tek stroke). */
+function cizgiGruplari(P) {
+  const gruplar = new Map();
+  for (const p of P) {
+    if (!p.c) continue;
+    const anahtar = `${p.k}|${p.a}|${p.kesik ? p.kesik.join(",") : ""}`;
+    let g = gruplar.get(anahtar);
+    if (!g) { g = { k: p.k, a: p.a, kesik: p.kesik, cizgiler: [] }; gruplar.set(anahtar, g); }
+    g.cizgiler.push(p.c);
+  }
+  return [...gruplar.values()];
+}
+
+function izgaraTuvale(ctx, z) {
+  ctx.beginPath();
+  for (let j = 0, y = z.y0; y <= z.h; j++, y += z.dy) {
+    for (let x = z.x0 + (j % 2) * z.kaydir; x <= z.w; x += z.dx) { ctx.moveTo(x + z.r, y); ctx.arc(x, y, z.r, 0, Math.PI * 2); }
+  }
+  ctx.fill();
+}
+
+function parcalariTuvale(ctx, P, ink, { enInce = 0, koyu = false } = {}) {
+  ctx.save();
+  ctx.strokeStyle = ink; ctx.fillStyle = ink; ctx.lineCap = "butt";
+  for (const g of cizgiGruplari(P)) {
+    ctx.globalAlpha = opaklik(g.a, koyu);
+    ctx.lineWidth = Math.max(g.k, enInce);
+    ctx.setLineDash(g.kesik || []);
+    ctx.beginPath();
+    for (const c of g.cizgiler) { ctx.moveTo(c[0], c[1]); ctx.lineTo(c[2], c[3]); }
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  for (const p of P) {
+    if (p.c) continue;
+    ctx.globalAlpha = opaklik(p.a, koyu);
+    if (p.r) { ctx.lineWidth = Math.max(p.k, enInce); ctx.beginPath(); if (p.yaricap && ctx.roundRect) ctx.roundRect(...p.r, p.yaricap); else ctx.rect(...p.r); ctx.stroke(); }
+    else if (p.o) { ctx.beginPath(); ctx.arc(p.o[0], p.o[1], p.o[2], 0, Math.PI * 2); ctx.fill(); }
+    else if (p.izgara) izgaraTuvale(ctx, p.izgara);
+    else if (p.y) { ctx.font = `${p.kalin ? 600 : 400} ${p.boy}px -apple-system, "SF Pro Text", system-ui, sans-serif`; ctx.textAlign = p.hiza === "middle" ? "center" : "left"; ctx.fillText(p.y[2], p.y[0], p.y[1]); }
+  }
+  ctx.restore();
+}
+
+const svgOnbellek = new Map();
+function parcalariSvg(P, w, h, ink, koyu) {
+  const kac = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  const n = (v) => String(Math.round(v * 100) / 100);
+  const ic = [];
+  for (const g of cizgiGruplari(P)) {
+    let d = "";
+    for (const [x1, y1, x2, y2] of g.cizgiler) {
+      d += `M${n(x1)} ${n(y1)}` + (y1 === y2 ? `H${n(x2)}` : x1 === x2 ? `V${n(y2)}` : `L${n(x2)} ${n(y2)}`);
+    }
+    ic.push(`<path d="${d}" stroke-width="${g.k}" stroke-opacity="${n(opaklik(g.a, koyu))}"${g.kesik ? ` stroke-dasharray="${g.kesik.join(" ")}"` : ""}/>`);
+  }
+  for (const p of P) {
+    if (p.c) continue;
+    const a = n(opaklik(p.a, koyu));
+    if (p.r) ic.push(`<rect x="${n(p.r[0])}" y="${n(p.r[1])}" width="${n(p.r[2])}" height="${n(p.r[3])}" rx="${p.yaricap || 0}" stroke-width="${p.k}" stroke-opacity="${a}"/>`);
+    else if (p.o) ic.push(`<circle cx="${n(p.o[0])}" cy="${n(p.o[1])}" r="${p.o[2]}" fill="${ink}" stroke="none" fill-opacity="${a}"/>`);
+    else if (p.izgara) {
+      // Desen karosu iki satır yüksekliğinde; noktalar karonun içinde (kenarda bölünmesin diye çeyrek kaydırıldı).
+      const z = p.izgara, ox = z.dx / 4, oy = z.dy / 2;
+      ic.push(`<defs><pattern id="iz" patternUnits="userSpaceOnUse" x="${n(z.x0 - ox)}" y="${n(z.y0 - oy)}" width="${n(z.dx)}" height="${n(z.dy * 2)}">`
+        + `<g fill="${ink}" stroke="none"><circle cx="${n(ox)}" cy="${n(oy)}" r="${z.r}"/><circle cx="${n(ox + z.kaydir)}" cy="${n(oy + z.dy)}" r="${z.r}"/></g></pattern></defs>`
+        + `<rect x="${n(z.x0 - z.r)}" y="${n(z.y0 - z.r)}" width="${n(z.w - z.x0 + z.r)}" height="${n(z.h - z.y0 + z.r)}" fill="url(#iz)" stroke="none" fill-opacity="${a}"/>`);
+    }
+    else if (p.y) ic.push(`<text x="${n(p.y[0])}" y="${n(p.y[1])}" font-size="${p.boy}" font-weight="${p.kalin ? 600 : 400}" text-anchor="${p.hiza}" fill="${ink}" stroke="none" fill-opacity="${a}" font-family="-apple-system, system-ui, sans-serif">${kac(p.y[2])}</text>`);
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" stroke="${ink}" fill="none" shape-rendering="geometricPrecision">${ic.join("")}</svg>`;
+}
+
+/** Şablon SVG'sinin bayt boyu (ölçüm/test için). */
+export function sablonSvgBoyu(paper, w = 595, h = 842, color) {
+  const ink = pageInk(color);
+  return parcalariSvg(sablonParcalari(paper, w, h), w, h, ink, ink !== INK).length;
+}
+
+/**
+ * Deseni verilen tuvale çizer (CSS piksel boyutu w×h, dpr ölçekli).
+ * `secenek.onizleme`: küçük önizleme (Sayfa Ekle hücresi): şablon A4 genişliğinde (595) kurulup
+ * küçültülür, ince çizgiler okunur kalsın diye kalınlaştırılır. Sayfa çiziminde (paintPaper) bu yok.
+ */
+export function drawPaper(canvas, paper, w, h, color, secenek = {}) {
   const dpr = window.devicePixelRatio || 1;
   canvas.width = Math.round(w * dpr);
   canvas.height = Math.round(h * dpr);
@@ -24,11 +196,14 @@ export function drawPaper(canvas, paper, w, h, color) {
   canvas.style.height = h + "px";
   const ctx = canvas.getContext("2d");
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  paintPaper(ctx, paper, w, h, color);
+  paintPaper(ctx, paper, w, h, color, secenek);
 }
 
-/** Deseni hazır bir bağlama çizer (anlık görüntü ve önizlemeler için). */
-export function paintPaper(ctx, paper, w, h, color) {
+/**
+ * Deseni hazır bir bağlama çizer (anlık görüntü ve önizlemeler için). w×h sayfa birimi: şablonlar
+ * ekrandaki paperCss SVG'siyle aynı ölçüde çizilir (A5, yatay, Letter dahil).
+ */
+export function paintPaper(ctx, paper, w, h, color, secenek = {}) {
   const ink = pageInk(color);
   ctx.fillStyle = color || PAPER_COLOR;
   ctx.fillRect(0, 0, w, h);
@@ -41,6 +216,18 @@ export function paintPaper(ctx, paper, w, h, color) {
   } else if (paper === "grid") {
     for (let x = 24; x <= w; x += 24) ctx.fillRect(x - 1, 0, 1, h);
     for (let y = 24; y <= h; y += 24) ctx.fillRect(0, y - 1, w, 1);
+  } else if (KARMASIK_SABLONLAR.has(paper)) {
+    const koyu = ink !== INK;
+    if (secenek.onizleme) {
+      // Küçük önizleme: şablon A4 genişliğinde kurulup orantıyla küçültülür (150 piksele sığsın);
+      // ince çizgiler en az 0.8 piksel kalır, yoksa önizlemede kaybolur.
+      const W = 595, H = Math.round(W * h / w), k = w / W;
+      ctx.save(); ctx.scale(k, k);
+      parcalariTuvale(ctx, sablonParcalari(paper, W, H), ink, { enInce: k < 1 ? 0.8 / k : 0, koyu });
+      ctx.restore();
+    } else {
+      parcalariTuvale(ctx, sablonParcalari(paper, w, h), ink, { koyu });
+    }
   } else if (paper === "dotted") {
     ctx.beginPath();
     for (let x = 12; x <= w; x += 24) {
@@ -91,6 +278,15 @@ export function paperCss(paper, color, size) {
       backgroundPosition: "0 0",
       backgroundSize: `${tileX.toFixed(3)}% ${tileY.toFixed(3)}%`
     };
+  }
+  if (KARMASIK_SABLONLAR.has(paper)) {
+    const anahtar = `${paper}|${w}|${h}|${ink}`;
+    let url = svgOnbellek.get(anahtar);
+    if (!url) {
+      url = `url("data:image/svg+xml;charset=utf-8,${encodeURIComponent(parcalariSvg(sablonParcalari(paper, w, h), w, h, ink, ink !== INK))}")`;
+      svgOnbellek.set(anahtar, url);
+    }
+    return { backgroundColor: bg, backgroundImage: url, backgroundPosition: "0 0", backgroundSize: "100% 100%" };
   }
   return yok;
 }

@@ -63,7 +63,7 @@ function templateCell(title, selected, preview, onSelect, onLong) {
 
 function builtinPreview(style) {
   const canvas = document.createElement("canvas");
-  drawPaper(canvas, style, 150, 212);
+  drawPaper(canvas, style, 150, 212, undefined, { onizleme: true });
   return canvas;
 }
 

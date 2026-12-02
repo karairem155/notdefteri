@@ -203,7 +203,9 @@ export function penPanel(ctx) {
   };
 
   // "Yazma ayarları" katlanır bölümü: varsayılan kapalı; panel yeniden çizilince açık/kapalı kalır.
+  // Açık/kapalı hâli hatırlanıyor (her açılışta kapalı başlaması ayara üç dokunuş demekti).
   let yazmaAcik = false;
+  try { yazmaAcik = localStorage.getItem("notdefteri.yazmaAyarlariAcik") === "1"; } catch (_) { /* özel kip */ }
   const build = () => {
     const tool = ctx.tool();
     const buzlu = tool.tool === "frosted";
@@ -234,7 +236,7 @@ export function penPanel(ctx) {
             onTap: () => { ctx.store.setSetting("smoothing", i); build(); } }, name))),
           h("div", { class: "sp-row-sub" }, "El titremesini yumuşatır; yüksek seviyede çizgi daha akıcı olur."))));
     const yazmaBaslik = h("button", { class: "kp-katlanir-baslik" + (yazmaAcik ? " acik" : ""), type: "button", "aria-expanded": String(yazmaAcik), "aria-controls": "kp-yazma-ayarlari",
-      onTap: () => { yazmaAcik = !yazmaAcik; yazmaGovde.hidden = !yazmaAcik; yazmaBaslik.classList.toggle("acik", yazmaAcik); yazmaBaslik.setAttribute("aria-expanded", String(yazmaAcik)); if (yazmaAcik) yazmaBaslik.scrollIntoView({ block: "start", behavior: "smooth" }); } },
+      onTap: () => { yazmaAcik = !yazmaAcik; try { localStorage.setItem("notdefteri.yazmaAyarlariAcik", yazmaAcik ? "1" : "0"); } catch (_) { /* özel kip */ } yazmaGovde.hidden = !yazmaAcik; yazmaBaslik.classList.toggle("acik", yazmaAcik); yazmaBaslik.setAttribute("aria-expanded", String(yazmaAcik)); if (yazmaAcik) yazmaBaslik.scrollIntoView({ block: "start", behavior: "smooth" }); } },
       h("span", {}, "Yazma ayarları"), h("span", { class: "sp-row-sub" }, "Basınç, PDF'te hizalama, şekil, stabilizatör"), svgIcon("down", 18));
     const ucSec = (k) => {
       if (k === tool.tool) return;

@@ -53,7 +53,18 @@ export const PAPER_STYLES = {
   blank: "Boş",
   ruled: "Çizgili",
   grid: "Kareli",
-  dotted: "Noktalı"
+  dotted: "Noktalı",
+  // 2 Ara: hazır şablon kitaplığı (çizimleri paper.js sablonParcalari)
+  narrow: "Dar çizgili",
+  primary: "İlkokul",
+  cornell: "Cornell",
+  todo: "Yapılacaklar",
+  weekly: "Haftalık plan",
+  monthly: "Aylık takvim",
+  habit: "Alışkanlık",
+  mm: "Milimetrik",
+  iso: "İzometrik",
+  music: "Nota"
 };
 
 export const TOOLS = {
@@ -139,6 +150,7 @@ const DEFAULT_SETTINGS = {
   ozelFircalar: [],          // içe aktarılan desen fırçaları: [{ asset, ad }]
   kapakGorunumu: "cam",      // "cam": buzlu cam kapak (ilk sayfa altta), "duz": eski düz kapak
   klasorCamGecis: false,     // eski kroko klasörler bir kez buzlu cama çevrildi mi
+  klasorCamGecis2: false,    // 2 Ara: kalan bütün klasörler (kendi görseli olmayan) bir kez buzlu cama
   karalamaSilme: true,       // yazının üstünü karalayınca silinsin
   pdfHizala: true,           // PDF'te fosforlu ve kalem metin satırına hizalansın
   fosforluAralik: [3, 18],   // PDF satırına hizalanan fosforlunun en ince / en kalın hâli
@@ -206,6 +218,15 @@ class Store extends EventTarget {
     this.assetURLs = new Map();
     this.saveTimers = new Map();
     this.ready = false;
+    // Sayfada olmayan ama bellekte tutulan görseller (ör. Geri Al geçmişindeki silinmiş fotoğraf):
+    // her biri görsel kimliklerini veren bir işlev. Temizlik bunları silmez.
+    this.varlikKoruyucular = new Set();
+  }
+
+  /** Görsel temizliğine ek "kullanılıyor" kaynağı ekler; kaldırma işlevi döner. */
+  varlikKoru(fn) {
+    this.varlikKoruyucular.add(fn);
+    return () => { this.varlikKoruyucular.delete(fn); };
   }
 
   async load() {
@@ -236,6 +257,16 @@ class Store extends EventTarget {
       this.settings.klasorCamGecis = true;
       db.setSetting("folderStyles", stiller).catch(() => {});
       db.setSetting("klasorCamGecis", true).catch(() => {});
+    }
+    // 2 Ara: v108 geçişi yalnız "kroko" klasörleri çevirmişti; deri, keçe gibi başka malzemedekiler
+    // eski görünümde kaldı ("dosya buzlu cam gözükmüyor iPad'de"). Kendi görseli olmayanların hepsi bir kez cama.
+    if (!this.settings.klasorCamGecis2) {
+      const stiller = { ...(this.settings.folderStyles || {}) };
+      for (const [ad, st] of Object.entries(stiller)) if (st && st.material && st.material !== "cam" && !st.imageAsset) stiller[ad] = { ...st, material: "cam" };
+      this.settings.folderStyles = stiller;
+      this.settings.klasorCamGecis2 = true;
+      db.setSetting("folderStyles", stiller).catch(() => {});
+      db.setSetting("klasorCamGecis2", true).catch(() => {});
     }
     // Eski "Sadece Apple Pencil" ayarı kapatılmışsa parmak çizsin.
     if (this.settings.pencilOnly === false && !settingsRows.some((r) => r.key === "fingerAction")) this.settings.fingerAction = "draw";
@@ -621,13 +652,21 @@ class Store extends EventTarget {
   /** Hiçbir yerde kullanılmayan görselleri siler (şablonlar ve kapaklar hariç). */
   async removeUnreferencedAssets() {
     const used = new Set();
+    // Sürüm geçmişindeki kopyaların kullandığı dosyalar da duruyor (geri dönünce fotoğraf kaybolmasın).
+    try { for (const a of await surumVarliklari()) used.add(a); } catch (_) { return; }
+    // Dosya listesi "kullanılıyor" kümesinden ÖNCE okunuyor ve aradan sonra bekleme yok: küme hesaplanırken
+    // yeni eklenen bir görsel (içe aktarıldı, sayfaya henüz konmadı) listede olmadığı için silinemez.
+    // Ayarlar, koruyucular ve defterler bu satırdan SONRA, aynı eşzamanlı blokta sayılıyor: await sırasında
+    // ayara yazılan bir dosya (ör. yeni fırça) eski kümede kalıp silinmesin.
+    const rows = await db.getAll("assets");
     for (const t of this.settings.templates) used.add(t.asset);
     for (const c of this.settings.customCovers) used.add(c);
     for (const g of this.settings.myStickers || []) used.add(g.asset);
     for (const f of this.settings.ozelFircalar || []) used.add(f.asset);
     if (this.settings.defaultCover && this.settings.defaultCover.imageAsset) used.add(this.settings.defaultCover.imageAsset);
-    // Sürüm geçmişindeki kopyaların kullandığı dosyalar da duruyor (geri dönünce fotoğraf kaybolmasın).
-    try { for (const a of await surumVarliklari()) used.add(a); } catch (_) { return; }
+    // Geri Al geçmişi gibi bellekteki kopyalar: silinen fotoğraf geri alınınca dosyası yerinde olsun.
+    // Biri hata verirse hiçbir şey silinmez (veri kaybından iyidir).
+    try { for (const fn of this.varlikKoruyucular) for (const a of fn() || []) used.add(a); } catch (_) { return; }
     for (const notebook of this.notebooks) {
       if (notebook.cover && notebook.cover.imageAsset) used.add(notebook.cover.imageAsset);
       // Arka kapak görseli eskiden sayılmıyordu: temizlikte silinebiliyordu.
@@ -638,7 +677,6 @@ class Store extends EventTarget {
         for (const object of page.objects) if (object.asset) used.add(object.asset);
       }
     }
-    const rows = await db.getAll("assets");
     for (const row of rows) {
       if (!used.has(row.id)) await this.removeAsset(row.id);
     }

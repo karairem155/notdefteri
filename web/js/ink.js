@@ -147,6 +147,8 @@ export class InkCanvas {
     }
     const usePressure = this.options.pressureWidth ? this.options.pressureWidth() : false;
     this.strokeStyle = { tool: tool.tool, color: tool.color, width: tool.width, pressure: usePressure, alpha: tool.alpha == null ? 1 : tool.alpha };
+    // Desen kalemi: seçilen desen çizgiye yazılmıyordu, her çizgi varsayılan kalple basılıyordu.
+    if (tool.tool === "desen") this.strokeStyle.desen = tool.desen || "kalp";
     this.suzgec = kalemSuzgeci(this.options.smoothing ? this.options.smoothing() : 2, p[0], p[1], e.timeStamp || performance.now(), this.viewScale || 1);
     this.rulerLine = this.rulerFor(p);
     this.textLine = this.rulerLine ? null : this.textLineFor(p, tool);
@@ -390,6 +392,7 @@ export class InkCanvas {
     const width = this.textLine && this.textLine.width ? this.textLine.width : style.width;
     this.live = { id: uid(), tool: style.tool, color: style.color, width, pressure: style.pressure, points: [firstPoint] };
     if (style.alpha != null && style.alpha < 1) this.live.alpha = style.alpha;
+    if (style.desen) this.live.desen = style.desen;
   }
 
   /** Nokta ekler; eklendiyse true. Şekle dönüştürülmüş çizgiye nokta eklenince serbest çizime dönülür. */
@@ -701,14 +704,13 @@ export class InkCanvas {
   get redoStack() { return this.gecmis.redo; }
   set redoStack(v) { this.gecmis.redo = v; }
 
+  /** Tek geri-al adımı: mürekkep + nesneler + buzlu örtüler (bkz. sayfaAnligi). */
   snapshot() {
-    return this.page.strokes.slice();
+    return sayfaAnligi(this.page);
   }
 
   pushHistory() {
-    this.undoStack.push(this.snapshot());
-    if (this.undoStack.length > HISTORY_LIMIT) this.undoStack.shift();
-    this.redoStack = [];
+    gecmiseEkle(this.gecmis, this.page);
   }
 
   get canUndo() { return this.undoStack.length > 0; }
@@ -718,21 +720,23 @@ export class InkCanvas {
     if (this.yaziOturum) { this.yaziDuzenleVazgec(); return; }
     if (!this.canUndo) return;
     this.redoStack.push(this.snapshot());
-    this.page.strokes = this.undoStack.pop();
-    this.selection = null;
-    if (this.options.onSelection) this.options.onSelection(null);
-    this.redraw();
-    this.commit();
+    this.geriYukle(this.undoStack.pop());
   }
 
   redo() {
     if (this.yaziOturum) { this.yaziDuzenleVazgec(); return; }
     if (!this.canRedo) return;
     this.undoStack.push(this.snapshot());
-    this.page.strokes = this.redoStack.pop();
+    this.geriYukle(this.redoStack.pop());
+  }
+
+  /** Geçmişteki adımı sayfaya koyar; nesneler/örtüler değiştiyse editör katmanları yeniden kursun. */
+  geriYukle(anlik) {
+    const nesneDegisti = anligiYukle(this.page, anlik);
     this.selection = null;
     if (this.options.onSelection) this.options.onSelection(null);
     this.redraw();
+    if (nesneDegisti && this.options.onNesneGeriYuklendi) this.options.onNesneGeriYuklendi();
     this.commit();
   }
 
@@ -792,6 +796,55 @@ export class InkCanvas {
       ctx.restore();
     }
   }
+}
+
+// ---- birleşik geri al adımı (v118) ----
+// Bir adım sayfanın üç katmanını birden tutar: mürekkep, nesneler (yazı kutusu, fotoğraf, çıkartma,
+// post-it, bant, onay kutusu, ses notu) ve buzlu örtüler. Eskiden yalnız mürekkep tutuluyordu;
+// fotoğraf taşımak ya da silmek Geri Al'a girmiyordu. Çizgiler paylaşılır (yerinde değişmezler,
+// düzenleme önce kopyalar: beginSelectionEdit); nesneler kopyalanır, çünkü sürüklerken ve yazarken
+// yerinde değişiyorlar. Görsellerin dosyası (blob) kopyalanmaz: yalnız kimliği durur, temizlikten
+// editör korur (store.varlikKoru).
+
+/** Sayfanın şimdiki hâli, geri al yığınına konacak biçimde. */
+export function sayfaAnligi(page) {
+  return {
+    strokes: (page.strokes || []).slice(),
+    objects: structuredClone(page.objects || []),
+    covers: structuredClone(page.covers || [])
+  };
+}
+
+/**
+ * Adımı sayfaya geri yükler. Nesne ya da örtü değiştiyse true döner (editör katmanları yeniden kursun).
+ * Değişmediyse sayfadaki nesne dizileri olduğu gibi kalır: açık pencereler (yazı tipi, bulanıklık) eski
+ * nesneye bağlı kalmasın. Eski biçim (düz çizgi dizisi) yalnız mürekkebi taşır.
+ */
+export function anligiYukle(page, anlik) {
+  if (Array.isArray(anlik)) { page.strokes = anlik; return false; }
+  page.strokes = anlik.strokes || [];
+  let degisti = false;
+  if (anlik.objects && JSON.stringify(page.objects || []) !== JSON.stringify(anlik.objects)) { page.objects = anlik.objects; degisti = true; }
+  if (anlik.covers && JSON.stringify(page.covers || []) !== JSON.stringify(anlik.covers)) { page.covers = anlik.covers; degisti = true; }
+  return degisti;
+}
+
+/** Değişiklikten ÖNCE çağrılır: sayfanın şimdiki hâli geçmişe girer, ileri al temizlenir. Tuval gerekmez. */
+export function gecmiseEkle(gecmis, page) {
+  const anlik = sayfaAnligi(page);
+  gecmis.undo.push(anlik);
+  if (gecmis.undo.length > HISTORY_LIMIT) gecmis.undo.shift();
+  gecmis.redo = [];
+  return anlik;
+}
+
+/** Geçmişte duran nesnelerin görsel kimlikleri (temizlik bunları silmesin). */
+export function gecmisVarliklari(gecmis, hedef = new Set()) {
+  for (const anlik of [...gecmis.undo, ...gecmis.redo]) {
+    if (!anlik || Array.isArray(anlik)) continue;
+    for (const o of anlik.objects || []) if (o && o.asset) hedef.add(o.asset);
+  }
+  return hedef;
 }
 
 function round(p) {
@@ -877,19 +930,45 @@ function ozelFirca(id) {
   return null;
 }
 
+/** İçe aktarılan fırçanın kaydı (Procreate fırçası kalem rengine boyanır, kendi aralığı var). */
+function fircaKaydi(id) {
+  return (store.settings.ozelFircalar || []).find((f) => f.asset === id) || null;
+}
+const boyaliFircalar = new Map();   // "id|renk" -> tuval
+function boyaliFirca(img, id, renk) {
+  const anahtar = id + "|" + renk;
+  let c = boyaliFircalar.get(anahtar);
+  if (c) return c;
+  c = document.createElement("canvas");
+  c.width = img.naturalWidth || img.width; c.height = img.naturalHeight || img.height;
+  const g = c.getContext("2d");
+  g.drawImage(img, 0, 0);
+  g.globalCompositeOperation = "source-in";
+  g.fillStyle = renk;
+  g.fillRect(0, 0, c.width, c.height);
+  if (boyaliFircalar.size > 64) boyaliFircalar.delete(boyaliFircalar.keys().next().value);
+  boyaliFircalar.set(anahtar, c);
+  return c;
+}
+
 function desenCiz(ctx, stroke) {
   const pts = stroke.points;
   if (!pts.length) return;
   const boy = Math.max(3, stroke.width);           // şeklin yarıçapı (sayfa birimi)
-  const aralik = boy * (stroke.desen === "nokta" ? 1.9 : 2.3);
   const ad = stroke.desen || "kalp";
-  const ozel = ad.startsWith("ozel:") ? ozelFirca(ad.slice(5)) : null;
-  if (ad.startsWith("ozel:") && !ozel) return;
+  const kayit = ad.startsWith("ozel:") ? fircaKaydi(ad.slice(5)) : null;
+  // Procreate aralığı fırça çapının katı (0.02–3); bizim varsayılan 1.15 çap.
+  // Taban çapa bağlı (boyun çeyreği): canlı çizgi her karede baştan çiziliyor, aralık 0.02 çapta
+  // uzun bir çizgi kare başına binlerce drawImage olurdu.
+  const aralik = kayit && kayit.aralik ? Math.max(boy * 0.25, 0.6, boy * 2 * kayit.aralik) : boy * (stroke.desen === "nokta" ? 1.9 : 2.3);
+  const hamOzel = ad.startsWith("ozel:") ? ozelFirca(ad.slice(5)) : null;
+  if (ad.startsWith("ozel:") && !hamOzel) return;
+  const ozel = hamOzel && kayit && kayit.boyanir ? boyaliFirca(hamOzel, ad.slice(5), stroke.color || "#172A45") : hamOzel;
   if (!ozel && !desenYollari.has(ad)) desenYollari.set(ad, desenYolu(ad));
   const yol = ozel ? null : desenYollari.get(ad);
   const donsun = ad === "damla" || ad === "yaprak";
   ctx.save();
-  ctx.globalAlpha = stroke.alpha != null ? stroke.alpha : 1;
+  ctx.globalAlpha = (stroke.alpha != null ? stroke.alpha : 1) * (kayit && kayit.opaklik ? Math.max(0.05, Math.min(1, kayit.opaklik)) : 1);
   ctx.fillStyle = stroke.color;
   const bas = (x, y, aci, sira) => {
     ctx.save();
