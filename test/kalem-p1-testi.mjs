@@ -36,7 +36,8 @@ function kayitci() {
     get: (t, ad) => {
       if (ad in t) return t[ad];
       if (ad === "stroke") return () => t.olaylar.push(["stroke"]);
-      if (ad === "fill") return (kural) => t.olaylar.push(["fill", kural, t.globalAlpha]);
+      // fill(kural) ya da fill(Path2D, kural): ikisinde de kuralı kaydet.
+      if (ad === "fill") return (a, b) => t.olaylar.push(["fill", typeof a === "string" ? a : b, t.globalAlpha]);
       if (ad === "moveTo") return () => t.olaylar.push(["moveTo"]);
       return () => ({});
     },
@@ -124,7 +125,7 @@ const kare = (x, y, n = 10) => Array.from({ length: n }, (_, i) => [x + i * 3, y
   kontrol("dolma ucu aynalandı (40° → 140°)", b.ucAci === 140, String(b.ucAci));
   ink.flipSelection("x");
   const a2 = sayfa.strokes.find((s) => s.id === "a"), b2 = sayfa.strokes.find((s) => s.id === "b");
-  kontrol("iki kez çevirince ilk hâl (noktalar ve dolma açısı)", JSON.stringify(a2.points) === eskiNoktalar && b2.ucAci === 40);
+  kontrol("iki kez çevirince ilk hâl (noktalar, dolma açısı, kurşun greni)", JSON.stringify(a2.points) === eskiNoktalar && b2.ucAci === 40 && a2.grenAyna === undefined, JSON.stringify(a2.grenAyna));
   ink.flipSelection("y");
   const a3 = sayfa.strokes.find((s) => s.id === "a");
   kontrol("dikey çevir: x aynı, y aynalandı", a3.points[0][0] === 100 && a3.points[0][1] > a3.points[a3.points.length - 1][1]);
@@ -204,15 +205,19 @@ const yBoyu = (s) => { const zs = kaligrafiParcalari(s).zarflar; let y0 = Infini
 // ---------- 12.4 uç önizlemesi (hover) ----------
 {
   const g1 = hoverGorunumu({ tool: "pen", color: "#FF0000", width: 2 }, 1, null, null);
-  kontrol("jel 0.5 mm: ekranda en az 4 px nokta", g1.stil.width === "4px" && g1.stil.marginLeft === "-2px", g1.stil.width);
+  kontrol("jel 0.5 mm: ekranda en az 4 px nokta (+2 px halka)", g1.gen === 4 && g1.stil.width === "8px" && g1.stil.marginLeft === "-4px", `${g1.gen} / ${g1.stil.width}`);
   const g2 = hoverGorunumu({ tool: "pen", color: "#FF0000", width: 6 }, 2, null, null);
-  kontrol("büyütmede gerçek kalınlık (6 birim)", g2.stil.width === "6px" && /rgba\(255,0,0/.test(g2.stil.background), g2.stil.background);
+  kontrol("büyütmede gerçek kalınlık (6 birim)", g2.gen === 6 && /^linear-gradient\(rgba\(255,0,0/.test(g2.stil.background), g2.stil.background);
   const g3 = hoverGorunumu({ tool: "eraser" }, 1, { size: 20 }, null);
-  kontrol("silgi: yarıçap kadar halka (çap 40)", g3.stil.width === "40px" && /solid/.test(g3.stil.border));
+  kontrol("silgi: yarıçap kadar halka (koyu halkanın dış çapı 40)", g3.gen + 2 * 1.5 === 40 && g3.stil.padding === "1.5px" && /solid/.test(g3.stil.border), `${g3.gen} + 3`);
   const g4 = hoverGorunumu({ tool: "kaligrafi", color: "#000", width: 10 }, 1, null, { aci: 35, kontrast: 0.8 });
-  kontrol("kaligrafi: uç açısıyla dönen ince dikdörtgen", g4.donus === 35 && g4.stil.width === "10px" && Math.abs(parseFloat(g4.stil.height) - 2) < 1e-9, `${g4.stil.width}×${g4.stil.height} ${g4.donus}°`);
+  kontrol("kaligrafi: uç açısıyla dönen ince dikdörtgen", g4.donus === 35 && g4.gen === 10 && Math.abs(g4.boy - 2) < 1e-9, `${g4.gen}×${g4.boy} ${g4.donus}°`);
   const g5 = hoverGorunumu({ tool: "highlighter", color: "#FFD60A", width: 10 }, 1, null, null);
-  kontrol("fosforlu: kalınlık × 2.4 boyunda şerit", g5.stil.height === "24px" && parseFloat(g5.stil.width) < 24);
+  kontrol("fosforlu: kalınlık × 2.4 boyunda şerit", g5.boy === 24 && g5.gen < 24);
+  // Safari iz (ghosting) riski: gölge kutunun dışına taşmasın; halkalar kutunun içinde, öğe tam ortalı.
+  const hepsi = [g1, g2, g3, g4, g5, hoverGorunumu({ tool: "desen", color: "#0A0", width: 4 }, 1.5, null, null), hoverGorunumu({ tool: "pencil", color: "#333", width: 2 }, 0.7, null, null)];
+  kontrol("önizlemede box-shadow yok, kutu tam ortalı (margin = −boy/2)", hepsi.every((g) => !g.stil.boxShadow && g.stil.boxSizing === "border-box"
+    && Math.abs(parseFloat(g.stil.marginLeft) + parseFloat(g.stil.width) / 2) < 1e-9 && Math.abs(parseFloat(g.stil.marginTop) + parseFloat(g.stil.height) / 2) < 1e-9));
 
   const elemanlar = [];
   globalThis.document = { createElement: () => { const el = { style: {}, dataset: {}, siniflar: new Set(), setAttribute() {},
@@ -251,8 +256,116 @@ const yBoyu = (s) => { const zs = kaligrafiParcalari(s).zarflar; let y0 = Infini
   arac = { tool: "eraser" };
   ink.options.eraser = () => ({ size: 30 });
   t.dinle.pointermove(hav(140, 260));
-  kontrol("silgiye geçince görünüş yenileniyor (çap 60)", el.siniflar.has("gorunur") && el.style.width === "60px" && el.dataset.uc === "eraser", el.style.width);
+  kontrol("silgiye geçince görünüş yenileniyor (koyu halka çapı 60 + 1 px beyaz halka)", el.siniflar.has("gorunur") && el.style.width === "62px" && el.dataset.uc === "eraser", el.style.width);
   ink.hoverGizle();
+}
+
+// ---------- çizgi yolu önbelleği (kaligrafi, dolma/basınçlı, gölgeleyen kurşun) ----------
+// Önbellekli Path2D yolu ile önbelleksiz yol (ctx'e doğrudan) aynı komutları aynı sayılarla üretmeli:
+// ikisi aynı komutlarsa tuvalde piksel piksel aynı çıkar.
+{
+  delete globalThis.document;   // önizleme testinin sahte document'i gren dokusu tuvali üretemez
+  const eskiPath2D = globalThis.Path2D;
+  class KayitYolu {
+    constructor(diger) { this.k = diger && diger.k ? diger.k.slice() : []; }
+    moveTo(...a) { this.k.push(["M", ...a]); } lineTo(...a) { this.k.push(["L", ...a]); }
+    bezierCurveTo(...a) { this.k.push(["C", ...a]); } arc(...a) { this.k.push(["A", ...a]); }
+    closePath() { this.k.push(["Z"]); } quadraticCurveTo(...a) { this.k.push(["Q", ...a]); } rect(...a) { this.k.push(["R", ...a]); }
+  }
+  /** drawStroke'un ürettiği yol komutları: Path2D ile fill'e verilenler ya da ctx'e doğrudan çizilenler. */
+  function komutlar(stroke, path2d) {
+    globalThis.Path2D = path2d ? KayitYolu : undefined;
+    const k = [], yollar = [];
+    const ctx = new Proxy({ globalAlpha: 1, fillStyle: "#000" }, {
+      get: (t, ad) => {
+        if (ad in t) return t[ad];
+        if (ad === "fill") return (a) => { if (a && a.k) { k.push(...a.k); yollar.push(a); } };
+        const harf = { moveTo: "M", lineTo: "L", bezierCurveTo: "C", arc: "A", closePath: "Z" }[ad];
+        if (harf) return (...a) => k.push([harf, ...a]);
+        return () => ({});
+      },
+      set: (t, ad, v) => { t[ad] = v; return true; }
+    });
+    try { drawStroke(ctx, stroke); } finally { globalThis.Path2D = eskiPath2D; }
+    return { k: JSON.stringify(k), sayi: k.length, yollar };
+  }
+  const basincli = (tool, ek = {}) => ({ id: tool, tool, color: "#123", width: 6, pressure: true, ...ek,
+    points: Array.from({ length: 60 }, (_, i) => { const a = i / 59 * Math.PI * 3; return [Math.round((200 + Math.cos(a) * 30 + i) * 10) / 10, Math.round((300 + Math.sin(a) * 20) * 10) / 10, Math.round((0.3 + 0.4 * Math.abs(Math.sin(i / 7))) * 100) / 100]; }) });
+
+  for (const [ad, s] of [["kaligrafi (basınçlı)", basincli("kaligrafi", { ucAci: 40, kontrast: 0.85 })], ["kaligrafi (basınçsız)", basincli("kaligrafi", { ucAci: 70, kontrast: 0.6, pressure: false })],
+    ["dolma", basincli("dolma", { pressure: false })], ["fırça", basincli("firca")], ["basınçlı jel", basincli("pen")],
+    ["gölgeleyen kurşun", { ...basincli("pencil"), points: basincli("pencil").points.map((p, i) => [p[0], p[1], p[2], 0.2 + (i % 9) * 0.02]) }]]) {
+    const yok = komutlar(s, false), ilk = komutlar(s, true), ikinci = komutlar(s, true);
+    kontrol(`önbellek ${ad}: önbellekli yol önbelleksizle aynı (${yok.sayi} komut)`, yok.sayi > 10 && ilk.k === yok.k && ikinci.k === yok.k);
+    kontrol(`önbellek ${ad}: ikinci çizimde aynı Path2D (yeniden hesap yok)`, ilk.yollar.length > 0 && ilk.yollar.every((y, i) => y === ikinci.yollar[i]));
+    const koyu = komutlar({ ...s, color: "#fff" }, true);
+    kontrol(`önbellek ${ad}: renk kopyası ({...stroke}) aynı yolu kullanıyor`, koyu.yollar.every((y, i) => y === ilk.yollar[i]));
+  }
+  {
+    // Kalınlık yerinde değişince (seçimi ölçekleme) yol yeniden kuruluyor.
+    const s = basincli("kaligrafi", { ucAci: 40, kontrast: 0.85 });
+    const once = komutlar(s, true);
+    s.width = 9;
+    const sonra = komutlar(s, true), dogru = komutlar({ ...s, points: s.points.map((p) => p.slice()) }, false);
+    kontrol("önbellek: kalınlık değişince yol yenileniyor", sonra.k !== once.k && sonra.k === dogru.k);
+    const d = basincli("dolma", { pressure: false });
+    const d1 = komutlar(d, true);
+    d.ucAci = 140;
+    kontrol("önbellek: dolma uç açısı değişince yol yenileniyor", komutlar(d, true).k !== d1.k && komutlar(d, true).k === komutlar(d, false).k);
+  }
+  {
+    // Canlı kaligrafi: nokta nokta eklenirken (artımlı önbellek) her adımda önbelleksiz hesapla aynı.
+    for (const pressure of [true, false]) {
+      const kaynak = basincli("kaligrafi", { ucAci: 40, kontrast: 0.85, pressure }).points;
+      const canli = { id: "canli", tool: "kaligrafi", color: "#123", width: 6, pressure, ucAci: 40, kontrast: 0.85, points: kaynak.slice(0, 2) };
+      let farkli = 0, adim = 0;
+      for (let i = 2; i <= kaynak.length; i++) {
+        const a = komutlar(canli, true), b = komutlar({ ...canli, points: canli.points.map((p) => p.slice()) }, false);
+        if (a.k !== b.k) farkli++;
+        adim++;
+        if (i < kaynak.length) canli.points.push(kaynak[i]);
+      }
+      kontrol(`canlı kaligrafi${pressure ? " (basınçlı)" : ""}: ${adim} adımın hepsinde artımlı yol = baştan hesap`, farkli === 0, `${farkli} farklı`);
+    }
+    // Basınç ilk kez "var" olunca (imza değişir) yol baştan kuruluyor.
+    const canli = { id: "c2", tool: "kaligrafi", color: "#123", width: 6, pressure: true, ucAci: 40, kontrast: 0.85, points: Array.from({ length: 12 }, (_, i) => [100 + i * 3, 100, 0.5]) };
+    komutlar(canli, true);
+    canli.points.push([140, 102, 0.9]);
+    kontrol("canlı kaligrafi: basınç sonradan gelince baştan kuruluyor", komutlar(canli, true).k === komutlar({ ...canli, points: canli.points.map((p) => p.slice()) }, false).k);
+  }
+}
+
+// ---------- kement çevirme: eğimle gölgeleyen kurşun ----------
+{
+  const { grenMatrisi, kursunGolgeOlcusu } = M;
+  const kursun = { id: "k", tool: "pencil", color: "#3a3d44", width: 2.4, points: Array.from({ length: 30 }, (_, i) => [100 + i * 6, 300 + Math.sin(i / 4) * 15, 0.5, 0.2 + (i % 5) * 0.03].map((v, j) => (j < 2 ? Math.round(v * 10) / 10 : v))) };
+  const cx = 187.3, cy = 290;
+  const ayna = aynala(kursun, "x", cx, cy);
+  // Gren deseni: deseninin u noktası asılda x = 0.5u'ya, aynada x' = a·u + e'ye düşer; x' ≡ 2cx − x (32 birimlik periyotta).
+  const [a, , , d, e, f] = grenMatrisi(ayna);
+  const periyotFarki = (v) => { const r = ((v % 32) + 32) % 32; return Math.min(r, 32 - r); };
+  const enKotu = Math.max(...[0, 7, 19.5, 63].map((u) => periyotFarki((a * u + e) - (2 * cx - 0.5 * u))));
+  kontrol("yatay çevir: kurşunun grafit greni de aynalanıyor (a = −0.5, desen ≡ 2cx − x)", a === -0.5 && d === 0.5 && f === 0 && enKotu < 0.01, `matris [${a}, ${d}, ${e}, ${f}], sapma ${enKotu.toFixed(3)}`);
+  const ayna2 = aynala(ayna, "x", cx, cy);
+  kontrol("iki kez çevirince gren alanı kalkıyor (asıl hâl)", ayna2.grenAyna === undefined && JSON.stringify(ayna2.points) === JSON.stringify(kursun.points), JSON.stringify(ayna2.grenAyna));
+  const dikey = aynala(kursun, "y", cx, cy);
+  const md = grenMatrisi(dikey);
+  kontrol("dikey çevir: gren alt-üst aynalanıyor", md[0] === 0.5 && md[3] === -0.5 && md[4] === 0 && periyotFarki(md[5] - 2 * cy) < 0.01, JSON.stringify(md));
+  kontrol("eğimsiz kurşun ve jelde gren alanı eklenmiyor", aynala({ ...kursun, points: kursun.points.map((p) => p.slice(0, 3)) }, "x", cx, cy).grenAyna === undefined
+    && aynala({ ...kursun, tool: "pen" }, "x", cx, cy).grenAyna === undefined);
+  // Gölgenin hattı: aynanın hattı geri aynalanınca asıl hatla aynı (yarıçaplar, kenar ve kontrol noktaları).
+  const r1 = kursunGolgeOlcusu(kursun).rad, r2 = kursunGolgeOlcusu(ayna).rad;
+  kontrol("aynada gölge genişliği nokta nokta aynı", r1.every((r, i) => Math.abs(r - r2[i]) < 1e-12));
+  const eskiPath2D = globalThis.Path2D;
+  const noktalar = (s, geri) => {
+    const k = [];
+    globalThis.Path2D = class { moveTo(x, y) { k.push([x, y]); } lineTo(x, y) { k.push([x, y]); } bezierCurveTo(a1, b1, a2, b2, x, y) { k.push([a1, b1], [a2, b2], [x, y]); } arc() {} closePath() {} };
+    const ctx = new Proxy({ globalAlpha: 1 }, { get: (t, ad) => (ad in t ? t[ad] : () => ({})), set: (t, ad, v) => { t[ad] = v; return true; } });
+    try { drawStroke(ctx, s); } finally { globalThis.Path2D = eskiPath2D; }
+    return k.map(([x, y]) => [geri ? 2 * cx - x : x, y].map((v) => v.toFixed(4)).join(",")).sort().join(";");
+  };
+  const asil = noktalar(kursun, false), geri = noktalar(ayna, true);
+  kontrol("aynanın gölge hattı geri aynalanınca asıl hatla aynı", asil.length > 100 && asil === geri);
 }
 
 console.log(hata ? `\n${hata} hata` : "\nHepsi geçti");

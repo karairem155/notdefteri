@@ -2,7 +2,9 @@
 
 /* Uç önizlemesi (hover): havadaki Apple Pencil'ın altında seçili ucun izi. Boyu, rengi ve konumu
    ink.js hoverGoster / hoverGorunumu'nden (sayfa biriminde, sayfa katmanının içinde) gelir.
-   Dokunulmaz; yalnız opaklık geçişi var, transform anında (gecikme hissi olmasın). */
+   Dokunulmaz; yalnız opaklık geçişi var, transform anında (gecikme hissi olmasın).
+   will-change ve box-shadow yok: CSS ile ölçeklenen yığında hareket eden gölgeli katman Safari'de
+   iz bırakabiliyor; halkalar kutunun içinde (padding + border), bkz. hoverGorunumu. */
 .page-stack > .kalem-hover {
   position: absolute;
   left: 0;
@@ -12,7 +14,6 @@
   box-sizing: border-box;
   opacity: 0;
   transition: opacity 0.12s ease-out;
-  will-change: transform;
 }
 .page-stack > .kalem-hover.gorunur { opacity: 1; }
 

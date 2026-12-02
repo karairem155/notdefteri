@@ -1534,6 +1534,30 @@ const DEGISKEN_UC = new Set(["dolma", "firca"]);
 const DOLMA_ACI = (40 * Math.PI) / 180;   // uç açısı: sağa yatık italik uç
 
 function drawPressureStroke(ctx, stroke) {
+  ctx.fillStyle = stroke.color;
+  if (path2dVar()) {
+    const imza = stroke.tool + "|" + stroke.width + "|" + !!stroke.pressure + "|" + stroke.ucAci;
+    const y = onbellekliYol(stroke, "basinc", imza, () => {
+      const yollar = { govde: new Path2D(), bas: new Path2D(), son: new Path2D() };
+      basincliYol(stroke, yollar);
+      return yollar;
+    });
+    ctx.fill(y.govde);
+    ctx.fill(y.bas);
+    ctx.fill(y.son);
+    return;
+  }
+  const yollar = { govde: ctx, bas: ctx, son: ctx };
+  ctx.beginPath();
+  basincliYol(stroke, yollar, () => { ctx.fill(); ctx.beginPath(); });
+  ctx.fill();
+}
+
+/**
+ * Değişken kalınlıklı çizginin dış hattı: gövde (tek parça dolgu) ve iki uçta yuvarlak.
+ * yollar: { govde, bas, son } (Path2D ya da ctx); ara(): ctx'e doğrudan çizerken parçalar arasında dolgu.
+ */
+function basincliYol(stroke, yollar, ara) {
   const pts = stroke.points;
   const n = pts.length;
   const rad = new Array(n);
@@ -1593,18 +1617,13 @@ function drawPressureStroke(ctx, stroke) {
     right.push([pts[i][0] + dy * rad[i], pts[i][1] - dx * rad[i]]);
   }
   right.reverse();
-  ctx.fillStyle = stroke.color;
-  ctx.beginPath();
-  curveThrough(ctx, left, true);
-  curveThrough(ctx, right, false);
-  ctx.closePath();
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(pts[0][0], pts[0][1], rad[0], 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(pts[n - 1][0], pts[n - 1][1], rad[n - 1], 0, Math.PI * 2);
-  ctx.fill();
+  curveThrough(yollar.govde, left, true);
+  curveThrough(yollar.govde, right, false);
+  yollar.govde.closePath();
+  if (ara) ara();
+  yollar.bas.arc(pts[0][0], pts[0][1], rad[0], 0, Math.PI * 2);
+  if (ara) ara();
+  yollar.son.arc(pts[n - 1][0], pts[n - 1][1], rad[n - 1], 0, Math.PI * 2);
 }
 
 // ---- kaligrafi ucu (düz kesik uç) ----
@@ -1625,24 +1644,6 @@ export function kaligrafiAyari(stroke) {
   return { aci: aciNormal(aci), kontrast: Math.min(0.95, Math.max(0, k)) };
 }
 
-/** Noktaların üstünden geçen eğriyi (curveThrough ile aynı Catmull-Rom) `adim` aralıkla örnekler; basınç doğrusal. */
-function egriOrnekle(pts, adim) {
-  const out = [[pts[0][0], pts[0][1], pts[0][2] == null ? 0.5 : pts[0][2]]];
-  for (let i = 0; i < pts.length - 1; i++) {
-    const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
-    const c1x = p1[0] + (p2[0] - p0[0]) / 6, c1y = p1[1] + (p2[1] - p0[1]) / 6;
-    const c2x = p2[0] - (p3[0] - p1[0]) / 6, c2y = p2[1] - (p3[1] - p1[1]) / 6;
-    const b1 = p1[2] == null ? 0.5 : p1[2], b2 = p2[2] == null ? 0.5 : p2[2];
-    const n = Math.max(1, Math.ceil(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / adim));
-    for (let k = 1; k <= n; k++) {
-      const t = k / n, u = 1 - t;
-      const a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t;
-      out.push([a * p1[0] + b * c1x + c * c2x + d * p2[0], a * p1[1] + b * c1y + c * c2y + d * p2[1], b1 + (b2 - b1) * t]);
-    }
-  }
-  return out;
-}
-
 /** Dışbükey zarf (monoton zincir); hep saat yönünün tersine (y aşağı ekranda: matematik yönü). */
 function disbukeyZarf(noktalar) {
   const p = noktalar.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
@@ -1654,47 +1655,138 @@ function disbukeyZarf(noktalar) {
   return alt.concat(ust);
 }
 
-/** Kaligrafi çizgisinin her örnekteki uç dikdörtgenleri ve süpürülen zarflar (test ve çizim ortak). */
-export function kaligrafiParcalari(stroke) {
+/** Çizginin kaligrafi ölçüleri: uç yönü, kalınlıklar, basınç, örnek aralığı ve önbellek imzası. */
+function kaligrafiOlcu(stroke) {
   const pts = stroke.points;
   const { aci, kontrast } = kaligrafiAyari(stroke);
   const W = baseWidth(stroke);
   const r = (aci * Math.PI) / 180;
   const ux = Math.cos(r), uy = Math.sin(r);   // ucun kesik kenarı
-  const vx = -uy, vy = ux;                    // ucun ince kenarı
-  const ince = Math.max(0.3, W * (1 - kontrast));
   // Basınç (ayar açıksa) ±2 noktalık ortalamayla: sensör titremesi kenarı dalgalandırmasın.
   const basincVar = !!stroke.pressure && pts.some((p) => p[2] != null && Math.abs(p[2] - 0.5) > 0.02);
-  const kaynak = basincVar ? pts.map((p, i) => {
-    let t = 0, k = 0;
-    for (let j = Math.max(0, i - 2); j <= Math.min(pts.length - 1, i + 2); j++) { t += pts[j][2] == null ? 0.5 : pts[j][2]; k++; }
-    const q = p.slice(); q[2] = t / k; return q;
-  }) : pts;
-  const ornek = egriOrnekle(kaynak, Math.max(0.35, Math.min(1.5, W * 0.2)));
-  const uclar = ornek.map(([x, y, p]) => {
-    const k = basincVar ? 0.7 + p * 0.6 : 1;
-    const hu = (W * k) / 2, hv = (ince * k) / 2;
-    return [[x + ux * hu + vx * hv, y + uy * hu + vy * hv], [x - ux * hu + vx * hv, y - uy * hu + vy * hv],
-      [x - ux * hu - vx * hv, y - uy * hu - vy * hv], [x + ux * hu - vx * hv, y + uy * hu - vy * hv]];
-  });
-  const zarflar = [];
-  if (uclar.length === 1) zarflar.push(disbukeyZarf(uclar[0]));
-  for (let i = 1; i < uclar.length; i++) {
-    const z = disbukeyZarf(uclar[i - 1].concat(uclar[i]));
-    if (z.length >= 3) zarflar.push(z);
+  return { ux, uy, vx: -uy, vy: ux, W, ince: Math.max(0.3, W * (1 - kontrast)), basincVar,
+    adim: Math.max(0.35, Math.min(1.5, W * 0.2)), imza: aci + "|" + kontrast + "|" + W + "|" + basincVar };
+}
+
+/** i. noktanın kaligrafide kullanılan basıncı (basınç açıksa ±2 noktalık ortalama). */
+function kaligrafiBasinci(pts, i, basincVar) {
+  if (!basincVar) return pts[i][2] == null ? 0.5 : pts[i][2];
+  let t = 0, k = 0;
+  for (let j = Math.max(0, i - 2); j <= Math.min(pts.length - 1, i + 2); j++) { t += pts[j][2] == null ? 0.5 : pts[j][2]; k++; }
+  return t / k;
+}
+
+/** (x, y) örneğindeki uç dikdörtgeni (4 köşe). */
+function kaligrafiUcu(o, x, y, p) {
+  const k = o.basincVar ? 0.7 + p * 0.6 : 1;
+  const hu = (o.W * k) / 2, hv = (o.ince * k) / 2;
+  const { ux, uy, vx, vy } = o;
+  return [[x + ux * hu + vx * hv, y + uy * hu + vy * hv], [x - ux * hu + vx * hv, y - uy * hu + vy * hv],
+    [x - ux * hu - vx * hv, y - uy * hu - vy * hv], [x + ux * hu - vx * hv, y + uy * hu - vy * hv]];
+}
+
+/**
+ * i. ile i+1. nokta arasındaki eğri parçası (curveThrough ile aynı Catmull-Rom), `o.adim` aralıkla
+ * örneklenir; her örneğin ucu bir öncekiyle dışbükey zarfa bağlanır. `onceki`: bir önceki örneğin ucu.
+ * Parça yalnız pts[i-2 … i+3]'e bakar: canlı çizgide son 3 parçadan öncesi bir daha değişmez (önbellek).
+ * Dönüş: bu parçanın son ucu (sonraki parçanın `onceki`si).
+ */
+function kaligrafiParcasi(o, pts, i, onceki, zarfa, uca) {
+  const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
+  const c1x = p1[0] + (p2[0] - p0[0]) / 6, c1y = p1[1] + (p2[1] - p0[1]) / 6;
+  const c2x = p2[0] - (p3[0] - p1[0]) / 6, c2y = p2[1] - (p3[1] - p1[1]) / 6;
+  const b1 = kaligrafiBasinci(pts, i, o.basincVar), b2 = kaligrafiBasinci(pts, i + 1, o.basincVar);
+  const n = Math.max(1, Math.ceil(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / o.adim));
+  let son = onceki;
+  for (let k = 1; k <= n; k++) {
+    const t = k / n, u = 1 - t;
+    const a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t;
+    const uc = kaligrafiUcu(o, a * p1[0] + b * c1x + c * c2x + d * p2[0], a * p1[1] + b * c1y + c * c2y + d * p2[1], b1 + (b2 - b1) * t);
+    if (uca) uca(uc);
+    const z = disbukeyZarf(son.concat(uc));
+    if (z.length >= 3) zarfa(z);
+    son = uc;
   }
-  return { uclar, zarflar, genislik: W, ince };
+  return son;
+}
+
+/** Kaligrafi çizgisinin her örnekteki uç dikdörtgenleri ve süpürülen zarflar (test ve önbelleksiz çizim). */
+export function kaligrafiParcalari(stroke) {
+  const pts = stroke.points;
+  const o = kaligrafiOlcu(stroke);
+  const ilk = kaligrafiUcu(o, pts[0][0], pts[0][1], kaligrafiBasinci(pts, 0, o.basincVar));
+  const uclar = [ilk], zarflar = [];
+  if (pts.length === 1) zarflar.push(disbukeyZarf(ilk));
+  let son = ilk;
+  for (let i = 0; i < pts.length - 1; i++) son = kaligrafiParcasi(o, pts, i, son, (z) => zarflar.push(z), (u) => uclar.push(u));
+  return { uclar, zarflar, genislik: o.W, ince: o.ince };
+}
+
+function zarfiYolaEkle(yol, z) {
+  yol.moveTo(z[0][0], z[0][1]);
+  for (let i = 1; i < z.length; i++) yol.lineTo(z[i][0], z[i][1]);
+  yol.closePath();
+}
+
+// ---- çizgi yolu önbelleği ----
+// Canlı çizerken her pointermove'da sayfanın bütün çizgileri yeniden çiziliyor (redrawWithLive).
+// Kaligrafi (yeniden örnekleme + her örnek çiftine dışbükey zarf) ve değişken kalınlıklı uçların
+// (dolma, fırça, basınçlı kalem, gölgeleyen kurşun) dış hattı her seferinde baştan hesaplanıyordu.
+// Yol sayfa biriminde Path2D olarak saklanır (ölçek/yakınlaştırma çizimde ctx dönüşümüyle uygulanır,
+// sonuç önbelleksiz çizimle piksel piksel aynı). Anahtar `points` dizisi: koyu sayfa ve soluk çizim
+// için yapılan {...stroke} kopyaları aynı diziyi taşır. Kaydedilen çizgiler değişmez (düzenleme yeni
+// dizi üretir); canlı çizgide dizi yalnız sona eklenerek büyür. İmza (uç, kalınlık, açı…) ya da
+// nokta sayısı/son nokta değişince yol yeniden kurulur.
+const yolOnbellegi = new WeakMap();
+const path2dVar = () => typeof Path2D !== "undefined";
+
+/** Bütün çizgiye bağlı yol: imza, nokta sayısı ve son nokta aynıysa önbellekten. */
+function onbellekliYol(stroke, tur, imza, uret) {
+  const pts = stroke.points, n = pts.length;
+  const c = yolOnbellegi.get(pts);
+  if (c && c.tur === tur && c.imza === imza && c.n === n && c.son === pts[n - 1]) return c.deger;
+  const deger = uret();
+  yolOnbellegi.set(pts, { tur, imza, n, son: pts[n - 1], deger });
+  return deger;
+}
+
+/**
+ * Kaligrafi yolu (Path2D). Parçalar artımlı eklenir: kalıcı kısım (son 3 parça hariç) bir kez
+ * hesaplanır, her harekette yalnız sondaki değişebilen parçalar yeniden kurulur.
+ */
+function kaligrafiYolu(stroke) {
+  const pts = stroke.points, n = pts.length;
+  const o = kaligrafiOlcu(stroke);
+  let c = yolOnbellegi.get(pts);
+  if (c && c.tur === "kaligrafi" && c.imza === o.imza && c.n === n && c.son === pts[n - 1]) return c.yol;
+  // Önceki hesaptan beri dizi yalnız sona eklenerek mi büyüdü? Değilse baştan.
+  if (!c || c.tur !== "kaligrafi" || c.imza !== o.imza || c.n > n || c.ilk !== pts[0] || pts[c.n - 1] !== c.son) {
+    c = { tur: "kaligrafi", imza: o.imza, ilk: pts[0], sabit: 0, sabitYol: new Path2D(), sonUc: null, n: 0, son: null, yol: null };
+    yolOnbellegi.set(pts, c);
+  }
+  // İlk ucun basıncı ilk 3 noktanın ortalaması: kalıcı parça yokken her seferinde yeniden.
+  if (c.sabit === 0) c.sonUc = kaligrafiUcu(o, pts[0][0], pts[0][1], kaligrafiBasinci(pts, 0, o.basincVar));
+  // i. parça pts[i+3]'e kadar bakar: n noktada 0 … n−4 arası parçalar bir daha değişmez.
+  const sabitHedef = Math.max(0, n - 3);
+  const sabitEkle = (z) => zarfiYolaEkle(c.sabitYol, z);
+  while (c.sabit < sabitHedef) { c.sonUc = kaligrafiParcasi(o, pts, c.sabit, c.sonUc, sabitEkle); c.sabit++; }
+  let yol = c.sabitYol;
+  if (c.sabit < n - 1) {
+    yol = new Path2D(c.sabitYol);
+    const ekle = (z) => zarfiYolaEkle(yol, z);
+    let son = c.sonUc;
+    for (let i = c.sabit; i < n - 1; i++) son = kaligrafiParcasi(o, pts, i, son, ekle);
+  }
+  c.n = n; c.son = pts[n - 1]; c.yol = yol;
+  return yol;
 }
 
 function kaligrafiCiz(ctx, stroke) {
-  const { zarflar } = kaligrafiParcalari(stroke);
   ctx.fillStyle = stroke.color;
+  if (path2dVar()) { ctx.fill(kaligrafiYolu(stroke), "nonzero"); return; }
+  const { zarflar } = kaligrafiParcalari(stroke);
   ctx.beginPath();
-  for (const z of zarflar) {
-    ctx.moveTo(z[0][0], z[0][1]);
-    for (let i = 1; i < z.length; i++) ctx.lineTo(z[i][0], z[i][1]);
-    ctx.closePath();
-  }
+  for (const z of zarflar) zarfiYolaEkle(ctx, z);
   ctx.fill("nonzero");
 }
 
@@ -1716,6 +1808,20 @@ export function aynala(stroke, eksen, cx, cy) {
   const s = { ...stroke, points };
   if (stroke.tool === "dolma") s.ucAci = aciNormal(-(Number.isFinite(stroke.ucAci) ? stroke.ucAci : (DOLMA_ACI * 180) / Math.PI));
   if (stroke.tool === "kaligrafi") s.ucAci = aciNormal(-kaligrafiAyari(stroke).aci);
+  // Eğimle gölgeleyen kurşun: gölgenin hattı noktalardan gelir (zaten aynalanıyor), grafit greni ise
+  // tuvalde sabit bir desen; o da aynı eksende ters çevrilir (bkz. grenMatrisi). İki kez çevirince
+  // alan kalkar.
+  if (egimliKursun(stroke)) {
+    const g = Array.isArray(stroke.grenAyna) ? stroke.grenAyna.slice() : [1, 1, 0, 0];
+    const mod = (v) => Math.round((((v % GREN_PERIYOT) + GREN_PERIYOT) % GREN_PERIYOT) * 100) / 100;
+    if (yatay) { g[0] = -g[0]; g[2] = mod(2 * cx - g[2]); }
+    else { g[1] = -g[1]; g[3] = mod(2 * cy - g[3]); }
+    // Seçim kutusu 0.1'e yuvarlanan noktalardan: ikinci çevirmenin merkezi 0.05 kayabilir (desen 0.1 kayar,
+    // gren noktası 0.5 birim; görünmez). Bu kadarlık kayma "asıl hâl" sayılır.
+    const sifir = (v) => v < 0.15 || v > GREN_PERIYOT - 0.15;
+    if (g[0] === 1 && g[1] === 1 && sifir(g[2]) && sifir(g[3])) delete s.grenAyna;
+    else s.grenAyna = g;
+  }
   return s;
 }
 
@@ -1730,32 +1836,53 @@ export function hoverGorunumu(tool, olcek, silgi, kal) {
   const px = 1 / Math.max(0.05, olcek || 1);
   const renk = tool.color || "#172A45";
   const alfa = tool.alpha == null ? 1 : tool.alpha;
-  let gen, boy, donus = 0;
-  const stil = { borderRadius: "50%", border: "none", background: renk, opacity: "", boxShadow: `0 0 0 ${px}px rgba(255,255,255,0.9), 0 0 0 ${2 * px}px rgba(23,42,69,0.28)` };
+  // gen × boy: ucun izi (içerik). Çevresinde iki ince halka: iç halka dolgu (padding), dış halka kenar
+  // (border). box-shadow yok: gölge kutunun dışına taşıyordu; CSS ile ölçeklenen sayfa yığınında her
+  // harekette yer değiştiren gölgeli öğe Safari'de iz (ghosting) bırakabiliyor. Her şey kutunun içinde.
+  let gen, boy, donus = 0, yaricap = "50%";
+  let govde, ic = [px, "rgba(255,255,255,0.9)"], dis = [px, "rgba(23,42,69,0.28)"];
   if (tool.tool === "eraser") {
-    gen = boy = Math.max(6 * px, 2 * ((silgi && silgi.size) || 12));
-    Object.assign(stil, { background: "rgba(255,255,255,0.28)", border: `${1.5 * px}px solid rgba(60,60,67,0.72)`, boxShadow: `0 0 0 ${px}px rgba(255,255,255,0.7)` });
+    // Koyu halkanın dış çapı silginin çapı; dışında ince beyaz halka.
+    const cap = Math.max(6 * px, 2 * ((silgi && silgi.size) || 12));
+    gen = boy = cap - 3 * px;
+    govde = "rgba(255,255,255,0.28)";
+    ic = [1.5 * px, "rgba(60,60,67,0.72)"];
+    dis = [px, "rgba(255,255,255,0.7)"];
   } else if (tool.tool === "highlighter") {
     // Fosforlu: kesik uçlu marker, çizgi boyunda dik bir şerit.
     boy = Math.max(4 * px, tool.width * 2.4);
     gen = Math.max(3 * px, boy * 0.32);
-    Object.assign(stil, { borderRadius: `${2 * px}px`, background: hexRgba(renk, 0.42 * alfa + 0.2) });
+    yaricap = `${2 * px}px`;
+    govde = hexRgba(renk, 0.42 * alfa + 0.2);
   } else if (tool.tool === "kaligrafi") {
     const k = kal || kaligrafiAyari({});
     gen = Math.max(4 * px, tool.width);
     boy = Math.max(1.5 * px, tool.width * (1 - k.kontrast));
     donus = k.aci;
-    Object.assign(stil, { borderRadius: `${0.5 * px}px`, background: hexRgba(renk, alfa) });
+    yaricap = `${0.5 * px}px`;
+    govde = hexRgba(renk, alfa);
   } else if (tool.tool === "desen") {
-    gen = boy = Math.max(6 * px, 2 * Math.max(3, tool.width));
-    Object.assign(stil, { background: hexRgba(renk, 0.14), border: `${1.5 * px}px solid ${hexRgba(renk, 0.85)}` });
+    const cap = Math.max(6 * px, 2 * Math.max(3, tool.width));
+    gen = boy = cap - 3 * px;
+    govde = hexRgba(renk, 0.14);
+    ic = [1.5 * px, hexRgba(renk, 0.85)];
+    dis = [0, "transparent"];
   } else {
     const w = tool.tool === "firca" ? tool.width * 0.85 : tool.width;
     gen = boy = Math.max(4 * px, w);
-    stil.background = hexRgba(renk, Math.max(0.35, alfa * (tool.tool === "pencil" ? 0.85 : 0.92)));
+    govde = hexRgba(renk, Math.max(0.35, alfa * (tool.tool === "pencil" ? 0.85 : 0.92)));
   }
-  Object.assign(stil, { width: gen + "px", height: boy + "px", marginLeft: -gen / 2 + "px", marginTop: -boy / 2 + "px" });
-  return { stil, donus };
+  const pay = ic[0] + dis[0];
+  const tamGen = gen + 2 * pay, tamBoy = boy + 2 * pay;
+  const stil = {
+    boxSizing: "border-box", borderRadius: yaricap, opacity: "", boxShadow: "",
+    border: dis[0] ? `${dis[0]}px solid ${dis[1]}` : "none",
+    padding: `${ic[0]}px`,
+    // Üst katman: içerik kutusunda ucun rengi; alt katman: iç halka (dolgu kutusu).
+    background: `linear-gradient(${govde}, ${govde}) content-box, padding-box ${ic[1]}`,
+    width: tamGen + "px", height: tamBoy + "px", marginLeft: -tamGen / 2 + "px", marginTop: -tamBoy / 2 + "px"
+  };
+  return { stil, donus, gen, boy };
 }
 
 function hexRgba(hex, a) {
@@ -1911,7 +2038,8 @@ export function kursunGolgeOlcusu(stroke) {
   return { rad, oOrt, alfa };
 }
 
-function kursunGolgesi(ctx, stroke) {
+/** Gölgeleyen kurşunun dış hattını `yol`a (Path2D ya da ctx) çizer; { oOrt, alfa } döndürür. */
+function kursunYolu(stroke, yol) {
   const pts = stroke.points;
   const n = pts.length;
   const { rad, oOrt, alfa } = kursunGolgeOlcusu(stroke);
@@ -1926,34 +2054,58 @@ function kursunGolgesi(ctx, stroke) {
     sag.push([pts[i][0] + dy * rad[i], pts[i][1] - dx * rad[i]]);
   }
   sag.reverse();
-  const yol = () => {
+  curveThrough(yol, sol, true);
+  // Uçlar yarım daire: kutu gibi kesik uç olmasın.
+  yol.arc(pts[n - 1][0], pts[n - 1][1], rad[n - 1], Math.atan2(sol[n - 1][1] - pts[n - 1][1], sol[n - 1][0] - pts[n - 1][0]), Math.atan2(sag[0][1] - pts[n - 1][1], sag[0][0] - pts[n - 1][0]), true);
+  curveThrough(yol, sag, false);
+  yol.arc(pts[0][0], pts[0][1], rad[0], Math.atan2(sag[n - 1][1] - pts[0][1], sag[n - 1][0] - pts[0][0]), Math.atan2(sol[0][1] - pts[0][1], sol[0][0] - pts[0][0]), true);
+  yol.closePath();
+  return { oOrt, alfa };
+}
+
+// Gren dokusu 64 px'lik desen yarı ölçekte: sayfada 32 birimde bir tekrarlar.
+const GREN_PERIYOT = 32;
+
+/**
+ * Gren deseninin dönüşümü [a, 0, 0, d, e, f] (sayfa biriminde). Varsayılan [0.5, 0, 0, 0.5, 0, 0];
+ * aynalanmış kurşun çizgisi kendi `grenAyna`sını [sx, sy, ox, oy] taşır (bkz. aynala): grafit
+ * dokusu da ayna görüntüsü gibi ters döner.
+ */
+export function grenMatrisi(stroke) {
+  const g = Array.isArray(stroke.grenAyna) ? stroke.grenAyna : null;
+  return g ? [0.5 * g[0], 0, 0, 0.5 * g[1], g[2], g[3]] : [0.5, 0, 0, 0.5, 0, 0];
+}
+
+function kursunGolgesi(ctx, stroke) {
+  let yol = null, olcu;
+  if (path2dVar()) {
+    const imza = stroke.width + "|" + !!stroke.pressure;
+    const c = onbellekliYol(stroke, "kursun", imza, () => { const y = new Path2D(); return { yol: y, ...kursunYolu(stroke, y) }; });
+    yol = c.yol; olcu = c;
+  } else {
     ctx.beginPath();
-    curveThrough(ctx, sol, true);
-    // Uçlar yarım daire: kutu gibi kesik uç olmasın.
-    ctx.arc(pts[n - 1][0], pts[n - 1][1], rad[n - 1], Math.atan2(sol[n - 1][1] - pts[n - 1][1], sol[n - 1][0] - pts[n - 1][0]), Math.atan2(sag[0][1] - pts[n - 1][1], sag[0][0] - pts[n - 1][0]), true);
-    curveThrough(ctx, sag, false);
-    ctx.arc(pts[0][0], pts[0][1], rad[0], Math.atan2(sag[n - 1][1] - pts[0][1], sag[n - 1][0] - pts[0][0]), Math.atan2(sol[0][1] - pts[0][1], sol[0][0] - pts[0][0]), true);
-    ctx.closePath();
-  };
+    olcu = kursunYolu(stroke, ctx);
+  }
+  const { oOrt, alfa } = olcu;
+  const doldur = () => (yol ? ctx.fill(yol) : ctx.fill());
   const temelAlfa = ctx.globalAlpha;
   const doku = oOrt >= 0.2 ? grenDokusu(stroke.color) : null;
   let desen = null;
   if (doku && ctx.createPattern) {
     desen = ctx.createPattern(doku, "repeat");
-    if (desen && desen.setTransform && typeof DOMMatrix !== "undefined") desen.setTransform(new DOMMatrix([0.5, 0, 0, 0.5, 0, 0]));
+    if (desen && desen.setTransform && typeof DOMMatrix !== "undefined") desen.setTransform(new DOMMatrix(grenMatrisi(stroke)));
   }
-  yol();
   ctx.fillStyle = stroke.color;
   if (desen) {
     // Altta yumuşak düz ton, üstünde grafit greni (yalnız gren statik gibi görünüyordu).
     ctx.globalAlpha = temelAlfa * alfa * 0.5;
-    ctx.fill();
+    doldur();
     ctx.globalAlpha = temelAlfa * alfa;
     ctx.fillStyle = desen;
-    ctx.fill();
+    doldur();
   } else {
     ctx.globalAlpha = temelAlfa * alfa;
-    ctx.fill();
+    doldur();
   }
   ctx.fillStyle = stroke.color;
 }
