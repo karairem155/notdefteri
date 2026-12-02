@@ -615,3 +615,7 @@ html[data-cubuk-acik] .ses-hiz-cubuk { background: rgba(23, 42, 69, 0.1); }
 .kilit-pencere .dialog-buttons { flex-wrap: wrap; }
 .kilit-pencere .kilit-unuttum { margin-right: auto; font-size: 14px; }
 .kilit-aciklama + .kilit-aciklama { margin-top: 8px; }
+/* Arka plandan dönüşte kilitli defterin üstündeki opak perde (app.js); kod penceresi onun üstünde. */
+.kilit-perde { position: fixed; inset: 0; z-index: 2000; display: grid; place-items: center; background: #f2f2f7; color: #172a45; }
+.kilit-perde-simge { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: rgba(23, 42, 69, 0.08); }
+.modal-backdrop.kilit-ustte { z-index: 2001; }

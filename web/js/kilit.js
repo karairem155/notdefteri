@@ -8,7 +8,8 @@
 import { store } from "./store.js";
 import { h, svgIcon, openModal, closeModal, toast } from "./ui.js";
 
-// Bu oturumda kodu girilmiş defterler. Bellekte: sayfa yenilenince kod yeniden sorulur.
+// Kodu girilmiş defterler. Bellekte ve kısa ömürlü: sayfa yenilenince, uygulama arka plana gidince
+// ve kütüphaneye dönülünce boşalır (kilitleriKapat). Böylece rafta "kilitli" görünen defter kodsuz açılmaz.
 const acik = new Set();
 const TUR = 150000;
 
@@ -58,9 +59,26 @@ function kodGirdisi(etiket) {
     autocomplete: "off", "aria-label": etiket, placeholder: etiket });
 }
 
-/** Defterin kilidini açar (kod sorar). Kilitsiz ya da bu oturumda açıksa hemen true. */
-export function kilitAc(notebook) {
-  if (kilitAcikMi(notebook)) return Promise.resolve(true);
+/** Bütün açılmış kilitleri kapatır: bir sonraki açılışta kod yeniden sorulur. */
+export function kilitleriKapat() {
+  acik.clear();
+}
+
+/**
+ * Kilitli defterde yıkıcı işlem (çöpe atma, kalıcı silme) ya da eski sürümleri görme için kod ister.
+ * Açık sayılan kilitte de sorar ve defteri açık saymaz. Kilitsizse hemen true.
+ */
+export function kodIste(notebook, mesaj) {
+  if (!kilitli(notebook)) return Promise.resolve(true);
+  return kilitAc(notebook, { zorla: true, acikSay: false, mesaj });
+}
+
+/**
+ * Defterin kilidini açar (kod sorar). Kilitsiz ya da açık sayılıyorsa hemen true.
+ * secenek: { zorla: açık sayılsa da sor, acikSay: false → doğru koddan sonra açık sayma, mesaj }.
+ */
+export function kilitAc(notebook, { zorla = false, acikSay = true, mesaj = "" } = {}) {
+  if (!kilitli(notebook) || (!zorla && kilitAcikMi(notebook))) return Promise.resolve(true);
   return new Promise((resolve) => {
     let bitti = false;
     const sonuc = (v) => { if (bitti) return; bitti = true; resolve(v); };
@@ -76,7 +94,7 @@ export function kilitAc(notebook) {
       deniyor = true;
       try {
         if (await kodDogruMu(notebook, kod)) {
-          acik.add(notebook.id);
+          if (acikSay) acik.add(notebook.id);
           bitti = true;
           closeModal();
           resolve(true);
@@ -90,16 +108,19 @@ export function kilitAc(notebook) {
       } finally { deniyor = false; }
     };
     girdi.addEventListener("keydown", (e) => { if (e.key === "Enter") dene(); });
-    openModal(h("div", { class: "dialog kilit-pencere" },
+    const pencere = h("div", { class: "dialog kilit-pencere" },
       h("div", { class: "kilit-simge", "aria-hidden": "true" }, svgIcon("lock", 26)),
       h("h3", {}, notebook.title),
-      h("p", {}, "Bu defter kilitli. Açmak için kodu gir."),
+      h("p", {}, mesaj || "Bu defter kilitli. Açmak için kodu gir."),
       girdi, ileti, unuttum,
       h("div", { class: "dialog-buttons" },
         h("button", { class: "btn ghost kilit-unuttum", type: "button", onTap: () => { unuttum.hidden = !unuttum.hidden; } }, "Kodu unuttum"),
         h("button", { class: "btn", type: "button", onTap: () => { closeModal(); sonuc(false); } }, "Vazgeç"),
-        h("button", { class: "btn primary", type: "button", onTap: dene }, "Aç"))
-    ), { onClose: () => sonuc(false) });
+        h("button", { class: "btn primary", type: "button", onTap: dene }, zorla && !acikSay ? "Onayla" : "Aç")));
+    openModal(pencere, { onClose: () => sonuc(false) });
+    // Arka plandan dönüşteki kilit perdesinin (app.js) üstünde dursun.
+    const kok = pencere.closest(".modal-backdrop");
+    if (kok) kok.classList.add("kilit-ustte");
     setTimeout(() => girdi.focus(), 60);
   });
 }

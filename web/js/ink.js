@@ -26,6 +26,8 @@ const LAZER_BEKLE = 600;
 const LAZER_SOLMA = 1050;
 // Daireyle seç: halka kapatılıp kalem kalkınca "Seç" düğmesi bu kadar ms görünür.
 const HALKA_SURE = 2600;
+// "Seç"e inen dokunuş ekranda bu kadar pikselden fazla kayarsa seçim değil çizgi sayılır.
+const HALKA_DOKUNUS = 8;
 const HALKA_UCLARI = new Set(["pen", "fineliner", "dolma", "firca", "pencil"]);
 // Kesik/noktalı çizgi seçeneği olan uçlar (şekil aracı "pen" olarak çizer).
 export const CIZGILI_UCLAR = new Set(["pen", "fineliner", "dolma", "pencil", "highlighter"]);
@@ -486,7 +488,8 @@ export class InkCanvas {
     const stroke = this.live;
     this.live = null;
     // Karalayarak silme: yazının üstü zikzakla karalanınca altındaki çizgiler ve karalama silinir.
-    if (!stroke.shape && stroke.tool !== "highlighter" && this.options.karalamaSilme && this.options.karalamaSilme() && karalamaMi(stroke.points, stroke.width)) {
+    // Eğimle gölgeleyen kurşun bilerek gidip gelir (tarama): karalama sayılsaydı alttaki eskizi silerdi.
+    if (!stroke.shape && stroke.tool !== "highlighter" && !egimliKursun(stroke) && this.options.karalamaSilme && this.options.karalamaSilme() && karalamaMi(stroke.points, stroke.width)) {
       const kutu = kutuBul(stroke.points, stroke.width);
       // Kutunun içinde kalmak yetmiyor: noktaların yarısı karalamanın çizgisine yakın olmalı.
       // Böylece bir şeklin içini tararken şeklin kenarı silinmiyor.
@@ -522,48 +525,70 @@ export class InkCanvas {
     }
     // Ses kaydı sürüyorsa çizgi kaydın o anına bağlanır (sesle eşli not).
     if (this.options.strokeEtiketi) { const etiket = this.options.strokeEtiketi(); if (etiket) Object.assign(stroke, etiket); }
-    const adim = this.pushHistory();
+    this.pushHistory();
     this.page.strokes.push(stroke);
     this.redraw();
     this.commit();
     // Daireyle seç: halka normal mürekkep olarak kaydedildi; içinde çizgi varsa yanında "Seç" önerilir.
     // Şekle dönüşmüş (basılı tutulmuş) çizgi ve karalama buraya gelmez (karalama yukarıda döndü).
-    if (!stroke.sekil && HALKA_UCLARI.has(stroke.tool) && this.options.daireSecim && this.options.daireSecim()) this.halkaDene(stroke, adim);
+    if (!stroke.sekil && HALKA_UCLARI.has(stroke.tool) && this.options.daireSecim && this.options.daireSecim()) this.halkaDene(stroke);
   }
 
   // ---- daireyle seç (Goodnotes gibi) ----
 
   /** Kapalı halkanın içinde başka çizgi varsa çizginin ucunun yanında kısa süre "Seç" düğmesi gösterir. */
-  halkaDene(stroke, adim) {
+  halkaDene(stroke) {
     const genislik = this.canvas.getBoundingClientRect().width;
     if (!genislik) return;
     const ekranOlcek = genislik / this.page.size.w;
     const ids = halkaIcindekiler(stroke, this.page.strokes, ekranOlcek);
     if (!ids) return;
-    this.halkaDugmesi(stroke, adim, ekranOlcek);
+    this.halkaDugmesi(stroke, ekranOlcek);
   }
 
-  halkaDugmesi(stroke, adim, ekranOlcek) {
+  halkaDugmesi(stroke, ekranOlcek) {
     this.halkaKapat();
     const stack = this.canvas.parentElement;
     if (!stack || typeof document === "undefined") return;
-    const son = stroke.points[stroke.points.length - 1];
-    const kutu = kutuBul(stroke.points, 0);
-    // Düğme halkanın sağ üst köşesinin hemen dışında, sayfadan taşmadan; ekranda hep aynı boyda.
     const ters = 1 / Math.max(0.05, ekranOlcek);
-    const x = Math.min(Math.max(kutu.x1 + 6 * ters, 4 * ters), this.page.size.w - 64 * ters);
-    const y = Math.min(Math.max(Math.min(son[1], kutu.y0) - 36 * ters, 4 * ters), this.page.size.h - 40 * ters);
+    const { x, y } = halkaDugmeYeri(stroke.points, this.page.size, ters);
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "halka-sec";
     btn.setAttribute("aria-label", "Halkanın içini seç");
     btn.textContent = "Seç";
     Object.assign(btn.style, { left: x + "px", top: y + "px", transform: `scale(${ters})` });
-    const sec = (e) => { e.preventDefault(); e.stopPropagation(); this.halkaSec(); };
-    btn.addEventListener("pointerdown", sec);
-    btn.addEventListener("click", sec);
+    // Seçim yalnız yerinde dokunup kaldırınca (pointerup) olur. Kalem düğmenin üstüne inip kayarsa
+    // bu bir çizgidir: düğme kapanır ve dokunuş tuvale aktarılır (çizgi yutulmaz).
+    let bas = null;
+    btn.addEventListener("pointerdown", (e) => {
+      e.stopPropagation();
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      bas = { e, x: e.clientX, y: e.clientY };
+      try { btn.setPointerCapture(e.pointerId); } catch (_) { /* sentetik olay */ }
+    });
+    btn.addEventListener("pointermove", (e) => {
+      if (!bas || e.pointerId !== bas.e.pointerId) return;
+      e.stopPropagation();
+      if (Math.hypot(e.clientX - bas.x, e.clientY - bas.y) <= HALKA_DOKUNUS) return;
+      const ilk = bas.e;
+      bas = null;
+      this.halkaKapat();
+      this.onDown(ilk);
+      this.onMove(e);
+    });
+    btn.addEventListener("pointerup", (e) => {
+      if (!bas || e.pointerId !== bas.e.pointerId) return;
+      e.preventDefault();
+      e.stopPropagation();
+      bas = null;
+      this.halkaSec();
+    });
+    btn.addEventListener("pointercancel", () => { bas = null; });
+    // Klavye (Enter/Boşluk) için; dokunuşta pointerup zaten seçti, halka kapandığı için ikinci kez çalışmaz.
+    btn.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); if (e.detail === 0) this.halkaSec(); });
     stack.append(btn);
-    this.halka = { btn, id: stroke.id, polygon: stroke.points.map((q) => [q[0], q[1]]), adim, zamanlayici: setTimeout(() => this.halkaKapat(), HALKA_SURE) };
+    this.halka = { btn, id: stroke.id, polygon: stroke.points.map((q) => [q[0], q[1]]), zamanlayici: setTimeout(() => this.halkaKapat(), HALKA_SURE) };
   }
 
   halkaKapat() {
@@ -574,16 +599,16 @@ export class InkCanvas {
     hk.btn.remove();
   }
 
-  /** "Seç"e dokunuldu: halka silinir (geri al'da da görünmez), içindekiler kement gibi seçilir. */
+  /**
+   * "Seç"e dokunuldu: halka silinir, içindekiler kement gibi seçilir. Silme ayrı bir Geri Al adımı:
+   * yanlışlıkla seçildiyse Geri Al önce halkayı geri getirir, ikinci Geri Al halkayı kaldırır.
+   */
   halkaSec() {
     const hk = this.halka;
     if (!hk) return;
     this.halkaKapat();
     if (!this.page.strokes.some((s) => s.id === hk.id)) return;
-    // Halkayı ekleyen adım hâlâ en üstteyse onu geri çekeriz: Geri Al halkayı geri getirmesin.
-    const g = this.undoStack;
-    if (hk.adim && g[g.length - 1] === hk.adim) g.pop();
-    else this.pushHistory();
+    this.pushHistory();
     this.page.strokes = this.page.strokes.filter((s) => s.id !== hk.id);
     this.commit();
     this.lasso = hk.polygon;
@@ -971,7 +996,11 @@ export class InkCanvas {
     this.lazerCiz();
   }
 
-  /** Mürekkep tuvalinin üstündeki lazer tuvali (ilk kullanımda kurulur, boyutu mürekkep tuvaliyle aynı). */
+  /**
+   * Mürekkep tuvalinin üstündeki lazer tuvali (ilk kullanımda kurulur, mürekkep tuvaliyle aynı yerde).
+   * Çözünürlüğü CSS pikseli kadar (dpr 1): parlayan iz için Retina çözünürlüğü gerekmiyor, büyütülmüş
+   * sayfada tam boy ikinci bir tuval onlarca MB tutuyordu. Sönünce boyutu 0'a iner (bellek bırakılır).
+   */
   lazerTuvali() {
     if (typeof document === "undefined") return null;
     let c = this.lazerCanvas;
@@ -984,7 +1013,10 @@ export class InkCanvas {
       this.lazerCanvas = c;
     }
     const s = this.canvas.style;
-    if (c.width !== this.canvas.width || c.height !== this.canvas.height) { c.width = this.canvas.width; c.height = this.canvas.height; }
+    const oran = Math.min(1, (parseFloat(s.width) || this.canvas.width) / Math.max(1, this.canvas.width));
+    const w = Math.max(1, Math.round(this.canvas.width * oran)), h = Math.max(1, Math.round(this.canvas.height * oran));
+    this.lazerOlcek = this.dpr * oran;
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
     if (c.style.width !== s.width) c.style.width = s.width;
     if (c.style.height !== s.height) c.style.height = s.height;
     if (c.style.transform !== s.transform) { c.style.transform = s.transform; c.style.transformOrigin = "top left"; }
@@ -1005,10 +1037,11 @@ export class InkCanvas {
       if (this.lazerUc && solma(this.lazerUc.bitis, this.lazerUc.havada ? 0 : 150, this.lazerUc.havada ? 250 : 450) <= 0) this.lazerUc = null;
       g.setTransform(1, 0, 0, 1, 0, 0);
       g.clearRect(0, 0, c.width, c.height);
-      g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      const olcek = this.lazerOlcek || this.dpr;
+      g.setTransform(olcek, 0, 0, olcek, 0, 0);
       const { renk } = this.lazerAyar();
       // Parlama: gölge bulanıklığı tuval pikselinde, dönüşümden etkilenmez; ölçekle çarpılır.
-      const parla = (bulanik) => { g.shadowColor = renk; g.shadowBlur = bulanik * this.dpr; };
+      const parla = (bulanik) => { g.shadowColor = renk; g.shadowBlur = bulanik * olcek; };
       g.lineCap = "round";
       g.lineJoin = "round";
       for (const iz of this.lazerIzler) {
@@ -1043,6 +1076,8 @@ export class InkCanvas {
       // Basılıyken iz ya da uç duruyorsa yeni hareket çizdirir; yalnız sönme sürerken kare kare ilerlenir.
       const soniyor = this.lazerIzler.some((iz) => iz.bitis != null) || (this.lazerUc && this.lazerUc.bitis != null);
       if (soniyor) this.lazerKare = requestAnimationFrame(kare);
+      // Her şey söndü: tuvalin piksellerini bırak (sonraki kullanımda lazerTuvali yeniden boyutlandırır).
+      else if (!this.lazerIzler.length && !this.lazerUc) { c.width = 0; c.height = 0; }
     };
     this.lazerKare = requestAnimationFrame(kare);
   }
@@ -1123,9 +1158,10 @@ export function egimAcisi(e) {
   return Math.max(0, Math.min(Math.PI / 2, a));
 }
 
-// Eğimle gölgeleme eşikleri (kalemin kâğıtla açısı). El yazısında kalem ~40–60° tutulur:
-// gölge 34°'nin altında başlıyor ki yazarken çizgi kalınlaşmasın; 14°'de tam gölge.
-const EGIM_BASLA = 0.6;
+// Eğimle gölgeleme eşikleri (kalemin kâğıtla açısı). El yazısında kalem ~40–60° tutulur, yatık
+// yazanlarda 30–35°'ye iner: gölge ancak ~29°'nin altında başlıyor ki yazarken çizgi kalınlaşmasın;
+// 14°'de tam gölge.
+const EGIM_BASLA = 0.5;
 const EGIM_TAM = 0.25;
 const GOLGE_GENIS = 7;   // tam gölgede çizgi bu kadar kat genişler
 
@@ -1556,12 +1592,50 @@ export function halkaIcindekiler(stroke, strokes, ekranOlcek = 1) {
   if (Math.abs(alan) / 2 < gen * boy * 0.3) return null;
   const ids = new Set();
   for (const s of strokes) {
-    if (s.id === stroke.id) continue;
-    let ic = 0;
-    for (const p of s.points) if (pointInPolygon(p, pts)) ic++;
-    if (ic >= Math.max(1, s.points.length * 0.5)) ids.add(s.id);
+    if (s.id === stroke.id || !s.points || !s.points.length) continue;
+    // Önce sınır kutusu: halkanın kutusuyla kesişmeyen çizgi (sayfanın geri kalanı) çokgen
+    // testine hiç girmez; kalabalık sayfada her halkada binlerce nokta taranıyordu.
+    const sk = kutuBul(s.points, 0);
+    if (sk.x1 < k.x0 || sk.x0 > k.x1 || sk.y1 < k.y0 || sk.y0 > k.y1) continue;
+    const gerek = Math.max(1, s.points.length * 0.5);
+    let ic = 0, dis = 0;
+    for (const p of s.points) {
+      if (p[0] >= k.x0 && p[0] <= k.x1 && p[1] >= k.y0 && p[1] <= k.y1 && pointInPolygon(p, pts)) ic++;
+      else if (++dis > s.points.length - gerek) break;   // yarısı dışarıda: artık seçilemez
+    }
+    if (ic >= gerek) ids.add(s.id);
   }
   return ids.size ? ids : null;
+}
+
+/**
+ * "Seç" düğmesinin yeri (sayfa birimi, düğmenin sol üstü): halkanın kutusunun bir köşesinin
+ * dışında, kalemin halkayı bitirirken gittiği yönün (yazmaya devam edeceği yerin) uzağında.
+ * ters: ekran pikselinden sayfa birimine. Düğme ekranda ~60×34 px.
+ */
+export function halkaDugmeYeri(pts, size, ters = 1) {
+  const k = kutuBul(pts, 0);
+  const gen = 60 * ters, boy = 34 * ters, ara = 10 * ters;
+  const son = pts[pts.length - 1];
+  const onceki = pts[Math.max(0, Math.floor(pts.length * 0.85) - 1)];
+  const yonU = Math.hypot(son[0] - onceki[0], son[1] - onceki[1]) || 1;
+  const kosegen = Math.hypot(k.x1 - k.x0, k.y1 - k.y0);
+  // Kalemin gideceği yer: ucun, son hareket yönünde kutunun yarısı kadar ilerisi.
+  const hedef = [son[0] + (son[0] - onceki[0]) / yonU * kosegen * 0.5, son[1] + (son[1] - onceki[1]) / yonU * kosegen * 0.5];
+  const sigdir = (x, y) => ({ x: Math.min(Math.max(x, 4 * ters), size.w - gen - 4 * ters), y: Math.min(Math.max(y, 4 * ters), size.h - boy - 4 * ters) });
+  const adaylar = [
+    sigdir(k.x0 - gen - ara, k.y0 - boy - ara), sigdir(k.x1 + ara, k.y0 - boy - ara),
+    sigdir(k.x0 - gen - ara, k.y1 + ara), sigdir(k.x1 + ara, k.y1 + ara)
+  ];
+  let en = adaylar[0], enUzak = -Infinity;
+  for (const a of adaylar) {
+    const mx = a.x + gen / 2, my = a.y + boy / 2;
+    // Sayfaya sığdırılırken halkanın üstüne kayan aday cezalı (düğme mürekkebi örtmesin).
+    const ortusme = a.x < k.x1 && a.x + gen > k.x0 && a.y < k.y1 && a.y + boy > k.y0 ? kosegen : 0;
+    const uzak = Math.hypot(mx - hedef[0], my - hedef[1]) - ortusme;
+    if (uzak > enUzak + 1e-6) { enUzak = uzak; en = a; }
+  }
+  return en;
 }
 
 function drawHighlight(ctx, stroke) {

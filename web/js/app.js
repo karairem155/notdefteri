@@ -2,8 +2,8 @@
 import { store } from "./store.js";
 import { requestPersistentStorage } from "./db.js";
 import { renderLibrary } from "./library.js";
-import { toast } from "./ui.js";
-import { kilitAcikMi, kilitAc } from "./kilit.js";
+import { toast, h, svgIcon } from "./ui.js";
+import { kilitli, kilitAcikMi, kilitAc, kilitleriKapat } from "./kilit.js";
 
 const app = document.getElementById("app");
 let current = null;
@@ -22,12 +22,32 @@ export function navigate(hash) {
   else location.hash = hash;
 }
 
+/**
+ * Ekran yerinde adres değiştirir (editör sayfa çevirince). gosterilenHash da güncellenir: kilit
+ * penceresinde Vazgeç ekrandaki ekranın gerçek adresine dönsün (eskiden ilk açılan sayfaya dönüyordu).
+ */
+export function adresYaz(hash) {
+  history.replaceState(null, "", hash);
+  if (current) gosterilenHash = hash;
+}
+
+/** "?p=..." gibi sorgu kısmı yol parçası değildir; ekranlar onu kendileri okur. */
+function yolParcalari(hash) {
+  return ((hash || "").slice(1).split("?")[0] || "/").split("/").filter(Boolean);
+}
+
+/** Adresteki defter kimlikleri (#/n/<id>..., #/s/<a>/<b>). */
+function adrestekiDefterler(parts) {
+  return parts[0] === "s" ? [parts[1], parts[2]] : parts[0] === "n" ? [parts[1]] : [];
+}
+
 async function route() {
   const sira = ++rotaSirasi;
-  // "?p=..." gibi sorgu kısmı yol parçası değildir; ekranlar onu kendileri okur.
-  const parts = (location.hash.slice(1).split("?")[0] || "/").split("/").filter(Boolean);
+  const parts = yolParcalari(location.hash);
   // Kilitli defter (kilit.js): hangi yoldan gelinirse gelinsin (sekme, bağlantı, yan yana, adres) önce kod.
-  const istenen = parts[0] === "s" ? [parts[1], parts[2]] : parts[0] === "n" ? [parts[1]] : [];
+  const istenen = adrestekiDefterler(parts);
+  // Kütüphaneye dönülünce açılmış kilitler kapanır: rafta kilitli görünen defter kodsuz açılmasın.
+  if (!istenen.length) kilitleriKapat();
   for (const id of istenen) {
     const n = id && store.notebook(id);
     if (!n || kilitAcikMi(n)) continue;
@@ -59,11 +79,51 @@ async function route() {
   window.scrollTo(0, 0);
   current = kur();
   gosterilenHash = location.hash || "#/";
+  // Yeni ekran kilit denetiminden geçti: arka plandan dönüşteki perde artık gereksiz.
+  perdeKaldir();
+}
+
+// ---------- arka plandan dönüşte kilit ----------
+// Uygulama arka plana gidince bütün kilitler kapanır. Ekrandaki defter kilitliyse içerik hemen
+// opak bir perdeyle örtülür (iPad'in uygulama değiştiricisindeki görüntüde de görünmesin);
+// geri dönülünce kod sorulur. Vazgeç kütüphaneye götürür.
+let perde = null;
+let perdeSoruluyor = false;
+
+function ekrandakiKilitliler() {
+  if (!current) return [];
+  return adrestekiDefterler(yolParcalari(gosterilenHash)).map((id) => id && store.notebook(id)).filter((n) => n && kilitli(n));
+}
+
+function perdeKaldir() {
+  if (perde) { perde.remove(); perde = null; }
+}
+
+function arkaPlanaGitti() {
+  store.flush();
+  const kilitliler = ekrandakiKilitliler();
+  kilitleriKapat();
+  if (!kilitliler.length || perde) return;
+  perde = h("div", { class: "kilit-perde", "aria-hidden": "true" }, h("span", { class: "kilit-perde-simge" }, svgIcon("lock", 30)));
+  document.body.append(perde);
+}
+
+async function onPlanaGeldi() {
+  if (!perde || perdeSoruluyor) return;
+  perdeSoruluyor = true;
+  try {
+    for (const n of ekrandakiKilitliler()) {
+      if (kilitAcikMi(n)) continue;
+      if (!(await kilitAc(n))) { location.hash = "#/"; return; }   // perde kütüphane kurulunca kalkar
+    }
+    perdeKaldir();
+  } finally { perdeSoruluyor = false; }
 }
 
 window.addEventListener("hashchange", route);
-window.addEventListener("pagehide", () => { store.flush(); });
-document.addEventListener("visibilitychange", () => { if (document.hidden) store.flush(); });
+window.addEventListener("pagehide", arkaPlanaGitti);
+window.addEventListener("pageshow", () => { if (!document.hidden) onPlanaGeldi(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden) arkaPlanaGitti(); else onPlanaGeldi(); });
 store.addEventListener("error", (e) => toast(e.detail));
 
 /** Tarayıcıda mı (http/https), yoksa App Store kabuğunda (Capacitor) mı çalışıyoruz? */

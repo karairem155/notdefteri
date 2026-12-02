@@ -40,7 +40,7 @@ export function renderSettings(root) {
             "Kütüphanede deftere basılı tut → Kilitle. Kilitli defter açılırken 4–6 haneli kod sorar; rafta kapağın altındaki sayfa, aramada yazıları, \"Kaldığın yerden devam\"da sayfası görünmez."),
           h("div", { class: "note kilit-aciklama" },
             h("b", {}, "Bu gerçek şifreleme değil, yalnız bir gizlilik kapağı. "),
-            "Defterin içeriği bu cihazda ve yedek dosyasında şifresiz durur; cihaza erişen biri tarayıcı araçlarıyla ya da yedek dosyasından okuyabilir. Kodun kendisi saklanmaz, yalnız tuzlu özeti (PBKDF2-SHA256) saklanır."),
+            "Defterin içeriği bu cihazda ve yedek dosyasında şifresiz durur; cihaza erişen biri tarayıcı araçlarıyla ya da yedek dosyasından okuyabilir. Kod cihazda saklanmaz, yalnız doğrulama için karıştırılmış hâli tutulur."),
           h("div", { class: "note kilit-aciklama" },
             "Kodu unutursan kilidi açmanın yolu yok: tek çare, defteri kilitlemeden önce alınmış bir yedeği geri yüklemek. Yedekten geri yüklenen defterin kilidi korunur.")))
       ),

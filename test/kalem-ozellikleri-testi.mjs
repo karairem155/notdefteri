@@ -84,7 +84,27 @@ kontrol("eğim bilgisi yoksa null", egimAcisi({}) === null && egimAcisi({ altitu
 kontrol("round 4. elemanı (eğim) koruyor", JSON.stringify(__ic.round([1.234, 5.678, 0.456, 0.3049])) === "[1.2,5.7,0.46,0.3]");
 kontrol("round eğimsiz noktada 3 eleman", __ic.round([1, 2, 0.5]).length === 3);
 kontrol("el yazısı açısında (50°) gölge yok", __ic.golgeOrani(50 * Math.PI / 180) === 0);
-kontrol("0.3 rad'da güçlü gölge", __ic.golgeOrani(0.3) > 0.8, __ic.golgeOrani(0.3).toFixed(2));
+kontrol("0.3 rad'da güçlü gölge", __ic.golgeOrani(0.3) >= 0.75, __ic.golgeOrani(0.3).toFixed(2));
+kontrol("yatık yazış (32°) gölgelemiyor", __ic.golgeOrani(32 * Math.PI / 180) === 0);
+{
+  // Yatık kurşunla bir eskizin üstünü taramak karalama sayılıp eskizi silmemeli.
+  const daire = { id: "daire", tool: "pencil", width: 2.4, points: Array.from({ length: 60 }, (_, i) => { const a = i / 59 * Math.PI * 2; return [300 + Math.cos(a) * 50, 300 + Math.sin(a) * 50, 0.5]; }) };
+  const tarama = [];
+  for (let k = 0; k < 10; k++) { const y = 260 + k * 8; for (let i = 0; i <= 10; i++) tarama.push([k % 2 ? 350 - i * 10 : 250 + i * 10, y, 0.4, 0.3]); }
+  const duz = tarama.map((p) => p.slice(0, 3));
+  kontrol("aynı zikzak eğimsiz kurşunla karalama sayılıyor (algılayıcı çalışıyor)", __ic.karalamaMi(duz, 2.4) === true);
+  const sayfa = { size: { w: 600, h: 800 }, strokes: [daire] };
+  let sildi = 0;
+  const ink = new InkCanvas(tuval(), sayfa, { gecmis: { undo: [], redo: [] }, karalamaSilme: () => true, onKaralamaSildi: (n) => { sildi = n; } });
+  ink.live = { id: "golge", tool: "pencil", color: "#333", width: 2.4, points: tarama };
+  ink.finishLive();
+  kontrol("eğimle gölgeleme alttaki eskizi silmiyor", sildi === 0 && sayfa.strokes.length === 2, sayfa.strokes.map((s) => s.id).join(","));
+  const sayfa2 = { size: { w: 600, h: 800 }, strokes: [structuredClone(daire)] };
+  const ink2 = new InkCanvas(tuval(), sayfa2, { gecmis: { undo: [], redo: [] }, karalamaSilme: () => true });
+  ink2.live = { id: "karala", tool: "pencil", color: "#333", width: 2.4, points: duz };
+  ink2.finishLive();
+  kontrol("eğimsiz kurşunla karalama hâlâ siliyor", sayfa2.strokes.length === 0, sayfa2.strokes.map((s) => s.id).join(",") || "boş");
+}
 
 const egimli = (a) => ({ tool: "pencil", color: "#3a3d44", width: 2.4, points: Array.from({ length: 30 }, (_, i) => [100 + i * 6, 300, 0.5, a]) });
 {
@@ -141,24 +161,66 @@ kontrol("gidip gelen düz çizgi → öneri yok", halkaIcindekiler({ id: "h", po
 kontrol("daire karalama sayılmıyor (silmez)", __ic.karalamaMi(halka(297, 300, 80), 2) === false);
 
 {
-  // Seç'e dokunulunca: halka sayfadan kalkar, Geri Al'da görünmez, kelime seçilir.
-  globalThis.document = { createElement: () => ({ style: {}, setAttribute() {}, addEventListener() {}, remove() { this.kaldirildi = true; } }) };
+  // Seç'e dokunulunca: halka sayfadan kalkar (ayrı Geri Al adımı), kelime seçilir.
+  const dugmeler = [];
+  globalThis.document = { createElement: () => { const el = { style: {}, dinle: {}, setAttribute() {}, setPointerCapture() {},
+    addEventListener(ad, f) { this.dinle[ad] = f; }, remove() { this.kaldirildi = true; } }; dugmeler.push(el); return el; } };
   const sayfa = { size: { w: 600, h: 800 }, strokes: [structuredClone(kelime)] };
   const gecmis = { undo: [], redo: [] };
   let secim = null, degisim = 0;
   const t = tuval();
   t.parentElement = { append(el) { this.son = el; } };
+  t.setPointerCapture = () => {};
+  t.releasePointerCapture = () => {};
   const ink = new InkCanvas(t, sayfa, { gecmis, daireSecim: () => true, onSelection: (b) => { secim = b; }, onChange: () => { degisim++; },
-    getTool: () => ({ tool: "pen", color: "#000", width: 2 }), toPageCoords: () => ({ x: 10, y: 10 }) });
+    getTool: () => ({ tool: "pen", color: "#000", width: 2 }), toPageCoords: (e) => ({ x: e.clientX, y: e.clientY }) });
+  const olay = (id, x, y, ek = {}) => ({ pointerType: "pen", pointerId: id, buttons: 1, button: 0, pressure: 0.5, clientX: x, clientY: y, timeStamp: 0,
+    preventDefault() {}, stopPropagation() {}, ...ek });
   const oncekiGeriAl = gecmis.undo.length;
   ink.live = { id: "halka1", tool: "pen", color: "#000", width: 2, points: halka(297, 300, 80) };
   ink.finishLive();
-  kontrol("halka normal mürekkep olarak kaydedildi, Seç önerildi", sayfa.strokes.length === 2 && !!ink.halka && !!t.parentElement.son, `çizgi ${sayfa.strokes.length}`);
-  ink.halkaSec();
-  kontrol("Seç: halka silindi, kelime seçildi", sayfa.strokes.length === 1 && ink.selection && ink.selection.ids.has("kel") && !!secim);
-  kontrol("Seç: geri al yığını halkadan önceki gibi", gecmis.undo.length === oncekiGeriAl, `${oncekiGeriAl} → ${gecmis.undo.length}`);
-  kontrol("Seç: düğme kaldırıldı", t.parentElement.son.kaldirildi === true && !ink.halka);
+  const d1 = t.parentElement.son;
+  kontrol("halka normal mürekkep olarak kaydedildi, Seç önerildi", sayfa.strokes.length === 2 && !!ink.halka && !!d1, `çizgi ${sayfa.strokes.length}`);
+  const dx = parseFloat(d1.style.left), dy = parseFloat(d1.style.top);
+  const hk = { x0: 217, x1: 377, y0: 244, y1: 356 };
+  kontrol("düğme halkanın dışında (mürekkebi örtmüyor)", dx + 60 <= hk.x0 || dx >= hk.x1 || dy + 34 <= hk.y0 || dy >= hk.y1, `sol ${dx.toFixed(0)}, üst ${dy.toFixed(0)}`);
+  d1.dinle.pointerdown(olay(5, dx + 20, dy + 10));
+  kontrol("düğmeye inmek tek başına seçmiyor (pointerdown'da çalışmıyor)", !ink.selection && sayfa.strokes.length === 2 && !!ink.halka);
+  d1.dinle.pointerup(olay(5, dx + 21, dy + 11, { buttons: 0 }));
+  kontrol("yerinde dokunup kaldırınca: halka silindi, kelime seçildi", sayfa.strokes.length === 1 && ink.selection && ink.selection.ids.has("kel") && !!secim);
+  kontrol("Seç ayrı Geri Al adımı (halka adımı yerinde)", gecmis.undo.length === oncekiGeriAl + 2, `${oncekiGeriAl} → ${gecmis.undo.length}`);
+  kontrol("Seç: düğme kaldırıldı", d1.kaldirildi === true && !ink.halka);
+  ink.undo();
+  kontrol("1. Geri Al: halka geri geldi, seçim bırakıldı", sayfa.strokes.some((s) => s.id === "halka1") && !ink.selection);
+  ink.undo();
+  kontrol("2. Geri Al: halka kalktı", sayfa.strokes.length === 1 && sayfa.strokes[0].id === "kel");
+  ink.redo(); ink.redo();
+  kontrol("İleri Al ×2: seçim sonrası hâl (halka yok)", sayfa.strokes.length === 1);
+  ink.halkaSecimi = false; ink.selection = null;
+
+  // Kalem düğmenin üstüne inip kayarsa: düğme kapanır, çizgi yutulmaz.
+  ink.live = { id: "halkaK", tool: "pen", color: "#000", width: 2, points: halka(297, 300, 80) };
+  ink.finishLive();
+  const d2 = t.parentElement.son;
+  const kx = parseFloat(d2.style.left) + 20, ky = parseFloat(d2.style.top) + 10;
+  const cizgiOnce = sayfa.strokes.length;
+  d2.dinle.pointerdown(olay(6, kx, ky));
+  d2.dinle.pointermove(olay(6, kx + 3, ky + 1));
+  kontrol("küçük kıpırtı (3 px) düğmeyi kapatmıyor", !!ink.halka);
+  d2.dinle.pointermove(olay(6, kx + 30, ky + 4));
+  kontrol("kayınca düğme kapandı, tuvalde çizgi başladı", !ink.halka && d2.kaldirildi === true && ink.activePointer === 6 && !!ink.live);
+  for (let i = 1; i <= 10; i++) ink.onMove(olay(6, kx + 30 + i * 6, ky + 4));
+  ink.onUp(olay(6, kx + 90, ky + 4, { buttons: 0 }));
+  const yeni = sayfa.strokes[sayfa.strokes.length - 1];
+  kontrol("çizgi kaydedildi, düğmeye indiği noktadan başlıyor, seçim yok", sayfa.strokes.length === cizgiOnce + 1 && Math.abs(yeni.points[0][0] - kx) < 0.2 && !ink.selection,
+    `${yeni.points.length} nokta, ilk x ${yeni.points[0][0]} (iniş ${kx.toFixed(1)})`);
+  sayfa.strokes = sayfa.strokes.filter((s) => s.id === "kel");
+  ink.options.toPageCoords = () => ({ x: 10, y: 10 });
+
   // Seçimin dışına kalemle dokunmak yalnız seçimi bırakır, çizgi başlatmaz.
+  ink.live = { id: "halkaS", tool: "pen", color: "#000", width: 2, points: halka(297, 300, 80) };
+  ink.finishLive();
+  ink.halkaSec();
   ink.onDown({ pointerType: "pen", pointerId: 3, buttons: 1, preventDefault() {}, clientX: 0, clientY: 0 });
   kontrol("dışarı dokunuş seçimi bırakıyor, çizim başlamıyor", !ink.selection && ink.activePointer === null && !ink.live);
 

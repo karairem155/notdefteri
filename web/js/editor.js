@@ -16,7 +16,8 @@ import { exportPanel } from "./export.js";
 import { openStickerMaker } from "./stickermaker.js";
 import { ceviriGoster, ceviriKartiKapat, cevir, hedefDil, DILLER } from "./ceviri.js";
 import { openNotebookSearch } from "./arama.js";
-import { navigate } from "./app.js";
+import { navigate, adresYaz } from "./app.js";
+import { kilitAcikMi, kilitAc } from "./kilit.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -422,7 +423,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       onSelect: () => { if (o.id !== notebookId) { flushInk(); navigate(`#/n/${o.id}/p/${o.pageId}`); } }
     }));
     actions.push({ title: "Başka defter aç…", onSelect: () => { flushInk(); navigate("#/"); } });
-    if (list.length > 1) actions.push({ title: "Listeyi temizle", destructive: true, onSelect: () => sessionStorage.setItem("notdefteri.open", JSON.stringify([{ id: notebookId, pageId: selectedPageId }])) });
+    if (list.length > 1) actions.push({ title: "Listeyi temizle", destructive: true, onSelect: () => { acikListeyiYaz([{ id: notebookId, pageId: selectedPageId }]); renderDefterSekmeleri(); } });
     actionSheet("Açık defterler", actions);
   }
 
@@ -435,9 +436,19 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     return openNotebooks().filter((o) => { const n = store.notebook(o.id); return n && !n.isTrashed; });
   }
 
+  function acikListeyiYaz(liste) {
+    try { sessionStorage.setItem("notdefteri.open", JSON.stringify(liste)); } catch (_) { /* özel kip */ }
+  }
+
+  // Şerit store "change"de de yeniden çiziliyor (ad değişti, defter çöpe atıldı): her mürekkep kaydı da
+  // "change" olduğu için yalnız görünen bir şey değiştiyse (imza) kurulur.
+  let sekmeImzasi = null;
   function renderDefterSekmeleri() {
     const liste = acikDefterler();
     const goster = !bolme && store.settings.defterSekmeleri !== false && liste.length > 1;
+    const imza = JSON.stringify([goster, notebookId, liste.map((o) => { const n = store.notebook(o.id); return [o.id, n.title, (n.cover && n.cover.color) || n.coverColor || ""]; })]);
+    if (imza === sekmeImzasi) return;
+    sekmeImzasi = imza;
     sekmeSeridi.hidden = !goster;
     if (!goster) { sekmeSeridi.replaceChildren(); return; }
     sekmeSeridi.replaceChildren(
@@ -466,15 +477,19 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     navigate(`#/n/${o.id}` + (sayfa && n.pages.some((p) => p.id === sayfa) ? `/p/${sayfa}` : ""));
   }
 
-  function defterSekmesiniKapat(id) {
+  async function defterSekmesiniKapat(id) {
     const liste = acikDefterler();
     const i = liste.findIndex((o) => o.id === id);
     const kalan = liste.filter((o) => o.id !== id);
-    try { sessionStorage.setItem("notdefteri.open", JSON.stringify(kalan)); } catch (_) { /* özel kip */ }
-    if (id !== notebookId) { renderDefterSekmeleri(); return; }
+    if (id !== notebookId) { acikListeyiYaz(kalan); renderDefterSekmeleri(); return; }
     // Açık olan kapatıldı: Chrome gibi yanındakine (yoksa kütüphaneye).
     const komsu = kalan[Math.min(Math.max(i, 0), kalan.length - 1)];
-    if (komsu) defterSekmesineGec(komsu); else kapatVeCik();
+    if (!komsu) { acikListeyiYaz(kalan); kapatVeCik(); return; }
+    // Komşu kilitliyse kod sekme listeden düşmeden önce sorulur: Vazgeç'te açık defter sekmesiyle yerinde kalır.
+    const kn = store.notebook(komsu.id);
+    if (kn && !kilitAcikMi(kn) && !(await kilitAc(kn))) { sekmeImzasi = null; renderDefterSekmeleri(); return; }
+    acikListeyiYaz(kalan);
+    defterSekmesineGec(komsu);
   }
 
   function defterSekmesiEkle() {
@@ -549,7 +564,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     sonSayfaYaz(notebookId, id);
     if (ruler) { const p = pages().find((x) => x.id === id); if (p) { ruler.x = Math.min(ruler.x, p.size.w - 40); ruler.y = Math.min(ruler.y, p.size.h - 40); } }
     renderStage();
-    if (!bolme) history.replaceState(null, "", `#/n/${notebookId}/p/${id}`);
+    if (!bolme) adresYaz(`#/n/${notebookId}/p/${id}`);
   }
 
   // ---------- sayfa sekmeleri ----------
@@ -958,7 +973,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     inks.set(page.id, ink);
     canvas.addEventListener("pointerdown", () => {
       activeInk = ink;
-      if (selectedPageId !== page.id) { selectedPageId = page.id; history.replaceState(null, "", `#/n/${notebookId}/p/${page.id}`); }
+      if (selectedPageId !== page.id) { selectedPageId = page.id; adresYaz(`#/n/${notebookId}/p/${page.id}`); }
       renderTopbar();
     });
     // Çift sayfada örtü/nesne katmanına dokununca da o sayfa "seçili" olur (post-it oraya gider).
@@ -990,19 +1005,25 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     const box = h("div", { class: "selection-box" });
     placeItem(box, item);
     let editing = false;
+    // Mürekkebe bağlı bağlantılar seçimle birlikte taşınır (aynı Geri Al adımında: beginSelectionEdit
+    // nesneleri de anlığa alıyor, bağlantılar ondan sonra yerinde değişiyor).
+    const baglar = secimBaglantilari(ink).map((o) => ({ o, rect: { ...o.rect }, rotation: o.rotation || 0 }));
     makeTransformable(box, item, stack, page, () => {
       ink.commit();
       editing = false;
+      if (baglar.length) nesneKatmaniniYenile(page);
       renderSelection(stack, page, ink.selectionBounds());
     }, null, (rect, rotation) => {
       if (!editing) { ink.beginSelectionEdit(); editing = true; }
-      ink.applySelectionTransform({
+      const donusum = {
         dx: (rect.x + rect.w / 2) - (start.rect.x + start.rect.w / 2),
         dy: (rect.y + rect.h / 2) - (start.rect.y + start.rect.h / 2),
         scale: rect.w / start.rect.w,
         rotate: rotation,
         center: { x: start.rect.x + start.rect.w / 2, y: start.rect.y + start.rect.h / 2 }
-      });
+      };
+      ink.applySelectionTransform(donusum);
+      for (const b of baglar) baglantiyiDonustur(b, donusum);
     });
     addHandles(box);
     layer.append(box, selectionBar(ink, stack, page, bounds, kementtekiler));
@@ -1026,16 +1047,76 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
   }
 
   function selectionActions(ink) {
+    // Bağlantılar panoya çizgilerle birlikte girer (Yapıştır çizgilerle aynı kaydırmayla koyar).
+    const kopyala = () => { clipboard.strokes = ink.selectedStrokes().map((s) => structuredClone(s)); clipboard.objects = secimBaglantilari(ink).map((o) => structuredClone(o)); };
     return {
-      copy: () => { clipboard.strokes = ink.selectedStrokes().map((s) => structuredClone(s)); clipboard.objects = []; toast("Kopyalandı: sayfada parmağını basılı tut, Yapıştır çıkar"); renderBench(); },
-      duplicate: () => ink.duplicateSelection(),
-      cut: () => { clipboard.strokes = ink.selectedStrokes().map((s) => structuredClone(s)); clipboard.objects = []; ink.deleteSelection(); toast("Kesildi; Yapıştır ile başka yere koy"); renderBench(); },
+      copy: () => { kopyala(); toast("Kopyalandı: sayfada parmağını basılı tut, Yapıştır çıkar"); renderBench(); },
+      duplicate: () => {
+        const baglar = secimBaglantilari(ink);
+        ink.duplicateSelection();
+        if (!baglar.length) return;
+        baglantilariEkle(ink.page, baglar, 24, 24);
+        // Seçim çubuğu kopyalar eklenmeden kuruldu: kopyanın bağlantıları da taşınsın diye yeniden kur.
+        const st = stackFor(ink.page.id);
+        if (st && st._layers) renderSelection(st, ink.page, ink.selectionBounds());
+      },
+      cut: () => { kopyala(); secimiSil(ink); toast("Kesildi; Yapıştır ile başka yere koy"); renderBench(); },
       recolor: (hex) => ink.recolorSelection(hex),
       front: () => { ink.bringSelectionFront(); toast("Öne alındı"); },
       back: () => { ink.sendSelectionBack(); toast("Arkaya gönderildi"); },
       duzenle: () => openYaziPanel(ink),
-      remove: () => ink.deleteSelection()
+      remove: () => secimiSil(ink)
     };
+  }
+
+  // ---------- mürekkebe bağlı bağlantılar ----------
+  // kementBaglantisi seçimin kutusunu kaplayan görünmez "link" nesnesi ekliyor. Mürekkep kementle
+  // taşınınca / silinince / kopyalanınca bağlantı geride kalıyordu. Kutusu seçimin kutusunun içinde
+  // kalan bağlantı mürekkebe ait sayılır. Değişiklik ink'in kendi adımından SONRA yapılıyor: o adım
+  // nesneleri de anlığa aldığı için Geri Al ikisini birlikte geri getirir (tek adım).
+
+  function secimBaglantilari(ink) {
+    const b = ink.selectionBounds();
+    const page = ink.page;
+    if (!b || !page || !page.objects) return [];
+    // Bağlantı en az 24×24 kuruluyor (kementBaglantisi): küçük seçimde kutu sağa/aşağı taşar.
+    const pay = 6;
+    const x1 = b.x + Math.max(24, b.w), y1 = b.y + Math.max(24, b.h);
+    return page.objects.filter((o) => o.kind === "link" && o.rect &&
+      o.rect.x >= b.x - pay && o.rect.y >= b.y - pay && o.rect.x + o.rect.w <= x1 + pay && o.rect.y + o.rect.h <= y1 + pay);
+  }
+
+  /** Taşı / büyüt / döndür: bağlantının merkezi seçimle aynı dönüşümden geçer, boyu ölçekle büyür. */
+  function baglantiyiDonustur(b, { dx, dy, scale, rotate, center }) {
+    const rad = rotate * Math.PI / 180;
+    const px = (b.rect.x + b.rect.w / 2 - center.x) * scale, py = (b.rect.y + b.rect.h / 2 - center.y) * scale;
+    const cx = px * Math.cos(rad) - py * Math.sin(rad) + center.x + dx;
+    const cy = px * Math.sin(rad) + py * Math.cos(rad) + center.y + dy;
+    const w = b.rect.w * scale, h = b.rect.h * scale;
+    b.o.rect = { x: cx - w / 2, y: cy - h / 2, w, h };
+    b.o.rotation = b.rotation + rotate;
+  }
+
+  /** Seçimi (mürekkep + bağlı bağlantılar) siler; tek Geri Al adımı. */
+  function secimiSil(ink) {
+    const ids = new Set(secimBaglantilari(ink).map((o) => o.id));
+    ink.deleteSelection();
+    if (!ids.size) return;
+    store.updatePage(notebookId, ink.page.id, (p) => { p.objects = p.objects.filter((o) => !ids.has(o.id)); });
+    nesneKatmaniniYenile(ink.page);
+  }
+
+  /** Bağlantıların kopyalarını kaydırarak ekler (Çoğalt / Yapıştır); adımı çağıran açmış olmalı. */
+  function baglantilariEkle(page, baglar, dx, dy) {
+    const kopyalar = baglar.map((o) => {
+      const c = structuredClone(o);
+      c.id = uid(); delete c.grup; delete c.kilitli;
+      c.rect = { ...o.rect, x: o.rect.x + dx, y: o.rect.y + dy };
+      c.z = maxZ(page) + 1;
+      return c;
+    });
+    store.updatePage(notebookId, page.id, (p) => { (p.objects || (p.objects = [])).push(...kopyalar); });
+    nesneKatmaniniYenile(page);
   }
 
   /** Kementin içinde (merkezi çokgende) kalan nesneler: yalnız sayfanın kendi nesneleri. */
@@ -1093,7 +1174,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       store.updatePage(notebookId, page.id, (p) => { p.objects.push(object); });
       ink.clearSelection();
       nesneKatmaniniYenile(page);
-      toast("Bağlantı eklendi: rozete dokun (parmakla alanın kendisine de)");
+      toast("Bağlantı eklendi. Mavi işarete dokununca açılır.");
     });
   }
 
@@ -1253,6 +1334,9 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     if (!cozum) { toast("Seçimde düzenlenecek el yazısı yok"); return; }
     // Seçim kutusu eski yerini gösterir: önizleme sırasında gizle, bitince yeniden kur.
     if (stack && stack._layers) stack._layers.selectLayer.replaceChildren();
+    // Mürekkebe bağlı bağlantılar yazının yeni kutusuna taşınır (önizleme sayfaya dokunmadığından önce ölçülür).
+    const onceKutu = ink.selectionBounds();
+    const baglar = secimBaglantilari(ink).map((o) => ({ o, rect: { ...o.rect } }));
     let bitti = false;
     const el = yaziPanel({
       close: () => closePopover(),
@@ -1260,7 +1344,21 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       satirSayisi: cozum.satirlar.length,
       cizgi: sayfaCizgisi(page),
       onizle: (ayar) => ink.yaziDuzenleOnizle(ayar),
-      uygula: () => { bitti = true; ink.yaziDuzenleUygula(); closePopover(); }
+      uygula: () => {
+        bitti = true;
+        ink.yaziDuzenleUygula();
+        const sonraKutu = ink.selectionBounds();
+        if (baglar.length && onceKutu && sonraKutu) {
+          // Eski kutudan yeni kutuya oranla eşlenir (yaziDuzenleUygula'nın adımında: Geri Al tek adım).
+          const kx = sonraKutu.w / Math.max(1, onceKutu.w), ky = sonraKutu.h / Math.max(1, onceKutu.h);
+          for (const { o, rect } of baglar) {
+            o.rect = { x: sonraKutu.x + (rect.x - onceKutu.x) * kx, y: sonraKutu.y + (rect.y - onceKutu.y) * ky, w: Math.max(24, rect.w * kx), h: Math.max(24, rect.h * ky) };
+          }
+          store.mutate(notebookId, () => {});
+          nesneKatmaniniYenile(page);
+        }
+        closePopover();
+      }
     });
     // Kapanış işi panel takılmadan önce bağlanıyor: arada bir hata olsa da önizleme ekranda kalmasın.
     el._onClose = () => {
@@ -1790,6 +1888,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       const grupta = !!(seciliGrup && object.grup === seciliGrup && object.id !== selectedObjectId);
       const el = h("div", { class: `placed ${object.kind}` + (object.kind === "postit" && object.style ? " " + object.style : "") + (object.id === selectedObjectId ? " selected" : "") + (object.id === editingTextId ? " editing" : "") + (object.kilitli ? " kilitli" : "") + (grupta ? " grupta" : ""), style: { "--tint": object.tint || "#FFE566" } });
       el.dataset.obj = object.id;
+      if (object.kind === "postit") { if (object.cevirX) el.classList.add("cevir-x"); if (object.cevirY) el.classList.add("cevir-y"); }
       const gr = grupHareketi(object, owner);
       if (object.baglanti && baglantiKatmani && menuBurada(object, dx, page)) baglantiKatmani.append(baglantiRozeti(object, dx));
       if (object.kind === "tape") {
@@ -2079,8 +2178,9 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     el.style.top = item.rect.y + "px";
     el.style.width = item.rect.w + "px";
     el.style.height = item.rect.h + "px";
-    // Post-it çevrilince bütünüyle aynalanır (kıvrık köşe de); fotoğraf/çıkartmada yalnız görsel (renderObjects).
-    el.style.transform = `rotate(${item.rotation || 0}deg)` + (item.kind === "postit" && (item.cevirX || item.cevirY) ? ` scale(${item.cevirX ? -1 : 1}, ${item.cevirY ? -1 : 1})` : "");
+    // Çevirme öğeye uygulanmaz: post-it'te yalnız zemin (CSS .cevir-x/.cevir-y), fotoğraf/çıkartmada görsel
+    // (renderObjects). Öğe aynalansaydı üstündeki tutamaklar ve kilit simgesi de ters dönerdi.
+    el.style.transform = `rotate(${item.rotation || 0}deg)`;
   }
 
   /**
@@ -2604,6 +2704,8 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
   /** Panodaki çizgileri/nesneleri seçili sayfanın ortasına yapıştırır. */
   /** konum: { page, x, y } verilirse kopya o noktaya ortalanır (basılı tutup Yapıştır). */
   function pasteClipboard(konum = null) {
+    // Kalem kutusundaki Yapıştır düğmesi (onTap) olay nesnesini veriyor: konum sanılıp yapıştırma sessizce düşüyordu.
+    if (konum && !konum.page) konum = null;
     const page = konum ? konum.page : selectedPage();
     if (clipboard.strokes.length) {
       const ink = inks.get(page.id);
@@ -2619,6 +2721,9 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       ink.selection = { ids: new Set(copies.map((c) => c.id)) };
       ink.redraw();
       ink.commit();
+      // Mürekkeple kopyalanan bağlantılar aynı kaydırmayla (aynı Geri Al adımında) gelir.
+      const baglar = clipboard.objects.filter((o) => o.kind === "link");
+      if (baglar.length) baglantilariEkle(page, baglar, dx, dy);
       tool.tool = "lasso";
       renderBench();
       renderSelection(stage.querySelector(`.page-stack[data-page="${page.id}"]`) || [...stage.querySelectorAll(".page-stack")].find((st) => st._pageId === page.id), page, ink.selectionBounds());
@@ -3168,7 +3273,9 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       const pay = 8;
       const dugme = [...stackEl.querySelectorAll(".layer-objects .todo-box, .layer-objects .placed.audio, .layer-objects .placed.audio .ses-hiz")].reverse().find((el) => {
         const r = el.getBoundingClientRect();
-        return e.clientX >= r.left - pay && e.clientX <= r.right + pay && e.clientY >= r.top - pay && e.clientY <= r.bottom + pay;
+        // Hız düğmesinin solunda süre yazısı var: payı oraya taşmasın (süreye dokunmak hızı değiştiriyordu).
+        const sol = el.classList.contains("ses-hiz") ? 0 : pay;
+        return e.clientX >= r.left - sol && e.clientX <= r.right + pay && e.clientY >= r.top - pay && e.clientY <= r.bottom + pay;
       });
       if (dugme) { (dugme.querySelector(".audio-play") || dugme).click(); return; }
     }
@@ -3636,6 +3743,8 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     if (e.detail && e.detail.key === "defterSekmeleri") renderDefterSekmeleri();
   };
   store.addEventListener("settings", onSettings);
+  const onStoreChange = () => renderDefterSekmeleri();
+  store.addEventListener("change", onStoreChange);
   function aramaAc() {
     flushInk();
     closePopover();
@@ -3681,6 +3790,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       resizeObserver.disconnect();
       kutuGozlemci.disconnect();
       store.removeEventListener("settings", onSettings);
+      store.removeEventListener("change", onStoreChange);
       window.removeEventListener("keydown", onKey);
       document.removeEventListener("keydown", odakTusu);
       document.removeEventListener("selectionchange", onSecimDegisti);

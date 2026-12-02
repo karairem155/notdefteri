@@ -10,7 +10,7 @@ import { exportBackup, importBackup } from "./backup.js";
 import { shrinkImage } from "./addpage.js";
 import { pdfPageSizes } from "./paper.js";
 import { navigate } from "./app.js";
-import { kilitli, kilitAcikMi, kilitAc, kilitKur, kilitKaldir, simdiKilitle } from "./kilit.js";
+import { kilitli, kilitAcikMi, kilitAc, kilitKur, kilitKaldir, simdiKilitle, kodIste } from "./kilit.js";
 import { renderBackground } from "./paper.js";
 import { renderStrokesToDataURL } from "./ink.js";
 
@@ -628,7 +628,7 @@ export function renderLibrary(root) {
       bar.append(
         iconButton("more", "Defter işlemleri", () => notebookMenu(notebook)),
         iconButton("page", "Sayfaları yelpazede gör", () => navigate(`#/n/${notebook.id}/fan`)),
-        iconButton("trash", "Çöpe at", () => confirmDialog("Defter çöpe atılsın mı?", `"${notebook.title}" çöp kutusuna taşınır; oradan geri alınabilir.`, "Çöpe At", () => store.mutate(notebook.id, (n) => { n.isTrashed = true; })))
+        iconButton("trash", "Çöpe at", () => copeAt(notebook))
       );
     } else if (notebook && showingTrash) {
       bar.append(
@@ -846,15 +846,23 @@ export function renderLibrary(root) {
       notebook.backCover && notebook.backCover.imageAsset && { title: "Arka Kapağı Konumla", onSelect: () => openCoverFit(notebook.id, "backCover") },
       { title: "Klasöre Taşı", onSelect: () => moveToFolderMenu(notebook) },
       // Kilitliyse önce kod: eski sürümler kilitsiz içeriği gösterebilir.
-      { title: "Sürüm Geçmişi", onSelect: async () => { if (await kilitAc(notebook)) surumPenceresi(notebook); } },
+      { title: "Sürüm Geçmişi", onSelect: async () => { if (await kodIste(notebook, "Eski sürümleri görmek için kodu gir.")) surumPenceresi(notebook); } },
       { title: (notebook.etiketler || []).length ? `Etiketler (${notebook.etiketler.length})` : "Etiket Ekle", onSelect: () => etiketPenceresi(notebook) },
       { title: notebook.isFavourite ? "Favoriden Çıkar" : "Favorilere Ekle", onSelect: () => store.mutate(notebook.id, (n) => { n.isFavourite = !n.isFavourite; }) },
       ...(kilitli(notebook)
         ? [kilitAcikMi(notebook) ? { title: "Şimdi Kilitle", onSelect: () => { simdiKilitle(notebook.id); toast("Defter kilitlendi"); render(); } } : null,
           { title: "Kilidi Kaldır", onSelect: () => kilitKaldir(notebook.id) }]
         : [{ title: "Kilitle…", onSelect: () => kilitKur(notebook.id) }]),
-      { title: "Çöpe At", destructive: true, onSelect: () => { store.mutate(notebook.id, (n) => { n.isTrashed = true; }); toast("Çöp kutusuna taşındı"); } }
+      { title: "Çöpe At", destructive: true, onSelect: () => copeAt(notebook, false) }
     ]);
+  }
+
+  /** Çöpe atma: kilitli defterde önce kod (kodsuz atılıp oradan kalıcı silinebiliyordu). */
+  async function copeAt(notebook, onayla = true) {
+    if (!(await kodIste(notebook, "Çöpe atmak için kodu gir."))) return;
+    const at = () => { store.mutate(notebook.id, (n) => { n.isTrashed = true; }); toast("Çöp kutusuna taşındı"); };
+    if (onayla) confirmDialog("Defter çöpe atılsın mı?", `"${notebook.title}" çöp kutusuna taşınır; oradan geri alınabilir.`, "Çöpe At", at);
+    else at();
   }
 
   /** Sürüm geçmişi: kopyalar listesi; kopya olarak aç ya da o hâline dön. */
@@ -948,7 +956,10 @@ export function renderLibrary(root) {
   function trashMenu(notebook) {
     actionSheet(notebook.title, [
       { title: "Geri Al", onSelect: () => store.mutate(notebook.id, (n) => { n.isTrashed = false; }) },
-      { title: "Kalıcı Olarak Sil", destructive: true, onSelect: () => confirmDialog("Bu defter kalıcı olarak silinsin mi?", "Bu işlem geri alınamaz. Saklamak istiyorsan önce yedek al.", "Kalıcı Olarak Sil", () => store.permanentlyDelete(notebook.id)) }
+      { title: "Kalıcı Olarak Sil", destructive: true, onSelect: async () => {
+        if (!(await kodIste(notebook, "Kalıcı olarak silmek için kodu gir."))) return;
+        confirmDialog("Bu defter kalıcı olarak silinsin mi?", "Bu işlem geri alınamaz. Saklamak istiyorsan önce yedek al.", "Kalıcı Olarak Sil", () => store.permanentlyDelete(notebook.id));
+      } }
     ]);
   }
 
