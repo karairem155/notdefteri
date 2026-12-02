@@ -540,4 +540,111 @@ html[data-masa] .bench .kk-gizli .bench-peek { width: 44px; height: 36px; backgr
 .cover-mark.revealed .frost-inner, .cover-mark.revealed .frost-tint { opacity: 0; }
 .cover-mark .frost-inner, .cover-mark .frost-tint { transition: opacity 0.2s ease; }
 
-    if (e.target.closest(".cover-mark, .todo-box, .placed.audio, .placed.check, .placed.table.yaziyor, .tablo-cubuk, .ruler, .layer-select > *, .baglanti-rozet")) return;
+/* ===== Defter sekmeleri (2 Ara): Chrome sekmesi gibi açık defterler, üst çubuğun altında =====
+   editor.js renderDefterSekmeleri. Tek defter açıkken, odak modunda ve yan yana bölmede gizli. */
+.defter-sekmeleri { flex: none; display: flex; align-items: flex-end; gap: 2px; height: 36px; padding: 4px calc(env(safe-area-inset-right, 0px) + 12px) 0 calc(env(safe-area-inset-left, 0px) + 12px);
+  overflow-x: auto; overflow-y: hidden; scrollbar-width: none; background: rgba(242, 242, 247, 0.92); box-shadow: inset 0 -0.5px 0 rgba(60, 60, 67, 0.18); position: relative; z-index: 4; }
+.defter-sekmeleri::-webkit-scrollbar { display: none; }
+.defter-sekmeleri[hidden] { display: none; }
+.screen-dark.odak .defter-sekmeleri { display: none; }
+.screen-dark:not(.odak):has(> .defter-sekmeleri:not([hidden])) .pomo-hap { top: calc(var(--safe-top, 0px) + 100px); }
+.defter-sekme { position: relative; flex: 0 1 200px; min-width: 88px; height: 32px; display: flex; align-items: center; gap: 7px; padding: 0 4px 0 12px;
+  border-radius: 10px 10px 0 0; color: rgba(60, 60, 67, 0.82); font-size: 13px; font-weight: 500; cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.defter-sekme:not(.etkin):hover, .defter-sekme:not(.etkin):active { background: rgba(118, 118, 128, 0.12); }
+.defter-sekme + .defter-sekme:not(.etkin)::before { content: ""; position: absolute; left: -1px; top: 9px; bottom: 9px; width: 1px; background: rgba(60, 60, 67, 0.2); }
+.defter-sekme.etkin + .defter-sekme::before { display: none; }
+.defter-sekme.etkin { background: #ffffff; color: #1c1c1e; font-weight: 600; box-shadow: 0 -0.5px 0 rgba(60, 60, 67, 0.16), 0.5px 0 0 rgba(60, 60, 67, 0.12), -0.5px 0 0 rgba(60, 60, 67, 0.12); }
+.defter-sekme-renk { flex: none; width: 9px; height: 12px; border-radius: 2px 3px 3px 2px; background: var(--renk, #172a45); box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.15); }
+.defter-sekme-ad { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.defter-sekme-kapat { position: relative; flex: none; width: 24px; height: 24px; border: 0; border-radius: 50%; background: transparent; color: inherit; display: grid; place-items: center; cursor: pointer; opacity: 0.6; }
+.defter-sekme-kapat::after { content: ""; position: absolute; inset: -6px -4px; }
+.defter-sekme-kapat:hover, .defter-sekme-kapat:active { background: rgba(118, 118, 128, 0.18); opacity: 1; }
+.defter-sekme-ekle { flex: none; width: 32px; height: 32px; margin-left: 2px; border: 0; border-radius: 10px; background: transparent; color: var(--p-vurgu, #172a45); display: grid; place-items: center; cursor: pointer; }
+.defter-sekme-ekle:active { background: rgba(118, 118, 128, 0.14); }
+html[data-masa]:not([data-logo]) .defter-sekmeleri { background: rgba(0, 0, 0, 0.18); box-shadow: none; }
+html[data-masa]:not([data-logo]) .defter-sekme { color: rgba(255, 255, 255, 0.75); }
+html[data-masa]:not([data-logo]) .defter-sekme.etkin { background: rgba(255, 255, 255, 0.92); color: #1c1c1e; }
+html[data-masa]:not([data-logo]) .defter-sekme-ekle { color: #fff; }
+
+/* ===== Bağlantılar (2 Ara): rozet çizimin üstünde, kalemle de dokunulur ===== */
+.layer-baglanti { pointer-events: none; }
+.baglanti-rozet { position: absolute; width: 28px; height: 28px; margin: 0; padding: 0; transform: translate(-50%, -50%) scale(calc(1 / var(--sahne-olcek, 1))); border: 2px solid #ffffff; border-radius: 50%;
+  background: #2f6fd6; color: #ffffff; display: grid; place-items: center; cursor: pointer; pointer-events: auto; z-index: 3;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25); touch-action: manipulation; }
+.baglanti-rozet.web { background: #172a45; }
+.baglanti-rozet::after { content: ""; position: absolute; inset: -8px; border-radius: 50%; }
+.baglanti-rozet:active { transform: translate(-50%, -50%) scale(calc(0.92 / var(--sahne-olcek, 1))); }
+.layer-baglanti.editing .baglanti-rozet { pointer-events: none; opacity: 0.55; }
+.placed.link { border-radius: 6px; }
+.layer-objects.editing .placed.link { outline: 1.5px dashed rgba(47, 111, 214, 0.75); outline-offset: 0; background: rgba(47, 111, 214, 0.08); }
+.layer-objects.editing .placed.link.selected { outline: 2px solid #8c85f5; }
+.baglanti-pencere .baglanti-tur { display: flex; width: 100%; margin: 4px 0 14px; }
+.baglanti-pencere .baglanti-tur button { flex: 1; }
+.baglanti-pencere .baglanti-tur button:disabled { opacity: 0.4; }
+.baglanti-govde { display: flex; flex-direction: column; gap: 10px; }
+.baglanti-govde .select { width: 100%; min-height: 44px; }
+
+/* ===== Nesne kilidi ve grubu (2 Ara) ===== */
+.nesne-kilit { position: absolute; top: -13px; right: -13px; width: 26px; height: 26px; border-radius: 50%; background: #172a45; color: #fff; display: grid; place-items: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25); pointer-events: none; }
+.placed.kilitli.selected { outline-style: dashed; }
+.placed.grupta { outline: 1.5px dashed #8c85f5; outline-offset: 3px; }
+.sel-bilgi { padding: 0 8px 0 6px; font-size: 12px; font-weight: 600; opacity: 0.7; white-space: nowrap; }
+html[data-masa="pudra"] .sel-bilgi { color: var(--murekkep); }
+
+/* ===== Ses oynatma hızı (2 Ara) ===== */
+.ses-hiz { flex: none; min-width: 34px; height: 24px; padding: 0 6px; border: 0; border-radius: 999px; background: rgba(23, 42, 69, 0.08); color: #172a45;
+  font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; cursor: pointer; }
+.ses-hiz-cubuk { flex: none; min-width: 44px; height: 30px; padding: 0 8px; border: 0; border-radius: 999px; background: rgba(255, 255, 255, 0.16); color: inherit;
+  font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; cursor: pointer; }
+html[data-cubuk-acik] .ses-hiz-cubuk { background: rgba(23, 42, 69, 0.1); }
+
+/* ===== Defter kilidi (2 Ara): rafta buzlu kapak + kilit rozeti, kod penceresi ===== */
+.kilit-katman { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; border-radius: 4px 10px 10px 4px; pointer-events: none;
+  background: rgba(255, 255, 255, 0.28); -webkit-backdrop-filter: blur(6px) saturate(1.2); backdrop-filter: blur(6px) saturate(1.2); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35); }
+.kilit-rozet { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: #172a45; background: rgba(255, 255, 255, 0.92); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2); }
+.modal-card:has(> .kilit-pencere) { width: min(400px, 100%); }
+.modal-card:has(> .baglanti-pencere) { width: min(440px, 100%); }
+.kilit-pencere { width: 100%; text-align: center; }
+.kilit-pencere .kilit-simge { width: 52px; height: 52px; margin: 0 auto 6px; border-radius: 50%; display: grid; place-items: center; background: rgba(23, 42, 69, 0.08); color: #172a45; }
+.kilit-girdi { display: block; width: 100%; margin: 8px 0 0; text-align: center; font-size: 24px; letter-spacing: 0.4em; font-variant-numeric: tabular-nums; }
+.kilit-ileti { min-height: 18px; margin: 8px 0 0; font-size: 13px; color: #e5352b; }
+.kilit-ileti:empty { min-height: 0; margin: 0; }
+.kilit-not { margin: 8px 0 0; font-size: 13px; color: rgba(60, 60, 67, 0.7); text-align: left; }
+.kilit-not.uyari { color: #9a5b00; }
+.kilit-pencere .dialog-buttons { flex-wrap: wrap; }
+.kilit-pencere .kilit-unuttum { margin-right: auto; font-size: 14px; }
+.kilit-aciklama + .kilit-aciklama { margin-top: 8px; }
+/* Arka plandan dönüşte kilitli defterin üstündeki opak perde (app.js); kod penceresi onun üstünde. */
+.kilit-perde { position: fixed; inset: 0; z-index: 2000; display: grid; place-items: center; background: #f2f2f7; color: #172a45; }
+.kilit-perde-simge { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: rgba(23, 42, 69, 0.08); }
+.modal-backdrop.kilit-ustte { z-index: 2001; }
+
+/* ---------- Tablo nesnesi (tablo.js) ---------- */
+/* Ölçüler tablo.js'teki tuval çizimiyle aynı: dolgu 4/6, satır aralığı 1,3, sistem yazısı. */
+.placed.table .tablo-izgara { display: grid; width: 100%; height: 100%; box-sizing: border-box; border: 1px solid var(--tbl-border); background: rgba(255, 255, 255, 0.92); }
+.placed.table .tablo-hucre { box-sizing: border-box; min-width: 0; min-height: 0; overflow: hidden; padding: 4px 6px; border-right: 1px solid var(--tbl-border); border-bottom: 1px solid var(--tbl-border); color: var(--tbl-color); font-family: -apple-system, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; font-size: var(--tbl-size); line-height: 1.3; white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere; outline: none; }
+.placed.table .tablo-hucre.son-sutun { border-right: 0; }
+.placed.table .tablo-hucre.son-satir { border-bottom: 0; }
+.placed.table .tablo-hucre.baslik { background: var(--tbl-head); font-weight: 600; }
+/* Yazarken: o sayfada çizim katmanı dokunuşu bırakır, hücreler dokunuşu ve Scribble'ı alır. */
+.page-stack.tablo-yaziyor .layer-ink { pointer-events: none; }
+.placed.table.yaziyor { pointer-events: auto; outline: 2px solid #2f7cf6; outline-offset: 1px; }
+.placed.table.yaziyor .tablo-hucre { cursor: text; -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+.placed.table.yaziyor .tablo-hucre:focus { box-shadow: inset 0 0 0 2px rgba(47, 124, 246, 0.55); background: rgba(47, 124, 246, 0.06); }
+.placed.table.yaziyor .tablo-hucre.baslik:focus { background: color-mix(in srgb, var(--tbl-head) 85%, #2f7cf6); }
+.tablo-cubuk { pointer-events: auto; }
+
+/* Tablo ekle / Tablo menüsü */
+.tablo-hazir { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+.tablo-secici { display: grid; gap: 4px; width: min(100%, 300px); }
+.tablo-secici-kutu { aspect-ratio: 1.4; border: 1px solid rgba(127, 127, 140, 0.45); border-radius: 4px; background: transparent; padding: 0; cursor: pointer; }
+.tablo-secici-kutu.on { background: rgba(47, 124, 246, 0.35); border-color: #2f7cf6; }
+.tablo-secici-etiket { margin-top: 8px; font-size: 14px; opacity: 0.8; font-variant-numeric: tabular-nums; }
+.tablo-bolum { margin: 14px 0 6px; font-size: 13px; font-weight: 600; opacity: 0.75; }
+.tablo-dugmeler { display: flex; gap: 8px; flex-wrap: wrap; }
+.tablo-dugmeler .btn[disabled] { opacity: 0.4; }
+.tablo-renkler { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+
+/* Yazdırma görünümü (export.js yazdirmaGorunumu): ekranda gizli, @media print kuralı sayfayla birlikte eklenir. */
+#yazdirma-gorunumu { display: none; }
