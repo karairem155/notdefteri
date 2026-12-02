@@ -2,6 +2,8 @@
 // her sayfa kendi şablonunu, boyutunu, çizimini, nesnelerini ve örtülerini taşır.
 import { db } from "./db.js";
 import { surumAl, surumVarliklari, surumleriSil } from "./surum.js";
+import { cizgiAyari, sayfaKopyasi, baglantilariYonlendir, kenarUygula } from "./sayfaislem.js";
+import { planlayiciSayfalari } from "./planlayici.js";
 
 export const A4 = { w: 595, h: 842 };
 
@@ -64,7 +66,13 @@ export const PAPER_STYLES = {
   habit: "Alışkanlık",
   mm: "Milimetrik",
   iso: "İzometrik",
-  music: "Nota"
+  music: "Nota",
+  // 2 Ara (P5): yeni şablonlar, aynı dilde (paper.js sablonParcalari)
+  kanban: "Kanban",
+  gunluk: "Günlük plan",
+  toplanti: "Toplantı notu",
+  storyboard: "Storyboard",
+  harcama: "Harcama tablosu"
 };
 
 export const TOOLS = {
@@ -135,7 +143,8 @@ const DEFAULT_SETTINGS = {
   customCovers: [],          // asset kimlikleri
   templates: [],             // { id, name, asset }
   pageSize: "a4",
-  newPageTemplate: null,     // null = son kullanılan; "builtin:ruled" | "custom:<id>"
+  olcuBirimi: "mm",          // özel sayfa ölçüsü ve kenar boşluğu penceresinde: "mm" | "cm"
+  newPageTemplate: null,    // null = son kullanılan; "builtin:ruled" | "custom:<id>"
   lastUsedTemplate: "builtin:ruled",
   pencilOnly: true,
   pressureWidth: false,      // Apple Pencil basıncı kalınlığa yansısın mı
@@ -420,11 +429,82 @@ class Store extends EventTarget {
       const page = newPage({ size: extra.size || PAGE_SIZES[this.settings.pageSize], pdf: extra.pdf || null });
       if (template) applyTemplate(page, template, this);
       const at = Math.min(Math.max(index, 0), notebook.pages.length);
+      // Çizgi ayarı (aralık/kalınlık/renk): verilmediyse önceki sayfanınki sürer — "bütün sayfalara"
+      // uygulanmış ayar kendiliğinden eklenen sayfada kaybolmasın.
+      const onceki = notebook.pages[at - 1];
+      const cizgi = cizgiAyari(extra.cizgi !== undefined ? extra.cizgi : onceki && onceki.cizgi);
+      if (cizgi) page.cizgi = cizgi;
       notebook.pages.splice(at, 0, page);
       newId = page.id;
     });
     if (template) this.setSetting("lastUsedTemplate", template);
     return newId;
+  }
+
+  /**
+   * Planlayıcı sayfalarını (yıl özeti, aylar, haftalar; aralarında bağlantılar) `index`ten başlayarak
+   * ekler. İlk eklenen sayfanın kimliği ve sayfa sayısı döner.
+   */
+  planlayiciEkle(notebookId, index, secenek) {
+    let sonuc = null;
+    this.mutate(notebookId, (notebook) => {
+      const sayfalar = planlayiciSayfalari({ ...secenek, defter: notebookId, uid });
+      const at = Math.min(Math.max(index, 0), notebook.pages.length);
+      notebook.pages.splice(at, 0, ...sayfalar);
+      sonuc = { ilk: sayfalar[0] ? sayfalar[0].id : null, adet: sayfalar.length };
+    }, true);
+    return sonuc;
+  }
+
+  /**
+   * Sayfayı başka bir deftere kopyalar ya da taşır (4.4). Kopyada sayfa/çizgi/nesne kimlikleri
+   * yenilenir; taşımada sayfa kimliği AYNI kalır ve ona giden bağlantılar yeni deftere çevrilir.
+   *
+   * Dosyalar (şablon görseli, PDF, fotoğraf, ses) bütün defterlerin ortak deposunda: kopya aynı
+   * dosyayı gösterir, hiçbir dosya kopyalanmaz ya da silinmez. Önce hedef defter kaydedilir, sonra
+   * kaynak: arada uygulama kapansa bile sayfa en kötü iki defterde birden olur, hiçbirinden kaybolmaz.
+   * Yeni sayfanın kimliği döner (olmadıysa null).
+   */
+  sayfayiDeftereAktar(kaynakId, pageId, hedefId, { tasi = false, konum = "son" } = {}) {
+    const kaynak = this.notebook(kaynakId), hedef = this.notebook(hedefId);
+    if (!kaynak || !hedef || kaynakId === hedefId) return null;
+    const sayfa = kaynak.pages.find((p) => p.id === pageId);
+    if (!sayfa) return null;
+    if (tasi && kaynak.pages.length <= 1) return null;
+    const yeni = tasi ? structuredClone(sayfa) : sayfaKopyasi(sayfa, uid);
+    this.mutate(hedefId, (n) => { n.pages.splice(konum === "bas" ? 0 : n.pages.length, 0, yeni); }, true);
+    if (tasi) {
+      this.mutate(kaynakId, (n) => { n.pages = n.pages.filter((p) => p.id !== pageId); }, true);
+      for (const n of this.notebooks) {
+        if (baglantilariYonlendir(n, kaynakId, hedefId, pageId)) { this.persist(n, true); this.emit("change", { notebookId: n.id }); }
+      }
+    }
+    return yeni.id;
+  }
+
+  /** Şablon çizgisinin aralığı/kalınlığı/rengi (3.5); `all` ise defterin bütün sayfalarına. */
+  setPageLines(notebookId, pageId, ayar, all = false) {
+    const temiz = cizgiAyari(ayar);
+    this.mutate(notebookId, (notebook) => {
+      for (const page of notebook.pages) {
+        if (!all && page.id !== pageId) continue;
+        if (temiz) page.cizgi = { ...temiz };
+        else delete page.cizgi;
+      }
+    }, true);
+  }
+
+  /**
+   * Kenar boşluğu / PDF yanına not alanı (3.8). `kenar` = { sol, sag, ust, alt } nokta.
+   * `all` ise bütün sayfalara aynı boşluk (PDF'li defterde her sayfanın yanına not alanı).
+   */
+  kenarAyarla(notebookId, pageId, kenar, all = false) {
+    this.mutate(notebookId, (notebook) => {
+      for (const page of notebook.pages) {
+        if (!all && page.id !== pageId) continue;
+        kenarUygula(page, kenar);
+      }
+    }, true);
   }
 
   addPDFPages(notebookId, index, assetId, sizes) {
@@ -520,6 +600,11 @@ class Store extends EventTarget {
           for (const cover of page.covers || []) {
             scaleRect(cover, k, dx, dy);
             if (cover.blur) cover.blur *= k;
+          }
+          // Kenar boşluğu (şablon görselli sayfada görselin kutusu) içerikle aynı oranda.
+          if (page.kenar) {
+            const kk = page.kenar;
+            page.kenar = { sol: Math.round(kk.sol * k + dx), sag: Math.round(kk.sag * k + dx), ust: Math.round(kk.ust * k + dy), alt: Math.round(kk.alt * k + dy) };
           }
         }
         page.size = { w: size.w, h: size.h };

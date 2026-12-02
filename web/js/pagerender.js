@@ -1,7 +1,8 @@
 // Bir sayfanın tam görüntüsünü (kağıt + nesneler + mürekkep) canvas'a çizer.
 // Hem dışa aktarma hem de defter önizlemeleri aynı çizimi kullanır; böylece önizleme sayfanın gerçeğidir.
 import { store } from "./store.js";
-import { paintPaper, drawImageURL, pdfPageImage, PDF_GENISLIK } from "./paper.js";
+import { paintPaper, drawImageURL, pdfPageImage, PDF_GENISLIK, sayfaSablonEki } from "./paper.js";
+import { arkaAlan, kenarVar } from "./sayfaislem.js";
 import { drawStroke, orderForDrawing, koyuTuvalIsaretle, vurguCarpimIsaretle, acikKagit } from "./ink.js";
 import { tabloCiz } from "./tablo.js";
 import { koyuKagit, koyuMurekkep } from "./gorunum.js";
@@ -47,15 +48,22 @@ export async function renderPageCanvas(page, scale, opts = {}) {
   const golge = (n) => n * scale;
   if (opts.background === false && opts.opaque) { ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, w, h); }
   let drewBackground = opts.background === false;
+  // Kenar boşluğu (3.8): PDF / şablon görseli kendi kutusuna, çevresine sayfanın deseni.
+  const alan = arkaAlan(page);
+  const kenarli = kenarVar(page);
+  const arkaGorsel = async (url) => {
+    if (kenarli) paintPaper(ctx, page.paper, w, h, page.bg, sayfaSablonEki(page));
+    return (await drawImageURL(ctx, url, alan.x, alan.y, alan.w, alan.h)) || kenarli;
+  };
   if (opts.background === false) { /* arka plan istenmedi */ }
   else if (page.pdf) {
     // Ekranla aynı genişlik isteniyor: başka bir ölçü istenirse aynı sayfa
     // bir kez daha çizilmiş oluyor (PDF'te sayfa başına yüzlerce ms).
     const url = await pdfPageImage(page.pdf, scale <= 0.5 ? 300 : PDF_GENISLIK);
-    if (url) drewBackground = await drawImageURL(ctx, url, 0, 0, w, h);
+    if (url) drewBackground = await arkaGorsel(url);
   } else if (page.templateAsset) {
     const url = await store.assetURL(page.templateAsset);
-    if (url) drewBackground = await drawImageURL(ctx, url, 0, 0, w, h);
+    if (url) drewBackground = await arkaGorsel(url);
   }
   // Koyu sayfa yalnız ekran görselinde (sayfa çevirme, buzlu örtü): opts.ekran. Dışa aktarma,
   // yazdırma ve sayfa önizlemeleri bu seçeneği vermez; onlar her zaman açık sayfa, gerçek renk.
@@ -68,7 +76,7 @@ export async function renderPageCanvas(page, scale, opts = {}) {
     ctx.fillRect(0, 0, w, h);
     ctx.restore();
   }
-  if (!drewBackground) paintPaper(ctx, page.pdf || page.templateAsset ? "blank" : page.paper, w, h, koyu || page.bg);
+  if (!drewBackground) paintPaper(ctx, page.pdf || page.templateAsset ? "blank" : page.paper, w, h, koyu || page.bg, sayfaSablonEki(page));
   if (koyu) koyuTuvalIsaretle(canvas, page);
   // Kendi nesneleri + komşudan bu sayfaya taşan yarılar, birlikte sıralanıyor.
   const items = (page.objects || []).map((o) => ({ o, dx: 0 }));

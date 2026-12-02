@@ -3,6 +3,8 @@
 import { store, PAPER_STYLES, PAGE_SIZES, pageSizeKey, uid } from "./store.js";
 import { h, svgIcon, openModal, closeModal, actionSheet, promptDialog, toast, pickFile } from "./ui.js";
 import { drawPaper, pdfPageSizes } from "./paper.js";
+import { BIRIMLER, MM_NOKTA, OZEL_SINIR_MM, CIZGI_SINIR, olcuNoktaya, noktadanOlcu, kenarOku, kenarVar, arkaAlan } from "./sayfaislem.js";
+import { AYLAR, planlayiciSayfaSayisi } from "./planlayici.js";
 
 /** Görseli küçültüp (en uzun kenar maxDim) blob olarak verir. */
 /** Tuvalde saydam piksel var mı (kenarlardan ve ızgaradan örnekleyerek). */
@@ -140,14 +142,98 @@ function pageColorRow(state, onChange) {
   return row;
 }
 
-/** Boyut listesi — hem sayfa eklerken hem boyut değiştirirken aynı liste. */
-function sizeSelect(value, label = "Sayfa boyutu") {
-  const option = ([k, v]) => h("option", { value: k }, v.note ? `${v.title} · ${v.note}` : v.title);
-  const el = h("select", { class: "select", "aria-label": label },
-    h("optgroup", { label: "Dikey" }, ...Object.entries(PAGE_SIZES).filter(([, v]) => !v.landscape).map(option)),
-    h("optgroup", { label: "Yatay" }, ...Object.entries(PAGE_SIZES).filter(([, v]) => v.landscape).map(option)));
-  el.value = value;
+/** Açık/kapalı anahtarı (Ayarlar'daki gibi); `durum.deger` okunur. */
+function anahtarDugmesi(etiket, baslangic, degisince) {
+  const durum = { deger: !!baslangic };
+  const el = h("button", { class: "toggle" + (durum.deger ? " on" : ""), type: "button", role: "switch", "aria-checked": String(durum.deger), "aria-label": etiket,
+    onTap: () => { durum.deger = !durum.deger; el.classList.toggle("on", durum.deger); el.setAttribute("aria-checked", String(durum.deger)); if (degisince) degisince(durum.deger); } });
+  durum.el = el;
+  return durum;
+}
+
+/** mm / cm seçimi; seçim Ayarlar'da hatırlanıyor. */
+function birimSecimi(birim, degisince) {
+  const el = h("div", { class: "segmented olcu-birim", role: "group", "aria-label": "Ölçü birimi" });
+  const ciz = () => el.replaceChildren(...Object.keys(BIRIMLER).map((k) =>
+    h("button", { type: "button", class: birim === k ? "active" : "", "aria-pressed": String(birim === k), onTap: () => {
+      if (birim === k) return;
+      const eski = birim;
+      birim = k;
+      store.setSetting("olcuBirimi", k);
+      ciz();
+      degisince(k, eski);
+    } }, BIRIMLER[k].ad)));
+  ciz();
   return el;
+}
+
+const sayiYaz = (n, ondalik) => String(Math.round(n * 10 ** ondalik) / 10 ** ondalik).replace(".", ",");
+const sayiOku = (s) => Number(String(s).trim().replace(",", "."));
+
+/**
+ * Boyut seçici — hem sayfa eklerken hem boyut değiştirirken aynı. Hazır ölçüler + "Özel ölçü"
+ * (en × boy, mm ya da cm; 3.7). `deger()` seçilen ölçüyü { w, h } nokta olarak verir; özel ölçü
+ * geçersizse null döner ve altında neden yazar.
+ */
+function boyutSecici(size, varsayilanAnahtar, label = "Sayfa boyutu") {
+  const anahtar = size ? pageSizeKey(size) : varsayilanAnahtar;
+  let birim = BIRIMLER[store.settings.olcuBirimi] ? store.settings.olcuBirimi : "mm";
+  const option = ([k, v]) => h("option", { value: k }, v.note ? `${v.title} · ${v.note}` : v.title);
+  const sec = h("select", { class: "select", "aria-label": label },
+    h("optgroup", { label: "Dikey" }, ...Object.entries(PAGE_SIZES).filter(([, v]) => !v.landscape).map(option)),
+    h("optgroup", { label: "Yatay" }, ...Object.entries(PAGE_SIZES).filter(([, v]) => v.landscape).map(option)),
+    h("optgroup", { label: "Serbest" }, h("option", { value: "ozel" }, "Özel ölçü (en × boy)…")));
+  sec.value = anahtar || (size ? "ozel" : store.settings.pageSize);
+  const girdi = (ad) => h("input", { class: "text-input olcu-girdi", type: "text", inputmode: "decimal", autocomplete: "off", "aria-label": ad });
+  const en = girdi("En"), boy = girdi("Boy");
+  const uyari = h("div", { class: "olcu-uyari", role: "alert" });
+  const doldur = (s) => {
+    const o = noktadanOlcu(s, birim);
+    en.value = sayiYaz(o.en, BIRIMLER[birim].ondalik);
+    boy.value = sayiYaz(o.boy, BIRIMLER[birim].ondalik);
+  };
+  doldur(sec.value === "ozel" && size ? size : PAGE_SIZES[sec.value] || PAGE_SIZES.a4);
+  let sonHazir = sec.value === "ozel" ? null : sec.value;
+  const birimler = birimSecimi(birim, (yeni, eski) => {
+    const s = olcuNoktaya(sayiOku(en.value), sayiOku(boy.value), eski);
+    birim = yeni;
+    if (s) doldur(s);
+    else { // geçersiz değer: yine de çevir ki kullanıcının yazdığı kaybolmasın
+      const k = BIRIMLER[eski].mm / BIRIMLER[yeni].mm;
+      for (const g of [en, boy]) { const v = sayiOku(g.value); if (Number.isFinite(v)) g.value = sayiYaz(v * k, BIRIMLER[yeni].ondalik); }
+    }
+    denetle();
+  });
+  const cevir = h("button", { class: "btn small olcu-cevir", type: "button", "aria-label": "En ile boyu değiştir (yatay / dikey)", title: "Yatay / dikey",
+    onTap: () => { const t = en.value; en.value = boy.value; boy.value = t; denetle(); } }, svgIcon("rotate", 16));
+  const ozel = h("div", { class: "olcu-ozel" },
+    h("label", { class: "olcu-alan" }, h("span", {}, "En"), en),
+    h("span", { class: "olcu-carpi", "aria-hidden": "true" }, "×"),
+    h("label", { class: "olcu-alan" }, h("span", {}, "Boy"), boy),
+    birimler, cevir);
+  function denetle() {
+    if (sec.value !== "ozel") { uyari.textContent = ""; return true; }
+    const ok = !!olcuNoktaya(sayiOku(en.value), sayiOku(boy.value), birim);
+    const b = BIRIMLER[birim];
+    uyari.textContent = ok ? "" : `Her kenar ${sayiYaz(OZEL_SINIR_MM.enAz / b.mm, b.ondalik)} ile ${sayiYaz(OZEL_SINIR_MM.enCok / b.mm, b.ondalik)} ${b.ad} arasında olmalı.`;
+    return ok;
+  }
+  for (const g of [en, boy]) g.addEventListener("input", denetle);
+  const goster = () => { ozel.hidden = sec.value !== "ozel"; denetle(); };
+  sec.addEventListener("change", () => {
+    if (sec.value === "ozel") { if (sonHazir) doldur(PAGE_SIZES[sonHazir]); }
+    else sonHazir = sec.value;
+    goster();
+  });
+  goster();
+  const el = h("div", { class: "olcu-secici" }, sec, ozel, uyari);
+  return {
+    el,
+    deger() {
+      if (sec.value !== "ozel") return PAGE_SIZES[sec.value] || null;
+      return denetle() ? olcuNoktaya(sayiOku(en.value), sayiOku(boy.value), birim) : null;
+    }
+  };
 }
 
 /**
@@ -157,16 +243,14 @@ function sizeSelect(value, label = "Sayfa boyutu") {
  * (store.resizePage). Hem Sayfalar ızgarasından hem editörden açılıyor.
  */
 export function openPageSizeSheet(notebookId, page, onDone) {
-  let hepsi = false;
-  const secim = sizeSelect(pageSizeKey(page.size) || store.settings.pageSize);
-  const anahtar = h("button", { class: "toggle", type: "button", role: "switch", "aria-checked": "false", "aria-label": "Bütün sayfalara uygula",
-    onTap: () => { hepsi = !hepsi; anahtar.classList.toggle("on", hepsi); anahtar.setAttribute("aria-checked", String(hepsi)); } });
+  const secim = boyutSecici(page.size, store.settings.pageSize);
+  const hepsi = anahtarDugmesi("Bütün sayfalara uygula", false);
 
   const uygula = () => {
-    const size = PAGE_SIZES[secim.value];
+    const size = secim.deger();
+    if (!size) return;   // özel ölçü geçersiz: uyarı pencerede yazıyor
     closeModal();
-    if (!size) return;
-    const atlanan = store.resizePage(notebookId, page.id, size, hepsi);
+    const atlanan = store.resizePage(notebookId, page.id, size, hepsi.deger);
     if (atlanan) toast(`${atlanan} PDF sayfası kendi ölçüsünde kaldı`);
     if (onDone) onDone();
   };
@@ -177,9 +261,183 @@ export function openPageSizeSheet(notebookId, page, onDone) {
       h("span", {}, "Sayfa Boyutu"),
       h("button", { class: "btn ghost", type: "button", onTap: uygula }, "Uygula")),
     h("div", { class: "sheet-body" },
-      h("div", { class: "sheet-colorbar" }, h("span", {}, "Yeni boyut"), secim),
-      h("div", { class: "sheet-colorbar" }, h("span", {}, "Bütün sayfalara uygula"), anahtar),
-      h("div", { class: "note" }, "Yazılar, nesneler ve örtüler kırpılmaz: oranı korunarak yeni ölçüye sığdırılır, artan boşluk iki yana eşit dağıtılır. PDF'ten gelen sayfalar kendi ölçüsünde kalır."))
+      h("div", { class: "sheet-colorbar" }, h("span", {}, "Yeni boyut"), secim.el),
+      h("div", { class: "sheet-colorbar" }, h("span", {}, "Bütün sayfalara uygula"), hepsi.el),
+      h("div", { class: "note" }, "Yazılar, nesneler ve örtüler kırpılmaz: oranı korunarak yeni ölçüye sığdırılır, artan boşluk iki yana eşit dağıtılır. PDF'ten gelen sayfalar kendi ölçüsünde kalır; onlara yazı alanı için Kenar Boşluğu eklenir."))
+  ));
+}
+
+// ── Şablon çizgileri (3.5) ─────────────────────────────────────────────────
+
+// Şablonun kendi aralığı (nokta): pencerede "≈ 8 mm" diye gösterilsin.
+const TEMEL_ARALIK = { ruled: 32, grid: 24, dotted: 24, narrow: 24, cornell: 32, todo: 36, weekly: 24, habit: 28, primary: 64, music: 8, mm: 6, iso: 24,
+  kanban: 62, gunluk: 28, toplanti: 26, storyboard: 22, harcama: 28, plan: 24 };
+const CIZGI_RENKLERI = [["", "Varsayılan (gri)"], ["#7FA7D9", "Mavi"], ["#E58FA8", "Pembe"], ["#8CC5A0", "Yeşil"], ["#E5B85C", "Sarı"], ["#A493D6", "Mor"], ["#C9A66B", "Kahve"], ["#1C1C1E", "Siyah"]];
+
+/**
+ * Şablon çizgisinin aralığı, kalınlığı ve rengi. Sayfa başına saklanır (page.cizgi); "Bütün
+ * sayfalara uygula" ile defterin hepsine. Önizleme ekrandaki ve dışa aktarmadaki çizimle aynı işlev.
+ */
+export function openCizgiSheet(notebookId, page, onDone) {
+  const ilk = page.cizgi || {};
+  const durum = { aralik: ilk.aralik || 1, kalinlik: ilk.kalinlik || 1, renk: ilk.renk || "" };
+  const paper = page.pdf || page.templateAsset ? (kenarVar(page) ? page.paper : null) : page.paper;
+  const onizlemeEn = 168, onizlemeBoy = Math.round(onizlemeEn * page.size.h / page.size.w);
+  const tuval = document.createElement("canvas");
+  tuval.className = "cizgi-onizleme";
+  const ciz = () => drawPaper(tuval, paper || "blank", onizlemeEn, onizlemeBoy, page.bg, { onizleme: true, cizgi: durum, plan: page.plan });
+  const temel = TEMEL_ARALIK[page.paper];
+  const aralikYazi = h("span", { class: "cizgi-deger" });
+  const kalinlikYazi = h("span", { class: "cizgi-deger" });
+  const yaz = () => {
+    aralikYazi.textContent = temel ? `${sayiYaz(temel * durum.aralik / MM_NOKTA, 1)} mm` : `%${Math.round(durum.aralik * 100)}`;
+    kalinlikYazi.textContent = `${sayiYaz(durum.kalinlik, 2)}×`;
+  };
+  const kaydirici = (ad, [min, max], adim, alan) => h("input", { class: "cizgi-kaydirici", type: "range", min: String(min), max: String(max), step: String(adim), value: String(durum[alan]), "aria-label": ad,
+    onInput: (e) => { durum[alan] = Number(e.target.value); yaz(); ciz(); } });
+  const aralik = kaydirici("Çizgi aralığı", CIZGI_SINIR.aralik, 0.05, "aralik");
+  const kalinlik = kaydirici("Çizgi kalınlığı", CIZGI_SINIR.kalinlik, 0.25, "kalinlik");
+  const renkler = h("div", { class: "pc-row" });
+  const renkleriCiz = () => {
+    const ozelMi = !!durum.renk && !CIZGI_RENKLERI.some(([hex]) => hex && hex === durum.renk.toUpperCase());
+    renkler.replaceChildren(
+      ...CIZGI_RENKLERI.map(([hex, ad]) => h("button", { type: "button", class: "pc-dot cizgi-renk" + ((durum.renk || "").toUpperCase() === hex ? " active" : "") + (hex ? "" : " varsayilan"),
+        "aria-label": ad, title: ad, style: { "--c": hex || "#8A8D96" }, onTap: () => { durum.renk = hex; renkleriCiz(); ciz(); } })),
+      h("label", { class: "pc-dot pc-dot-wheel" + (ozelMi ? " active" : ""), "aria-label": "Renk seç", title: "Renk seç", style: ozelMi ? { "--c": durum.renk } : {} },
+        h("input", { type: "color", class: "pc-input", value: durum.renk || "#7FA7D9", onInput: (e) => { durum.renk = e.target.value.toUpperCase(); ciz(); }, onChange: (e) => { durum.renk = e.target.value.toUpperCase(); renkleriCiz(); ciz(); } })));
+  };
+  const hepsi = anahtarDugmesi("Bütün sayfalara uygula", false);
+  const sifirla = () => { durum.aralik = 1; durum.kalinlik = 1; durum.renk = ""; aralik.value = "1"; kalinlik.value = "1"; yaz(); renkleriCiz(); ciz(); };
+  const uygula = () => {
+    closeModal();
+    store.setPageLines(notebookId, page.id, durum, hepsi.deger);
+    if (hepsi.deger) toast("Çizgi ayarı bütün sayfalara uygulandı");
+    if (onDone) onDone();
+  };
+  yaz(); renkleriCiz(); ciz();
+  const not = !paper
+    ? "Bu sayfanın arkasında PDF ya da şablon görseli var: çizgi ayarı yalnız desenli sayfalarda (ve kenar boşluğu eklenmiş PDF'in not alanında) görünür."
+    : page.paper === "blank" ? "Boş sayfada çizgi yok: ayar, şablonu çizgili, kareli ya da noktalıya çevirince görünür."
+    : "Ayar bu sayfanın şablonuna uygulanır; ekranda, önizlemelerde ve dışa aktarmada aynı görünür.";
+  openModal(h("div", { class: "sheet-page" },
+    h("div", { class: "sheet-head" },
+      h("button", { class: "btn ghost", type: "button", onTap: closeModal }, "İptal"),
+      h("span", {}, "Şablon Çizgileri"),
+      h("button", { class: "btn ghost", type: "button", onTap: uygula }, "Uygula")),
+    h("div", { class: "sheet-body cizgi-govde" },
+      h("div", { class: "cizgi-onizleme-kutu" }, tuval),
+      h("div", { class: "cizgi-ayarlar" },
+        h("div", { class: "cizgi-satir" }, h("span", {}, "Aralık"), aralik, aralikYazi),
+        h("div", { class: "cizgi-satir" }, h("span", {}, "Kalınlık"), kalinlik, kalinlikYazi),
+        h("div", { class: "cizgi-satir renk" }, h("span", {}, "Renk"), renkler),
+        h("div", { class: "sheet-colorbar" }, h("span", {}, "Bütün sayfalara uygula"), hepsi.el),
+        h("button", { class: "btn small cizgi-sifirla", type: "button", onTap: sifirla }, "Varsayılana dön"),
+        h("div", { class: "note" }, not)))
+  ));
+}
+
+// ── Kenar boşluğu / PDF yanına not alanı (3.8) ─────────────────────────────
+
+export function openKenarSheet(notebookId, page, onDone) {
+  let birim = BIRIMLER[store.settings.olcuBirimi] ? store.settings.olcuBirimi : "mm";
+  const eski = kenarOku(page);
+  const ic = arkaAlan(page);   // içerik alanı (PDF / şablonun kendi ölçüsü)
+  const kenarlar = [["sol", "Sol"], ["sag", "Sağ"], ["ust", "Üst"], ["alt", "Alt"]];
+  const girdiler = {};
+  const deger = {};
+  const yazNokta = (k, nokta) => { const b = BIRIMLER[birim]; girdiler[k].value = sayiYaz(nokta / MM_NOKTA / b.mm, b.ondalik); };
+  for (const [k, ad] of kenarlar) {
+    girdiler[k] = h("input", { class: "text-input olcu-girdi", type: "text", inputmode: "decimal", autocomplete: "off", "aria-label": ad + " boşluk",
+      onInput: () => { const v = sayiOku(girdiler[k].value); deger[k] = Number.isFinite(v) && v > 0 ? v * BIRIMLER[birim].mm * MM_NOKTA : 0; sema(); } });
+    deger[k] = eski[k];
+    yazNokta(k, eski[k]);
+  }
+  const birimler = birimSecimi(birim, (yeni) => { birim = yeni; for (const [k] of kenarlar) yazNokta(k, deger[k]); });
+  const semaKutu = h("div", { class: "kenar-sema" });
+  const semaIc = h("div", { class: "kenar-sema-ic" }, page.pdf ? "PDF" : "Sayfa");
+  semaKutu.append(semaIc);
+  const uyari = h("div", { class: "olcu-uyari", role: "alert" });
+  const sinir = OZEL_SINIR_MM.enCok * MM_NOKTA;
+  function sema() {
+    const W = ic.w + deger.sol + deger.sag, H = ic.h + deger.ust + deger.alt;
+    const k = Math.min(150 / W, 150 / H);
+    Object.assign(semaKutu.style, { width: (W * k) + "px", height: (H * k) + "px" });
+    Object.assign(semaIc.style, { left: (deger.sol * k) + "px", top: (deger.ust * k) + "px", width: (ic.w * k) + "px", height: (ic.h * k) + "px" });
+    uyari.textContent = W > sinir || H > sinir ? `Sayfa en çok ${OZEL_SINIR_MM.enCok} mm olabilir.` : "";
+    return !uyari.textContent;
+  }
+  const hazir = (ad, kenar) => h("button", { class: "btn small", type: "button", onTap: () => { for (const [k] of kenarlar) { deger[k] = Math.round(kenar[k] || 0); yazNokta(k, deger[k]); } sema(); } }, ad);
+  const hazirlar = h("div", { class: "kenar-hazir" },
+    hazir("Sağa not alanı", { sag: ic.w * 0.5 }),
+    hazir("Sola not alanı", { sol: ic.w * 0.5 }),
+    hazir("Alta not alanı", { alt: ic.h * 0.4 }),
+    hazir("Çevresine 15 mm", { sol: 15 * MM_NOKTA, sag: 15 * MM_NOKTA, ust: 15 * MM_NOKTA, alt: 15 * MM_NOKTA }),
+    hazir("Boşluk yok", {}));
+  const hepsi = anahtarDugmesi("Bütün sayfalara uygula", false);
+  const uygula = () => {
+    if (!sema()) return;
+    closeModal();
+    store.kenarAyarla(notebookId, page.id, deger, hepsi.deger);
+    if (hepsi.deger) toast("Kenar boşluğu bütün sayfalara uygulandı");
+    if (onDone) onDone();
+  };
+  sema();
+  openModal(h("div", { class: "sheet-page" },
+    h("div", { class: "sheet-head" },
+      h("button", { class: "btn ghost", type: "button", onTap: closeModal }, "İptal"),
+      h("span", {}, "Kenar Boşluğu"),
+      h("button", { class: "btn ghost", type: "button", onTap: uygula }, "Uygula")),
+    h("div", { class: "sheet-body kenar-govde" },
+      h("div", { class: "kenar-sol" }, semaKutu),
+      h("div", { class: "kenar-sag" },
+        hazirlar,
+        h("div", { class: "kenar-girdiler" }, ...kenarlar.map(([k, ad]) => h("label", { class: "olcu-alan" }, h("span", {}, ad), girdiler[k])), birimler),
+        uyari,
+        h("div", { class: "sheet-colorbar" }, h("span", {}, "Bütün sayfalara uygula"), hepsi.el),
+        h("div", { class: "note" }, page.pdf
+          ? "PDF sayfası kendi ölçüsünde kalır; eklenen boşluk sayfanın deseniyle (Şablonu Değiştir'den seçilir) not alanı olur. Yazıların PDF'le birlikte kayar."
+          : "Sayfa boşluk kadar büyür; yazılar, nesneler ve örtüler yerinden oynamaz, boşlukla birlikte kayar. Boşluk küçülünce dışarıda kalan yazı silinmez, boşluk yeniden açılınca görünür.")))
+  ));
+}
+
+// ── Başka deftere kopyala / taşı (4.4) ─────────────────────────────────────
+
+export function openDeftereAktarSheet(notebookId, page, tasi, onDone) {
+  const digerleri = store.activeNotebooks.filter((n) => n.id !== notebookId);
+  const kaynak = store.notebook(notebookId);
+  const sira = kaynak.pages.findIndex((p) => p.id === page.id) + 1;
+  let secili = digerleri[0] ? digerleri[0].id : null;
+  let konum = "son";
+  const liste = h("div", { class: "aktar-liste", role: "listbox", "aria-label": "Hedef defter" });
+  const listeyiCiz = () => liste.replaceChildren(...digerleri.map((n) => h("button", {
+    type: "button", role: "option", class: "aktar-defter" + (n.id === secili ? " secili" : ""), "aria-selected": String(n.id === secili),
+    onTap: () => { secili = n.id; listeyiCiz(); }
+  }, h("span", { class: "aktar-ad" }, n.title), h("span", { class: "aktar-alt" }, [n.folder, `${n.pages.length} sayfa`, n.kilit ? "kilitli" : null].filter(Boolean).join(" · ")))));
+  const konumSec = h("div", { class: "segmented" });
+  const konumCiz = () => konumSec.replaceChildren(...[["son", "Sona ekle"], ["bas", "Başa ekle"]].map(([k, ad]) =>
+    h("button", { type: "button", class: konum === k ? "active" : "", onTap: () => { konum = k; konumCiz(); } }, ad)));
+  listeyiCiz(); konumCiz();
+  const yap = () => {
+    if (!secili) return;
+    const hedef = store.notebook(secili);
+    const id = store.sayfayiDeftereAktar(notebookId, page.id, secili, { tasi, konum });
+    closeModal();
+    if (!id) { toast(tasi ? "Sayfa taşınamadı (defterde en az bir sayfa kalmalı)" : "Sayfa kopyalanamadı"); return; }
+    toast(`${sira}. sayfa “${hedef.title}” defterine ${tasi ? "taşındı" : "kopyalandı"}`);
+    if (onDone) onDone(id, secili);
+  };
+  const tasinamaz = tasi && kaynak.pages.length <= 1;
+  openModal(h("div", { class: "sheet-page" },
+    h("div", { class: "sheet-head" },
+      h("button", { class: "btn ghost", type: "button", onTap: closeModal }, "İptal"),
+      h("span", {}, tasi ? "Başka Deftere Taşı" : "Başka Deftere Kopyala"),
+      h("button", { class: "btn ghost", type: "button", disabled: !secili || tasinamaz, onTap: yap }, tasi ? "Taşı" : "Kopyala")),
+    h("div", { class: "sheet-body" },
+      digerleri.length ? liste : h("div", { class: "note" }, "Başka defter yok. Önce kütüphaneden yeni bir defter oluştur."),
+      digerleri.length ? h("div", { class: "sheet-colorbar" }, h("span", {}, "Yeri"), konumSec) : null,
+      h("div", { class: "note" }, tasinamaz ? "Defterde tek sayfa var: taşınamaz, kopyalanabilir."
+        : tasi ? "Sayfa bu defterden çıkar, seçtiğin deftere geçer. Yazılar, fotoğraflar, PDF ve sesli notlar onunla gider; bu sayfaya verilmiş bağlantılar yeni yerini gösterir."
+        : "Sayfanın kopyası seçtiğin deftere eklenir: yazılar, fotoğraflar, PDF ve sesli notlar dahil. Bu defterdeki sayfa yerinde kalır."))
   ));
 }
 
@@ -194,9 +452,12 @@ export function openAddPageSheet(notebookId, currentIndex, onAdded) {
     selection: store.initialTemplate(fallback),
     insertIndex: Math.min(currentIndex + 1, pageCount),
     bg: current && current.bg ? current.bg : null,
-    size: (current && pageSizeKey(current.size)) || store.settings.pageSize
+    // Çizgi ayarı da şu anki sayfadan (rengi gibi): defterin bir bölümü sık çizgiliyse yeni sayfa da öyle.
+    cizgi: current && current.cizgi ? { ...current.cizgi } : null
   };
   let tab = state.selection.startsWith("custom:") || store.settings.templates.length ? "mine" : "patterns";
+  const bugun = new Date();
+  const plan = { yil: bugun.getFullYear(), ay: bugun.getMonth(), aySayisi: 12, haftalik: true, yilSayfasi: true };
 
   const gridHost = h("div");
   const note = h("div", { class: "note" });
@@ -205,12 +466,15 @@ export function openAddPageSheet(notebookId, currentIndex, onAdded) {
 
   function rerender() {
     tabs.replaceChildren(
-      ...[["mine", "Şablonlarım"], ["patterns", "Desenler"], ["pdf", "PDF'ten"]].map(([key, title]) =>
+      ...[["mine", "Şablonlarım"], ["patterns", "Desenler"], ["plan", "Planlayıcı"], ["pdf", "PDF'ten"]].map(([key, title]) =>
         h("button", { type: "button", class: tab === key ? "active" : "", onTap: () => { tab = key; rerender(); } }, title))
     );
-    addButton.hidden = tab === "pdf";
+    addButton.hidden = tab === "pdf" || tab === "plan";
     addButton.disabled = !state.selection;
-    if (tab === "pdf") {
+    if (tab === "plan") {
+      gridHost.replaceChildren(planlayiciPaneli());
+      note.textContent = "";
+    } else if (tab === "pdf") {
       gridHost.replaceChildren(h("div", {},
         h("button", { class: "btn primary", type: "button", onTap: importPDF }, "PDF Seç"),
         h("div", { class: "note" }, "Seçtiğin PDF'in bütün sayfaları \"Ekleneceği yer\"den başlayarak defterine eklenir. PDF sayfası arkada durur, el yazın ayrı katmanda üstüne yazılır. Her sayfa kendi oranını korur.")
@@ -228,16 +492,76 @@ export function openAddPageSheet(notebookId, currentIndex, onAdded) {
   );
   positionSelect.value = String(state.insertIndex);
 
-  const boyutSecimi = sizeSelect(state.size);
-  boyutSecimi.addEventListener("change", (e) => { state.size = e.target.value; });
+  // Boyut: varsayılan olarak şu anki sayfanınki (hazır ölçü değilse "Özel ölçü" seçili gelir).
+  const boyutSecimi = boyutSecici(current ? current.size : null, store.settings.pageSize);
 
   function add() {
     if (!state.selection) return;
-    const size = PAGE_SIZES[state.size] || PAGE_SIZES[store.settings.pageSize];
-    const id = store.addPage(notebookId, state.insertIndex, state.selection, { size });
+    const size = boyutSecimi.deger();
+    if (!size) return;   // özel ölçü geçersiz: uyarı boyut satırında
+    const id = store.addPage(notebookId, state.insertIndex, state.selection, { size, cizgi: state.cizgi });
     if (id && state.bg) store.setPageColor(notebookId, id, state.bg, false);
     closeModal();
     if (id && onAdded) onAdded(id);
+  }
+
+  /** Planlayıcı sekmesi (3.6): yıl, başlangıç ayı, kaç ay; haftalık sayfalar ve yıl özeti. */
+  function planlayiciPaneli() {
+    const kutu = h("div", { class: "plan-panel" });
+    const sec = (ad, secenekler, deger, degisince) => {
+      const el = h("select", { class: "select", "aria-label": ad, onChange: (e) => { degisince(e.target.value); ciz(); } },
+        ...secenekler.map(([v, t]) => h("option", { value: String(v) }, t)));
+      el.value = String(deger);
+      return el;
+    };
+    const yillar = Array.from({ length: 5 }, (_, i) => bugun.getFullYear() - 1 + i);
+    const yilSec = sec("Yıl", yillar.map((y) => [y, String(y)]), plan.yil, (v) => { plan.yil = Number(v); });
+    const aySec = sec("Başlangıç ayı", AYLAR.map((a, i) => [i, a]), plan.ay, (v) => { plan.ay = Number(v); });
+    const sureSec = sec("Kaç ay", [[1, "1 ay"], [3, "3 ay"], [6, "6 ay"], [12, "12 ay"]], plan.aySayisi, (v) => { plan.aySayisi = Number(v); });
+    const haftalik = anahtarDugmesi("Haftalık sayfalar", plan.haftalik, (v) => { plan.haftalik = v; ciz(); });
+    const yilOzet = anahtarDugmesi("Yıl özeti sayfası", plan.yilSayfasi, (v) => { plan.yilSayfasi = v; ciz(); });
+    const onizlemeler = h("div", { class: "plan-onizleme" });
+    const bilgi = h("div", { class: "note" });
+    const ekle = h("button", { class: "btn primary", type: "button", onTap: planlayiciEkle }, "Planlayıcıyı Ekle");
+    function ciz() {
+      const adet = planlayiciSayfaSayisi(plan);
+      const ornek = (baslik, p) => {
+        const c = document.createElement("canvas");
+        drawPaper(c, "plan", 120, 170, state.bg || undefined, { onizleme: true, plan: p });
+        return h("div", { class: "template-cell plan-ornek" }, h("div", { class: "preview" }, c), h("div", { class: "name" }, baslik));
+      };
+      const ilkAy = new Date(Date.UTC(plan.yil, plan.ay, 1));
+      const ilkPzt = new Date(ilkAy.getTime() - ((ilkAy.getUTCDay() + 6) % 7) * 864e5).toISOString().slice(0, 10);
+      const aylar = Array.from({ length: plan.aySayisi }, (_, i) => { const t = new Date(Date.UTC(plan.yil, plan.ay + i, 1)); return [t.getUTCFullYear(), t.getUTCMonth()]; });
+      onizlemeler.replaceChildren(
+        plan.yilSayfasi && plan.aySayisi > 1 ? ornek("Yıl özeti", { tur: "yil", aylar }) : null,
+        ornek("Ay", { tur: "ay", yil: plan.yil, ay: plan.ay, yilVar: plan.yilSayfasi && plan.aySayisi > 1 }),
+        plan.haftalik ? ornek("Hafta", { tur: "hafta", pazartesi: ilkPzt, ayYil: plan.yil, ayAy: plan.ay, oncekiVar: false, sonrakiVar: true }) : null);
+      bilgi.textContent = `${adet} sayfa "Ekleneceği yer"den başlayarak eklenir. Sayfalar birbirine bağlı: aydaki hafta numarasına, haftadaki ay adına ve ‹ › oklarına dokununca o sayfa açılır (mavi bağlantı işaretleri).`;
+    }
+    function planlayiciEkle() {
+      const size = boyutSecimi.deger();
+      if (!size) return;
+      const sonuc = store.planlayiciEkle(notebookId, state.insertIndex, { ...plan, size });
+      if (sonuc && state.bg) {
+        const ids = new Set(store.notebook(notebookId).pages.slice(state.insertIndex, state.insertIndex + sonuc.adet).map((p) => p.id));
+        store.mutate(notebookId, (n) => { for (const p of n.pages) if (ids.has(p.id)) p.bg = state.bg; }, true);
+      }
+      closeModal();
+      if (sonuc) toast(`Planlayıcı eklendi: ${sonuc.adet} sayfa`);
+      if (sonuc && sonuc.ilk && onAdded) onAdded(sonuc.ilk);
+    }
+    ciz();
+    kutu.append(
+      h("div", { class: "plan-secimler" },
+        h("label", { class: "plan-alan" }, h("span", {}, "Yıl"), yilSec),
+        h("label", { class: "plan-alan" }, h("span", {}, "Başlangıç ayı"), aySec),
+        h("label", { class: "plan-alan" }, h("span", {}, "Süre"), sureSec)),
+      h("div", { class: "plan-secimler" },
+        h("div", { class: "plan-alan yatay" }, h("span", {}, "Haftalık sayfalar"), haftalik.el),
+        h("div", { class: "plan-alan yatay" }, h("span", {}, "Yıl özeti"), yilOzet.el)),
+      onizlemeler, bilgi, ekle);
+    return kutu;
   }
 
   async function importPDF() {
@@ -266,7 +590,7 @@ export function openAddPageSheet(notebookId, currentIndex, onAdded) {
     h("div", { class: "sheet-body" },
       h("div", { class: "sheet-toolbar" }, tabs, h("div", { style: { display: "flex", alignItems: "center", gap: "10px", color: "var(--muted)" } }, "Ekleneceği yer", positionSelect)),
       gridHost,
-      h("div", { class: "sheet-colorbar" }, h("span", {}, "Sayfa boyutu"), boyutSecimi),
+      h("div", { class: "sheet-colorbar" }, h("span", {}, "Sayfa boyutu"), boyutSecimi.el),
       h("div", { class: "sheet-colorbar" }, h("span", {}, "Kağıt rengi"), pageColorRow(state)),
       note)
   ), { wide: true });

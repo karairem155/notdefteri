@@ -3,7 +3,7 @@
 import { renderPageCanvas, spillFor } from "./pagerender.js";
 import { store } from "./store.js";
 import { h, svgIcon, iconButton, pressable, actionSheet, confirmDialog, openModal, closeModal } from "./ui.js";
-import { openAddPageSheet, openTemplatePicker, openPageSizeSheet } from "./addpage.js";
+import { openAddPageSheet, openTemplatePicker, openPageSizeSheet, openCizgiSheet, openKenarSheet, openDeftereAktarSheet } from "./addpage.js";
 import { navigate } from "./app.js";
 
 export function renderPages(root, notebookId) {
@@ -163,7 +163,7 @@ export function renderPages(root, notebookId) {
     body.replaceChildren(
       h("div", { class: "pages-hint" },
         h("span", {}, `${pages.length} sayfa · basılı tutup sürükleyerek sırayı değiştir`),
-        h("span", {}, "Sayfaya uzun bas: rengi, boyutu, şablonu değiştir; çoğalt, sil")),
+        h("span", {}, "Sayfaya uzun bas: rengi, boyutu, şablonu, çizgileri değiştir; çoğalt, başka deftere kopyala/taşı, sil")),
       grid
     );
   }
@@ -234,11 +234,18 @@ export function renderPages(root, notebookId) {
 
   function pageMenu(page) {
     const pages = store.notebook(notebookId).pages;
+    const baskaDefterVar = store.activeNotebooks.some((n) => n.id !== notebookId);
+    // Çizgi / kenar değişince önizlemeler (bütün sayfalara uygulandıysa hepsi) yeniden çizilsin.
+    const yenidenCiz = () => { onizlemeler.clear(); render(); };
     actionSheet(`${indexOf(page.id) + 1}. sayfa`, [
       { title: "Sayfa Rengi", onSelect: () => sayfaRengiSec(page) },
       { title: "Sayfa Boyutu", onSelect: () => openPageSizeSheet(notebookId, page, render) },
       { title: "Şablonu Değiştir", onSelect: () => openTemplatePicker((template) => { store.setTemplate(notebookId, page.id, template); render(); }) },
+      { title: "Şablon Çizgileri", onSelect: () => openCizgiSheet(notebookId, page, yenidenCiz) },
+      { title: "Kenar Boşluğu", onSelect: () => openKenarSheet(notebookId, page, yenidenCiz) },
       { title: "Çoğalt", onSelect: () => { const id = store.duplicatePage(notebookId, page.id); if (id) selectedId = id; render(); } },
+      { title: "Başka Deftere Kopyala…", disabled: !baskaDefterVar, onSelect: () => openDeftereAktarSheet(notebookId, page, false, () => render()) },
+      { title: "Başka Deftere Taşı…", disabled: !baskaDefterVar || pages.length <= 1, onSelect: () => openDeftereAktarSheet(notebookId, page, true, () => { onizlemeler.delete(page.id); render(); }) },
       { title: "Sil", destructive: true, disabled: pages.length <= 1, onSelect: () => confirmDialog("Bu sayfa silinsin mi?", "Sayfa ve üzerindeki yazılar silinir. Defterde en az bir sayfa kalmalı.", "Sayfayı Sil", () => { store.deletePage(notebookId, page.id); render(); }) }
     ]);
   }

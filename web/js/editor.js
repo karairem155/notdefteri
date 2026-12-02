@@ -799,6 +799,9 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       }, null, { kapsam: pages().length > 1 })) },
       { title: "Sayfa Rengi", icon: "palette", onSelect: openPageColorPanel },
       { title: "Sayfa Boyutu", icon: "lassoRect", onSelect: () => openPageSizeSheet(notebookId, page, () => { gecmisler.clear(); invalidateSnapshot(page); renderStage(); }) },
+      // P5 (3.5, 3.8): çizgi aralığı/kalınlığı/rengi ve kenar boşluğu (PDF yanına not alanı); pencereler addpage.js'te.
+      { title: "Şablon Çizgileri", icon: "grid", onSelect: () => import("./addpage.js").then((m) => m.openCizgiSheet(notebookId, page, () => { for (const p of pages()) invalidateSnapshot(p); repaintBackgrounds(); })) },
+      { title: "Kenar Boşluğu", icon: "lassoRect", onSelect: () => import("./addpage.js").then((m) => m.openKenarSheet(notebookId, page, () => { gecmisler.clear(); for (const p of pages()) { invalidateSnapshot(p); textLines.delete(p.id); } renderStage(); })) },
       { title: "Sayfayı Çoğalt", icon: "duplicate", onSelect: () => { const id = store.duplicatePage(notebookId, page.id); if (id) selectPage(id); } },
       { title: "Sayfayı Öne Taşı", icon: "back", disabled: index === 0, onSelect: () => { store.movePage(notebookId, page.id, index - 1); renderStage(); if (kaydirmaModu()) kaydirSayfaya(page.id, true); } },
       { title: "Sayfayı Arkaya Taşı", icon: "forward", disabled: index >= count - 1, onSelect: () => { store.movePage(notebookId, page.id, index + 1); renderStage(); if (kaydirmaModu()) kaydirSayfaya(page.id, true); } },
