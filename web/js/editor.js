@@ -336,7 +336,11 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
   const pages = () => nb().pages;
   const selectedIndex = () => Math.max(0, pages().findIndex((p) => p.id === selectedPageId));
   const selectedPage = () => pages()[selectedIndex()];
-  const spreadMode = () => store.settings.spreadMode;
+  // Görünüm: "tek" | "cift" | "kaydir". Dikey kaydırma ayrı ayar (surekliKaydirma); açıkken Tek/Çift
+  // seçimi spreadMode'da saklı kalır, kapatınca o geri gelir. Kaydırmada sayfa yolu tek sayfanınki.
+  const kaydirmaModu = () => !!store.settings.surekliKaydirma;
+  const spreadMode = () => !!store.settings.spreadMode && !kaydirmaModu();
+  const gorunum = () => (kaydirmaModu() ? "kaydir" : spreadMode() ? "cift" : "tek");
   const spreadLeft = () => selectedIndex() - (selectedIndex() % 2);
   const isFrosted = () => tool.tool === "frosted";
 
@@ -386,10 +390,11 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
         page.pdf && Object.assign(iconButton("translate", textSelectMode ? "Metin seçmeyi bitir" : "PDF metnini seç ve çevir", () => { textSelectMode = !textSelectMode; if (textSelectMode) toast("Metni basılı tutup seç: çevirisi yanında açılır"); applyModes(); renderTopbar(); }), { className: "icon-btn" + (textSelectMode ? " aktif-kip" : "") }),
         iconButton("export", "Dışa aktar / paylaş", openExportPanel, "cb-paylas"),
         iconButton("more", "Daha fazla: sayfa ekle, şablon, odak modu…", pageActionsMenu),
-        // Tek / Çift sayfa: dikey ve yatayda hep görünür, sayfa geçişinin hemen yanında (dokunma alanı 44 px, bkz. marka.css).
+        // Tek / Çift / Kaydır: dikey ve yatayda hep görünür, sayfa geçişinin hemen yanında (dokunma alanı 44 px, bkz. marka.css).
+        // Kaydır: sayfalar alt alta, parmakla dikey kaydırılır (Goodnotes / Notability'deki sürekli kaydırma).
         h("div", { class: "segmented gorunum-anahtar", role: "group", "aria-label": "Sayfa görünümü" },
-          h("button", { type: "button", class: spreadMode() ? "" : "active", "aria-pressed": String(!spreadMode()), "aria-label": "Tek sayfa görünümü", onTap: () => { if (!spreadMode()) return; store.setSetting("spreadMode", false); renderStage(); renderTopbar(); } }, "Tek"),
-          h("button", { type: "button", class: spreadMode() ? "active" : "", "aria-pressed": String(spreadMode()), "aria-label": "Çift sayfa görünümü", onTap: () => { if (spreadMode()) return; store.setSetting("spreadMode", true); renderStage(); renderTopbar(); } }, "Çift")),
+          ...[["tek", "Tek", "Tek sayfa görünümü"], ["cift", "Çift", "Çift sayfa görünümü"], ["kaydir", "Kaydır", "Dikey kaydırma: sayfalar alt alta"]].map(([tur, yazi, etiket]) =>
+            h("button", { type: "button", class: gorunum() === tur ? "active" : "", "aria-pressed": String(gorunum() === tur), "aria-label": etiket, "data-gorunum": tur, onTap: () => gorunumSec(tur) }, yazi))),
         h("div", { class: "pill" },
           Object.assign(iconButton("back", "Önceki sayfa", () => movePage(-1)), { disabled: !canBack }),
           h("span", {}, counter),
@@ -511,6 +516,20 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     return spreadMode() ? Math.min(spreadLeft() + 1, pages().length - 1) : selectedIndex();
   }
 
+  /**
+   * Görünümü değiştir: "tek" | "cift" | "kaydir". Kaydırmadan çıkınca Tek/Çift seçimi (spreadMode)
+   * olduğu gibi kalır. Önce spreadMode yazılıyor: ayar olayı sahneyi bir kez, son hâliyle kursun.
+   */
+  function gorunumSec(tur) {
+    if (gorunum() === tur) return;
+    const kipDegisti = (tur === "kaydir") !== kaydirmaModu();
+    if (kipDegisti) { kaydirDur(); zoom = 1; pan = { x: 0, y: 0 }; kay.hazir = false; }
+    if (tur !== "kaydir") store.setSetting("spreadMode", tur === "cift");
+    store.setSetting("surekliKaydirma", tur === "kaydir");
+    if (cizilenGorunum !== gorunum()) renderStage();
+    renderTopbar();
+  }
+
   /** Son sayfadan ileri geçilince yeni sayfa eklenir (son kullanılan şablonla). */
   function ensureNextPage(dir) {
     if (dir !== 1 || editingObjects) return;
@@ -537,6 +556,13 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
   }
 
   function movePage(offset) {
+    // Dikey kaydırmada çevirme yok: önceki / sonraki sayfanın başına kayılır (sonda yeni sayfa eklenir).
+    if (kaydirmaModu()) {
+      ensureNextPage(offset);
+      const hedef = flipTargetId(offset);
+      if (hedef) selectPage(hedef);
+      return;
+    }
     // Çevirme sürerken ikinci basış: hedef hâlâ eski sayfadan hesaplanıyordu, iki basış tek sayfa
     // geri gidiyordu. Önce süren çevirmenin sayfasına geçilir, sonra oradan devam edilir.
     // (Yetişme basışı sonda yeni sayfa eklemez: "+"ya yanlışlıkla iki kez dokununca boş sayfa çoğalmasın.)
@@ -572,6 +598,8 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     sonSayfaYaz(notebookId, id);
     if (ruler) { const p = pages().find((x) => x.id === id); if (p) { ruler.x = Math.min(ruler.x, p.size.w - 40); ruler.y = Math.min(ruler.y, p.size.h - 40); } }
     renderStage();
+    // Dikey kaydırma: o sayfanın başına kayılır (yakınsa akarak). Arama, yer işareti, sayfa ekle, ok tuşu hepsi buradan.
+    if (kaydirmaModu()) kaydirSayfaya(id, true);
     if (!bolme) adresYaz(`#/n/${notebookId}/p/${id}`);
   }
 
@@ -593,6 +621,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
   function renderSekmeler(spreadEl) {
     const list = pages();
     if (!list.some((p) => p.sekme)) return;
+    if (kaydirmaModu()) { kaydirSekmeleri(spreadEl); return; }
     const turler = sekmeTurleri();
     const genis = parseFloat(spreadEl.style.width) || 0;
     const yuksek = parseFloat(spreadEl.style.height) || 0;
@@ -661,7 +690,8 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       const b = bas;
       bas = null;
       el.classList.remove("tasiniyor");
-      if (!b.oynadi) { if (page.id !== selectedPageId) selectPage(page.id); return; }
+      // Dikey kaydırmada seçili sayfanın yer işaretine dokunmak da o sayfanın başına götürür.
+      if (!b.oynadi) { if (page.id !== selectedPageId || kaydirmaModu()) selectPage(page.id); return; }
       const merkez = (parseFloat(el.style.top) || 0) + SEKME_BOY / 2;
       const oran = Math.max(0, Math.min(1, merkez / yuksek));
       store.updatePage(notebookId, page.id, (p) => { if (p.sekme) p.sekme.y = oran; });
@@ -741,8 +771,8 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       { title: "Sayfa Rengi", icon: "palette", onSelect: openPageColorPanel },
       { title: "Sayfa Boyutu", icon: "lassoRect", onSelect: () => openPageSizeSheet(notebookId, page, () => { gecmisler.clear(); invalidateSnapshot(page); renderStage(); }) },
       { title: "Sayfayı Çoğalt", icon: "duplicate", onSelect: () => { const id = store.duplicatePage(notebookId, page.id); if (id) selectPage(id); } },
-      { title: "Sayfayı Öne Taşı", icon: "back", disabled: index === 0, onSelect: () => { store.movePage(notebookId, page.id, index - 1); renderStage(); } },
-      { title: "Sayfayı Arkaya Taşı", icon: "forward", disabled: index >= count - 1, onSelect: () => { store.movePage(notebookId, page.id, index + 1); renderStage(); } },
+      { title: "Sayfayı Öne Taşı", icon: "back", disabled: index === 0, onSelect: () => { store.movePage(notebookId, page.id, index - 1); renderStage(); if (kaydirmaModu()) kaydirSayfaya(page.id, true); } },
+      { title: "Sayfayı Arkaya Taşı", icon: "forward", disabled: index >= count - 1, onSelect: () => { store.movePage(notebookId, page.id, index + 1); renderStage(); if (kaydirmaModu()) kaydirSayfaya(page.id, true); } },
       { title: "Sayfayı Sil", icon: "trash", destructive: true, disabled: count <= 1, onSelect: () => confirmDialog("Bu sayfa silinsin mi?", "Sayfa ve üzerindeki yazılar silinir. Defterde en az bir sayfa kalmalı.", "Sayfayı Sil", () => {
         const oldIndex = index;
         if (store.deletePage(notebookId, page.id)) {
@@ -755,11 +785,14 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       { bolum: "Görünüm" },
       { title: okumaModu ? "Okuma Modunu Kapat" : "Okuma Modu", icon: "books", onSelect: () => okumaModunuAyarla(!okumaModu) },
       { title: "Odak Modu", icon: "odak", onSelect: () => odakModu(true) },
+      // Sürekli kaydırma üst çubukta da var (Tek | Çift | Kaydır); dar bölmede tek yol bu satır.
+      { title: kaydirmaModu() ? "Dikey Kaydırmayı Kapat" : "Dikey Kaydırma (sayfalar alt alta)", icon: "kaydir",
+        onSelect: () => gorunumSec(kaydirmaModu() ? (store.settings.spreadMode ? "cift" : "tek") : "kaydir") },
       pomodoroAcik()
         ? { title: "Çalışma Zamanlayıcısını Kapat", icon: "clock", onSelect: () => { pomodoroKapat(); pomoTemizle(); pomoTemizle = () => {}; } }
         : { title: "Çalışma Zamanlayıcısı (Pomodoro)", icon: "clock", onSelect: () => { pomodoroBaslat(); pomoTemizle(); pomoTemizle = pomodoroHapi(screen); } },
       // Yan yana bölmede dar ekranda üst çubuktaki Tek/Çift gizli: orada tek yol bu satır.
-      bolme ? { title: spreadMode() ? "Tek Sayfa Görünümü" : "Çift Sayfa Görünümü", icon: "books", onSelect: () => { store.setSetting("spreadMode", !spreadMode()); renderStage(); renderTopbar(); } } : null,
+      bolme ? { title: spreadMode() ? "Tek Sayfa Görünümü" : "Çift Sayfa Görünümü", icon: "books", onSelect: () => gorunumSec(spreadMode() ? "tek" : "cift") } : null,
       // Dar bölmede üst çubuktan kalkan düğmeler burada (bkz. apple.css, @container bolme).
       bolme ? { title: "Defterde Ara", icon: "search", onSelect: aramaAc } : null,
       bolme ? { title: "Sayfalar Izgarası", icon: "grid", onSelect: () => { flushInk(); navigate(`#/n/${notebookId}/pages?p=${selectedPageId}`); } } : null,
@@ -788,6 +821,23 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     stage.replaceChildren();
     const list = pages();
     if (!list.some((p) => p.id === selectedPageId)) selectedPageId = list[0].id;
+    cizilenGorunum = gorunum();
+    editorBody.classList.toggle("kaydirma", kaydirmaModu());
+    if (kaydirmaModu()) {
+      kaydirSahnesi();
+      activeInk = inks.get(selectedPageId) || inks.values().next().value || null;
+      renderTopbar();
+      renderBanner();
+      return;
+    }
+    // Sayfa sayfa görünüm: kaydırma durumu bırakılır (geri dönünce seçili sayfadan başlar).
+    kaydirDur();
+    kay.kolon = null;
+    kay.monte.clear();
+    kay.hazir = false;
+    clearTimeout(kay.hareketZ);
+    kay.hareketZ = 0;
+    editorBody.classList.remove("kayiyor");
     let content;
     if (spreadMode()) {
       const left = list[spreadLeft()];
@@ -813,6 +863,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
   }
 
   function fit() {
+    if (kaydirmaModu()) { kaydirSigdir(); return; }
     const spread = stage.querySelector(".spread");
     if (!spread) return;
     const w = parseFloat(spread.style.width);
@@ -839,6 +890,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
   }
 
   function applyTransform() {
+    if (kaydirmaModu() && kay.kolon) { kaydirUygula(); return; }
     if (!zoomed()) { zoom = 1; pan = { x: 0, y: 0 }; }
     stage.style.transform = `translate(${pan.x + coverShift}px, ${pan.y}px) scale(${fitScale * zoom})`;
     stage.dataset.scale = String(fitScale * zoom);
@@ -847,6 +899,392 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     // Yakınlaştırma bitince mürekkep tuvalleri yeni ölçekte keskin çizilir.
     clearTimeout(resolutionTimer);
     resolutionTimer = setTimeout(() => { for (const ink of inks.values()) ink.setResolution(fitScale * zoom); }, 160);
+  }
+
+  // ---------- dikey sürekli kaydırma ----------
+  //
+  // Goodnotes / Notability'deki gibi: sayfalar alt alta, parmakla dikey kaydırılır, çevirme yok.
+  // Sahne (.spread-stage) bütün sütunu taşır; kaydırma ve yakınlaştırma yalnız sahnenin transform'u.
+  // Tarayıcının kendi kaydırması kullanılmıyor: iPad Safari'de Apple Pencil da kaydırıyor, editörün
+  // touch-action: none düzeni ve kalem yolu olduğu gibi kalıyor (iOS'ta preserve-3d de yok).
+  // Her sayfanın yerinde ucuz bir kâğıt yer tutucusu durur; tuvalli gerçek sayfa (pageStack) yalnız
+  // görünen ve yakınındaki sayfalara kurulur, uzaklaşınca sökülür: 100 sayfalık defterde de 2-4 tuval.
+  // Geri Al yığınları sayfa başına (gecmisler) olduğu için sökülüp yeniden kurulan sayfa geçmişini korur.
+  const KAYDIR_ARALIK = 28;    // sayfalar arası boşluk (sayfa birimi)
+  const KAYDIR_KENAR = 24;     // sütunun üst payı
+  const KAYDIR_SON = 150;      // son sayfanın altı: "Sayfa ekle" düğmesi
+  const KAYDIR_ZOOM = [0.5, 5];
+  const kay = {
+    y: 0, x: 0,                // görünümün sol üst köşesi, sütun biriminde (x ortalanınca eksi)
+    W: 0, H: 0,                // sütunun ölçüsü
+    gorH: 0,                   // görünümün yüksekliği, sütun biriminde
+    bw: 0, bh: 0,              // editör gövdesinin ekran ölçüsü (kaydirSigdir'de okunur)
+    hareketZ: 0,
+    yer: [],                   // [{ id, top, w, h }] sayfa sırasıyla
+    kolon: null,
+    monte: new Map(),          // pageId -> kurulu page-stack
+    hazir: false,              // ilk konum verildi mi (açılışta seçili sayfanın başı)
+    algila: false,             // kullanıcı kaydırdı: görünen sayfa yeniden bulunacak
+    akis: 0, anim: 0, animYedek: 0, kare: 0,
+    hedefId: null,             // sayfaya giden kayma sürerken seçili sayfa değişmesin
+    pinch: null,
+    sonOlcek: 0,
+    kayitZamanlayici: 0
+  };
+  let cizilenGorunum = null;
+
+  function kaydirYerlesim() {
+    let y = KAYDIR_KENAR, W = 0;
+    kay.yer = pages().map((p) => {
+      const r = { id: p.id, top: y, w: p.size.w, h: p.size.h };
+      y += p.size.h + KAYDIR_ARALIK;
+      W = Math.max(W, p.size.w);
+      return r;
+    });
+    kay.W = W;
+    kay.H = y - KAYDIR_ARALIK + KAYDIR_SON;
+  }
+
+  function kaydirSahnesi() {
+    kaydirYerlesim();
+    const list = pages();
+    const kolon = h("div", { class: "spread surekli", style: { width: kay.W + "px", height: kay.H + "px" } });
+    kay.yer.forEach((r, i) => {
+      const p = list[i];
+      kolon.append(h("div", { class: "surekli-yer", "aria-hidden": "true", style: {
+        left: (kay.W - r.w) / 2 + "px", top: r.top + "px", width: r.w + "px", height: r.h + "px",
+        background: p.pdf ? "#fff" : (p.bg || PAPER_COLOR) } }));
+    });
+    const son = kay.yer[kay.yer.length - 1];
+    kolon.append(h("button", { class: "surekli-ekle", type: "button", "aria-label": "Sona yeni sayfa ekle",
+      style: { top: (son.top + son.h + 36) + "px", left: (kay.W / 2 - 110) + "px" }, onTap: kaydirSonaEkle },
+      svgIcon("plus", 22), h("span", {}, "Sayfa ekle")));
+    stage.append(kolon);
+    kay.kolon = kolon;
+    kay.monte.clear();
+    renderSekmeler(kolon);
+    const ilk = !kay.hazir;
+    kaydirSigdir();
+    if (ilk) {
+      const r = kay.yer.find((x) => x.id === selectedPageId);
+      kay.y = r ? r.top - 12 / (fitScale * zoom) : 0;
+      kay.hazir = true;
+      kaydirUygula();
+    }
+    kaydirMonte();
+  }
+
+  function kaydirSonaEkle() {
+    if (editingObjects) setEditing(false);
+    flushInk();
+    const id = store.addPage(notebookId, pages().length, store.initialTemplate());
+    if (id) selectPage(id);
+  }
+
+  /** Sayfa ekran enine oturur; döndürünce / bölme genişleyince görünümün ortası yerinde kalır. */
+  function kaydirSigdir() {
+    if (!kay.kolon) return;
+    // Ölçü yalnız burada okunur (sığdırma / yeniden boyutlanma): kaydırırken her karede okumak
+    // az önce yazılan transform yüzünden zorunlu yerleşim hesabı yaptırıyordu.
+    const bw = kay.bw = editorBody.clientWidth, bh = kay.bh = editorBody.clientHeight;
+    const sekmePay = pages().some((p) => p.sekme) ? SEKME_DIS * 2 + 8 : 0;
+    const merkez = kay.y + kay.gorH / 2;
+    fitScale = Math.max(0.1, Math.min((bw - 16) / (kay.W + sekmePay), 2.4));
+    stage.style.width = kay.W + "px";
+    stage.style.height = kay.H + "px";
+    if (kay.hazir && kay.gorH) kay.y = merkez - bh / (fitScale * zoom) / 2;
+    kaydirUygula();
+  }
+
+  function kaydirUygula() {
+    const s = fitScale * zoom;
+    const gorW = kay.bw / s;
+    const gorH = kay.bh / s;
+    kay.gorH = gorH;
+    kay.y = Math.min(Math.max(kay.y, 0), Math.max(0, kay.H - gorH));
+    kay.x = kay.W <= gorW ? -(gorW - kay.W) / 2 : Math.min(Math.max(kay.x, 0), kay.W - gorW);
+    // Ekran pikseline yuvarlanır: kesirli kaymada tuval ve yazı bulanıklaşmasın.
+    const dpr = window.devicePixelRatio || 1;
+    const tx = Math.round(-kay.x * s * dpr) / dpr;
+    const ty = Math.round(-kay.y * s * dpr) / dpr;
+    stage.style.transform = `translate(${tx}px, ${ty}px) scale(${s})`;
+    stage.dataset.scale = String(s);
+    stage.style.setProperty("--sahne-olcek", String(s));
+    // Kayarken sahne kendi katmanında (will-change, bkz. apple.css): her kare yalnız birleştirilsin,
+    // yeniden boyanmasın. Durunca kalkar ki yakınlaştırılmış hâl yeni ölçekte keskin çizilsin.
+    if (!kay.hareketZ) editorBody.classList.add("kayiyor");
+    clearTimeout(kay.hareketZ);
+    kay.hareketZ = setTimeout(() => { kay.hareketZ = 0; editorBody.classList.remove("kayiyor"); }, 200);
+    if (Math.abs(s - kay.sonOlcek) > 0.0005) {
+      kay.sonOlcek = s;
+      clearTimeout(resolutionTimer);
+      resolutionTimer = setTimeout(() => { for (const ink of inks.values()) ink.setResolution(fitScale * zoom); }, 160);
+    }
+    if (!kay.kare) kay.kare = requestAnimationFrame(kaydirGuncelle);
+  }
+
+  function kaydirGuncelle() {
+    kay.kare = 0;
+    if (!kaydirmaModu() || !kay.kolon) return;
+    kaydirMonte();
+    if (kay.algila && !kay.hedefId) { kay.algila = false; kaydirSayfasiniBul(); }
+  }
+
+  /** Görünen sayfaları ve bir buçuk ekran çevresini kurar, iki ekrandan uzaktakileri söker. */
+  function kaydirMonte() {
+    if (!kay.kolon) return;
+    const gorH = kay.gorH || kay.bh / (fitScale * zoom);
+    const ust = kay.y, alt = kay.y + gorH;
+    const yakin = gorH * 0.6, uzak = gorH * 2;
+    for (const r of kay.yer) {
+      const kurulu = kay.monte.has(r.id);
+      if (!kurulu && r.top + r.h > ust - yakin && r.top < alt + yakin) {
+        const page = pages().find((p) => p.id === r.id);
+        if (page) kaydirKur(page, r);
+      } else if (kurulu && (r.top + r.h < ust - uzak || r.top > alt + uzak) && sokulebilir(r.id)) {
+        kaydirSok(r.id);
+      }
+    }
+  }
+
+  function kaydirKur(page, r) {
+    const stack = pageStack(page);
+    stack.style.position = "absolute";
+    stack.style.left = (kay.W - r.w) / 2 + "px";
+    stack.style.top = r.top + "px";
+    kay.kolon.append(stack);
+    kay.monte.set(page.id, stack);
+    stackKipi(stack);
+    const ink = inks.get(page.id);
+    if (ink) ink.setResolution(fitScale * zoom);
+  }
+
+  /** Seçili sayfa, yazılan / seçimi süren sayfa ve açık panelin bağlı olduğu sayfa sökülmez. */
+  function sokulebilir(id) {
+    if (id === selectedPageId) return false;
+    const ink = inks.get(id);
+    if (ink && (ink.activePointer !== null || ink.live || ink.selection || ink.lasso)) return false;
+    if (ink && popover && popover._ink === ink) return false;
+    return true;
+  }
+
+  function kaydirSok(id) {
+    const stack = kay.monte.get(id);
+    kay.monte.delete(id);
+    const ink = inks.get(id);
+    if (ink) {
+      ink.canvas.remove();
+      inks.delete(id);
+      if (activeInk === ink) activeInk = inks.get(selectedPageId) || null;
+    }
+    if (stack) stack.remove();
+  }
+
+  /** Ekranda en çok görünen sayfa seçili sayfa olur: sayaç, Geri Al, cetvel ve adres ona geçer. */
+  function kaydirSayfasiniBul() {
+    const ust = kay.y, alt = kay.y + kay.gorH;
+    let en = null, enGor = 0;
+    for (const r of kay.yer) {
+      if (r.top > alt) break;
+      const gor = Math.min(alt, r.top + r.h) - Math.max(ust, r.top);
+      if (gor > enGor + 0.5) { en = r; enGor = gor; }
+    }
+    if (!en || en.id === selectedPageId) return;
+    // Kalem (ya da çizen parmak) bir sayfaya yazarken seçili sayfa yerinde kalır.
+    for (const ink of inks.values()) if (ink.activePointer !== null) return;
+    selectedPageId = en.id;
+    if (inks.get(en.id)) activeInk = inks.get(en.id);
+    if (ruler) refreshRulers();
+    renderTopbar();
+    clearTimeout(kay.kayitZamanlayici);
+    kay.kayitZamanlayici = setTimeout(() => {
+      rememberOpen(notebookId, selectedPageId);
+      sonSayfaYaz(notebookId, selectedPageId);
+      if (!bolme) adresYaz(`#/n/${notebookId}/p/${selectedPageId}`);
+    }, 400);
+  }
+
+  /** O sayfanın başına kay; yakınsa akarak, uzaksa doğrudan. */
+  function kaydirSayfaya(id, animasyon = false) {
+    const r = kay.yer.find((x) => x.id === id);
+    if (!r || !kay.kolon) return;
+    kaydirDur();
+    const s = fitScale * zoom;
+    const gorH = kay.bh / s;
+    const hedef = Math.min(Math.max(r.top - 12 / s, 0), Math.max(0, kay.H - gorH));
+    // Hedef sayfa hemen kurulur: Geri Al ve araçlar kayma bitmeden o sayfaya bağlı olsun.
+    if (!kay.monte.has(id)) { const page = pages().find((p) => p.id === id); if (page) kaydirKur(page, r); }
+    if (inks.get(id)) activeInk = inks.get(id);
+    renderTopbar();
+    const bas = kay.y;
+    if (!animasyon || Math.abs(hedef - bas) * s > kay.bh * 2.5) {
+      kay.y = hedef;
+      kaydirUygula();
+      kaydirMonte();
+      return;
+    }
+    kay.hedefId = id;
+    const t0 = performance.now(), sure = 380;
+    const bitir = () => { kay.anim = 0; kay.hedefId = null; kay.y = hedef; kaydirUygula(); kaydirMonte(); };
+    const adim = (t) => {
+      const u = Math.min(1, Math.max(0, (t - t0) / sure));
+      kay.y = bas + (hedef - bas) * (1 - Math.pow(1 - u, 3));
+      kaydirUygula();
+      if (u < 1) kay.anim = requestAnimationFrame(adim);
+      else { clearTimeout(kay.animYedek); bitir(); }
+    };
+    kay.anim = requestAnimationFrame(adim);
+    // Kare çizilmeyen (arka plandaki) sekmede de kayma yarıda kalmasın.
+    kay.animYedek = setTimeout(() => { if (kay.anim) { cancelAnimationFrame(kay.anim); bitir(); } }, sure + 300);
+  }
+
+  function kaydirDur() {
+    if (kay.akis) { cancelAnimationFrame(kay.akis); kay.akis = 0; }
+    if (kay.anim) { cancelAnimationFrame(kay.anim); kay.anim = 0; }
+    clearTimeout(kay.animYedek);
+    kay.hedefId = null;
+  }
+
+  /** Parmağı izle (ekran pikseli): içerik parmakla birlikte gider. */
+  function kaydirKaydir(dx, dy) {
+    const s = fitScale * zoom;
+    kay.y -= dy / s;
+    kay.x -= dx / s;
+    kay.algila = true;
+    kaydirUygula();
+  }
+
+  /** Bırakınca hızıyla akar, iOS'taki gibi yavaşlar (ms başına 0,998). Hız: ekran px / ms. */
+  function kaydirAkit(vx, vy) {
+    kaydirDur();
+    let hx = -vx, hy = -vy;
+    if (Math.hypot(hx, hy) < 0.12) return;
+    let onceki = performance.now();
+    const adim = (t) => {
+      const dt = Math.min(48, Math.max(0, t - onceki));
+      onceki = t;
+      const s = fitScale * zoom;
+      const y0 = kay.y, x0 = kay.x;
+      kay.y += hy * dt / s;
+      kay.x += hx * dt / s;
+      kay.algila = true;
+      kaydirUygula();
+      // Kenara dayanan eksende akış biter.
+      if (kay.y === y0 && dt > 0) hy = 0;
+      if (kay.x === x0 && dt > 0) hx = 0;
+      const k = Math.pow(0.998, dt);
+      hx *= k; hy *= k;
+      if (Math.hypot(hx, hy) < 0.02) { kay.akis = 0; return; }
+      kay.akis = requestAnimationFrame(adim);
+    };
+    kay.akis = requestAnimationFrame(adim);
+  }
+
+  /** Ekrandaki bir noktayı sabit tutarak yakınlaştır (çimdik, çift dokunuş, ⌃ + tekerlek). */
+  function kaydirZoomNokta(z, istemci, cekirdek = null) {
+    const r = editorBody.getBoundingClientRect();
+    const s0 = fitScale * zoom;
+    const mx = istemci.x - r.left, my = istemci.y - r.top;
+    const nokta = cekirdek || { x: kay.x + mx / s0, y: kay.y + my / s0 };
+    zoom = Math.max(KAYDIR_ZOOM[0], Math.min(KAYDIR_ZOOM[1], z));
+    if (Math.abs(zoom - 1) < 0.03) zoom = 1;
+    const s = fitScale * zoom;
+    kay.x = nokta.x - mx / s;
+    kay.y = nokta.y - my / s;
+    kay.algila = true;
+    kaydirUygula();
+  }
+
+  /** Tek parmak kaydırsın mı: parmak çizer/siler ayarında tuvale inen parmak yazıyor, kaydırmıyor. */
+  function kaydirTekParmak(e) {
+    // Kalem yazarken avuç / ikinci parmak sayfayı kaydırmasın.
+    for (const ink of inks.values()) if (ink.activePointer !== null) return false;
+    if (e.pointerType !== "touch") return true;
+    const t = e.target;
+    if (!t || !t.closest) return true;
+    if (isFrosted() && !store.settings.pencilOnly && t.closest(".layer-covers.capture")) return false;
+    if (textSelectMode && t.closest(".layer-text")) return false;
+    if (store.settings.fingerAction === "navigate" || okumaModu) return true;
+    return !t.closest(".layer-ink:not(.disabled)");
+  }
+
+  const kaydirmaJestleri = {
+    aktif: () => kaydirmaModu() && !!kay.kolon,
+    dur: () => kaydirDur(),
+    tekParmak: (e) => kaydirTekParmak(e),
+    surukle: (dx, dy) => kaydirKaydir(dx, dy),
+    birak: (vx, vy) => kaydirAkit(vx, vy),
+    pinchBasla: (mid) => {
+      const r = editorBody.getBoundingClientRect();
+      const s = fitScale * zoom;
+      kay.pinch = { zoom0: zoom, nokta: { x: kay.x + (mid.x - r.left) / s, y: kay.y + (mid.y - r.top) / s } };
+    },
+    pinch: (oran, mid) => { if (kay.pinch) kaydirZoomNokta(kay.pinch.zoom0 * oran, mid, kay.pinch.nokta); },
+    pinchBitti: () => { kay.pinch = null; },
+    ciftDokunus: (p) => kaydirZoomNokta(Math.abs(zoom - 1) > 0.02 ? 1 : 2, p)
+  };
+
+  // Fare tekerleği / dokunmatik yüzey: kaydırır; ⌃ (ya da yüzeyde iki parmak açma) yakınlaştırır.
+  const onTekerlek = (e) => {
+    if (!kaydirmaModu() || !kay.kolon) return;
+    e.preventDefault();
+    kaydirDur();
+    if (e.ctrlKey) { kaydirZoomNokta(zoom * Math.exp(-e.deltaY * 0.01), { x: e.clientX, y: e.clientY }); return; }
+    const birim = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? kay.bh : 1;
+    kaydirKaydir(-e.deltaX * birim, -e.deltaY * birim);
+  };
+  editorBody.addEventListener("wheel", onTekerlek, { passive: false });
+  // Akan sayfaya kalemle de dokununca durur: kâğıt kalemin altından kaymasın.
+  const kaydirmayiDurdur = () => { if (kay.akis || kay.anim) kaydirDur(); };
+  editorBody.addEventListener("pointerdown", kaydirmayiDurdur, true);
+  // Gövde overflow: hidden ama sütun ondan çok uzun: ekran dışındaki yazı kutusuna odaklanmak
+  // (focus / scrollIntoView) gövdeyi tarayıcı eliyle kaydırıp transform'la kaydırmayı kaydırıyordu.
+  // Tarayıcının kaydırması sıfırlanır, kaydırma yalnız kay.y.
+  const onGovdeKaydi = () => {
+    if (!kaydirmaModu() || (!editorBody.scrollTop && !editorBody.scrollLeft)) return;
+    editorBody.scrollTop = 0;
+    editorBody.scrollLeft = 0;
+  };
+  editorBody.addEventListener("scroll", onGovdeKaydi);
+
+  /** Sayfanın ekranda görünen dikey aralığı (sayfa biriminde); dikey kaydırmada yeni nesne oraya konur. */
+  function gorunenAralik(id) {
+    if (!kaydirmaModu() || !kay.kolon) return null;
+    const r = kay.yer.find((x) => x.id === id);
+    if (!r) return null;
+    const ust = Math.max(kay.y, r.top), alt = Math.min(kay.y + kay.gorH, r.top + r.h);
+    return alt > ust ? { ust: ust - r.top, alt: alt - r.top } : null;
+  }
+
+  /** Bir ekranın bir kısmı kadar kay (klavyede ↑ ↓). */
+  function kaydirAdim(yon) {
+    kaydirDur();
+    kay.y += yon * kay.gorH * 0.2;
+    kay.algila = true;
+    kaydirUygula();
+  }
+
+  /** Dikey kaydırmada yer işaretleri her sayfanın sağ kenarında, o sayfanın yüksekliğinde. */
+  function kaydirSekmeleri(kolon) {
+    const turler = sekmeTurleri();
+    const list = pages();
+    list.forEach((page, i) => {
+      const r = kay.yer[i];
+      if (!page.sekme || !r) return;
+      const tur = Math.min(turler.length - 1, Math.max(0, page.sekme.tur | 0));
+      const bant = (r.h * 0.8) / turler.length;
+      const y = Number.isFinite(page.sekme.y)
+        ? page.sekme.y * r.h - SEKME_BOY / 2
+        : r.h * 0.08 + bant * (tur + 0.5) - SEKME_BOY / 2;
+      const kenar = h("div", { class: "sekme-kenari", style: { left: (kay.W - r.w) / 2 + "px", top: r.top + "px", width: r.w + "px", height: r.h + "px" } });
+      const el = h("div", {
+        class: "sekme sag",
+        style: { "--renk": turler[tur].renk, top: y + "px", height: SEKME_BOY + "px", width: (SEKME_DIS + SEKME_IC) + "px", left: (r.w - SEKME_IC) + "px", zIndex: "10" }
+      }, h("div", { class: "sekme-dil", role: "button", tabindex: "0", "aria-label": `Yer işareti${turler[tur] && turler[tur].ad ? " " + turler[tur].ad : ""}, ${i + 1}. sayfa` }));
+      sekmeSuruklenebilir(el, page, r.h);
+      kenar.append(el);
+      kolon.append(kenar);
+    });
   }
 
   /**
@@ -954,6 +1392,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       gecmis: gecmisAl(page.id),
       vurguTuvali: vurguCanvas,
       fosforluDuz: () => !!store.settings.fosforluDuz,
+      ilkOlcek: () => (kaydirmaModu() ? fitScale * zoom : 1),
       getTool: () => tool,
       pencilOnly: () => store.settings.pencilOnly,
       pressureWidth: () => store.settings.pressureWidth,
@@ -993,15 +1432,18 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       onChange: () => { activeInk = ink; if (isInking()) store.noteColorUsed(tool.color); store.mutate(notebookId, () => {}); renderTopbar(); invalidateSnapshot(page); refreshFrost(stack, page); }
     });
     inks.set(page.id, ink);
-    canvas.addEventListener("pointerdown", () => {
+    // Dikey kaydırmada sayfayı kaydırmak için inen parmak o sayfayı seçmez (sayaç ve Geri Al görünen sayfada kalır).
+    const kaydiranParmak = (e) => kaydirmaModu() && e.pointerType === "touch" && !editingObjects && (store.settings.fingerAction === "navigate" || okumaModu);
+    canvas.addEventListener("pointerdown", (e) => {
       const eskiCubuk = selectLayer.querySelector(".kement-goruntu-bar");
       if (eskiCubuk) eskiCubuk.remove();
+      if (kaydiranParmak(e)) return;
       activeInk = ink;
       if (selectedPageId !== page.id) { selectedPageId = page.id; adresYaz(`#/n/${notebookId}/p/${page.id}`); }
       renderTopbar();
     });
     // Çift sayfada örtü/nesne katmanına dokununca da o sayfa "seçili" olur (post-it oraya gider).
-    stack.addEventListener("pointerdown", () => { if (selectedPageId !== page.id) { selectedPageId = page.id; renderTopbar(); } }, true);
+    stack.addEventListener("pointerdown", (e) => { if (!kaydiranParmak(e) && selectedPageId !== page.id) { selectedPageId = page.id; renderTopbar(); } }, true);
     renderObjects(objectsLayer, page, stack);
     renderCovers(coversLayer, page, stack);
     stack._layers = { objectsLayer, coversLayer, canvas, selectLayer, textLayer, linkLayer };
@@ -1596,7 +2038,9 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     if (ruler) { ruler = null; }
     else {
       const page = selectedPage();
-      ruler = { x: page.size.w / 2, y: page.size.h / 2, angle: 0, length: Math.min(page.size.w * 0.9, 560), edgeOffset: -22 };
+      // Dikey kaydırmada sayfanın ortası ekran dışında olabilir: cetvel görünen kısmın ortasına.
+      const gor = gorunenAralik(page.id);
+      ruler = { x: page.size.w / 2, y: gor ? (gor.ust + gor.alt) / 2 : page.size.h / 2, angle: 0, length: Math.min(page.size.w * 0.9, 560), edgeOffset: -22 };
     }
     for (const stack of stage.querySelectorAll(".page-stack:not(.static)")) {
       const page = pages().find((p) => p.id === stack._pageId);
@@ -1662,6 +2106,8 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
    * sayfanın üstünden kalkıp sola çıkar.
    */
   async function playCover(dir) {
+    // Dikey kaydırmada kapak animasyonu yok: sahne tek yaprak değil, bütün sütun.
+    if (kaydirmaModu()) return false;
     const list = pages();
     const spread = spreadMode();
     const leftPage = spread ? list[spreadLeft()] : selectedPage();
@@ -1874,14 +2320,18 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     renderStage();
   }
 
+  /** Tek sayfa yığınına geçerli kipleri uygular (dikey kaydırmada sonradan kurulan sayfa için de). */
+  function stackKipi(stack) {
+    if (!stack._layers) return;
+    const { objectsLayer, coversLayer, canvas } = stack._layers;
+    objectsLayer.classList.toggle("editing", editingObjects);
+    canvas.classList.toggle("disabled", editingObjects || isFrosted() || textSelectMode || okumaModu);
+    coversLayer.classList.toggle("capture", isFrosted() && !editingObjects);
+    if (stack._layers.textLayer) stack._layers.textLayer.classList.toggle("active", textSelectMode);
+  }
+
   function applyModes() {
-    for (const stack of stage.querySelectorAll(".page-stack")) {
-      const { objectsLayer, coversLayer, canvas } = stack._layers;
-      objectsLayer.classList.toggle("editing", editingObjects);
-      canvas.classList.toggle("disabled", editingObjects || isFrosted() || textSelectMode || okumaModu);
-      coversLayer.classList.toggle("capture", isFrosted() && !editingObjects);
-      if (stack._layers.textLayer) stack._layers.textLayer.classList.toggle("active", textSelectMode);
-    }
+    for (const stack of stage.querySelectorAll(".page-stack")) stackKipi(stack);
     screen.classList.toggle("okuma", okumaModu);
     renderBanner();
   }
@@ -2602,7 +3052,11 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
   function centeredRect(page, w, hh) {
     const count = page.objects.length + page.covers.length;
     const shift = (count % 5) * 18;
-    return { x: (page.size.w - w) / 2 + shift, y: (page.size.h - hh) / 2 + shift, w, h: hh };
+    // Dikey kaydırmada sayfanın ortası ekran dışında olabilir: nesne sayfanın görünen kısmının ortasına.
+    const gor = gorunenAralik(page.id);
+    const cy = gor ? (gor.ust + gor.alt) / 2 : page.size.h / 2;
+    const y = Math.min(Math.max(cy - hh / 2 + shift, 0), Math.max(0, page.size.h - hh));
+    return { x: (page.size.w - w) / 2 + shift, y: gor ? y : (page.size.h - hh) / 2 + shift, w, h: hh };
   }
 
   /**
@@ -4274,11 +4728,17 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     endFlip: (commit) => {
       const target = flipTargetId(flipDir);
       flip.finish(commit, (committed) => { if (committed && target) selectPage(target); });
-    }
+    },
+    kaydirma: kaydirmaJestleri
   });
   const onSettings = (e) => {
     if (e.detail && ["pens", "palette", "defaultPenId", "benchCollapsed", "favDock"].includes(e.detail.key)) renderBenchKeepPopover();
     if (e.detail && e.detail.key === "defterSekmeleri") renderDefterSekmeleri();
+    // Görünüm başka yerden değişti (yan yanadaki öbür bölme, Ayarlar): sahne yeni görünümle kurulur.
+    if (e.detail && (e.detail.key === "spreadMode" || e.detail.key === "surekliKaydirma") && cizilenGorunum !== gorunum()) {
+      kaydirDur(); zoom = 1; pan = { x: 0, y: 0 }; kay.hazir = false;
+      renderStage();
+    }
   };
   store.addEventListener("settings", onSettings);
   const onStoreChange = () => renderDefterSekmeleri();
@@ -4302,6 +4762,8 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     if (komut && e.key.toLowerCase() === "f") { e.preventDefault(); aramaAc(); return; }
     if (komut && e.key === ".") { e.preventDefault(); odakModu(!screen.classList.contains("odak")); return; }
     if (yaziyor || komut || e.altKey || document.querySelector(".modal-backdrop")) return;
+    // Dikey kaydırmada ↑ ↓ kaydırır (basılı tutunca sürer); ← → ve PageUp/PageDown sayfa sayfa gider.
+    if (kaydirmaModu() && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); kaydirAdim(e.key === "ArrowUp" ? -1 : 1); return; }
     if (e.repeat && ["ArrowRight", "ArrowLeft", "PageDown", "PageUp"].includes(e.key)) { e.preventDefault(); return; }
     if (e.key === "ArrowRight" || e.key === "PageDown") { e.preventDefault(); movePage(1); }
     else if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); movePage(-1); }
@@ -4330,6 +4792,15 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     destroy() {
       pomoTemizle();
       clearTimeout(fitTimer);
+      kaydirDur();
+      cancelAnimationFrame(kay.kare);
+      clearTimeout(kay.hareketZ);
+      // Kaydırarak gelinen sayfa (kaydı henüz yazılmadıysa) hatırlansın: deftere dönünce oradan açılsın.
+      clearTimeout(kay.kayitZamanlayici);
+      if (kaydirmaModu()) { rememberOpen(notebookId, selectedPageId); sonSayfaYaz(notebookId, selectedPageId); }
+      editorBody.removeEventListener("wheel", onTekerlek);
+      editorBody.removeEventListener("pointerdown", kaydirmayiDurdur, true);
+      editorBody.removeEventListener("scroll", onGovdeKaydi);
       window.removeEventListener("resize", onWindowResize);
       window.removeEventListener("orientationchange", onWindowResize);
       resizeObserver.disconnect();

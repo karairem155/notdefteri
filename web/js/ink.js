@@ -62,7 +62,11 @@ export class InkCanvas {
   }
 
   setup() {
-    this.viewScale = 1;
+    // İlk ekran ölçeği verilebilir (options.ilkOlcek): dikey kaydırmada sayfa kaydırırken kuruluyor,
+    // 1x kurup hemen setResolution'la büyütmek tuvali iki kez ayırıp iki kez çiziyordu.
+    const ilk = this.options.ilkOlcek ? Number(this.options.ilkOlcek()) : 1;
+    this.viewScale = ilk > 0 ? Math.max(0.2, ilk) : 1;
+    if (this.viewScale !== 1) this.minStep = Math.max(0.15, Math.min(MIN_STEP, 1 / this.viewScale));
     this.applyCanvasSize();
   }
 

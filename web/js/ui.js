@@ -36,6 +36,7 @@ export function svgIcon(name, size = 22) {
     undo: "M9 14L4 9l5-5M4 9h9a6 6 0 0 1 0 12h-2",
     redo: "M15 14l5-5-5-5M20 9h-9a6 6 0 0 0 0 12h2",
     grid: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
+    kaydir: "M6 2h12v8H6zM6 14h12v8H6z",
     odak: "M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5",
     odakCik: "M4 9h5V4M20 9h-5V4M4 15h5v5M20 15h-5v5",
     list: "M5 7h14M5 12h14M5 17h14",
