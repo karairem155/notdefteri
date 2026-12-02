@@ -18,6 +18,7 @@ import { ceviriGoster, ceviriKartiKapat, cevir, hedefDil, DILLER } from "./cevir
 import { openNotebookSearch } from "./arama.js";
 import { navigate, adresYaz } from "./app.js";
 import { kilitAcikMi, kilitAc } from "./kilit.js";
+import { tabloOlustur, tabloDuzelt, tabloIzgarasi, izgaraOlcule, hucreBul, satirEkle, satirSil, sutunEkle, sutunSil, satiriUzat, sonrakiHucre, satirSayisi, sutunSayisi, satirYuksekligi } from "./tablo.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -292,6 +293,10 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
   let okumaModu = false;         // yazı kapalı: kalem sayfayı çevirir/kaydırır, yanlışlıkla iz kalmaz
   let textSelectMode = false;    // PDF metnini seçme (kopyala / çevir) kipi
   let editingTextId = null;      // klavye/Scribble ile düzenlenen yazı nesnesi
+  // Hücresi yazılan tablo { id, pageId, r, c }: o sayfada çizim katmanı dokunuşu bırakır, hücreler
+  // contenteditable olur (klavye ve Apple Pencil Scribble). Dışarı dokununca biter.
+  let tabloYazi = null;
+  const sonTabloHucresi = new Map();   // tablo id -> son yazılan hücre { r, c } (Tablo menüsü oraya ekler)
 
   const screen = h("div", { class: "screen screen-dark" });
   const topbar = h("div", { class: "topbar" });
@@ -759,6 +764,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       bolme ? { title: "Geri Al", icon: "undoTool", disabled: !(activeInk && activeInk.canUndo), onSelect: () => activeInk && activeInk.undo() } : null,
       bolme ? { title: "İleri Al", icon: "redoTool", disabled: !(activeInk && activeInk.canRedo), onSelect: () => activeInk && activeInk.redo() } : null,
       { bolum: "Defter" },
+      { title: "Yazdır…", icon: "printer", onSelect: () => openExportPanel({ yazdir: true }) },
       { title: "Yedekle", icon: "export", onSelect: () => import("./backup.js").then((m) => m.exportBackup()) },
       { title: "Ayarlar", icon: "gear", onSelect: () => { flushInk(); navigate("#/settings"); } },
       { title: "Tanılama (çizim netliği)", icon: "search", onSelect: cizimTanilama }
@@ -1836,6 +1842,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
   }
 
   function setEditing(on) {
+    if (tabloYazi) tabloBitir(false);
     editingObjects = on;
     if (!on) { selectedObjectId = null; editingTextId = null; }
     renderStage();
@@ -1852,6 +1859,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     const varMi = (id) => pages().some((p) => (p.objects || []).some((o) => o.id === id) || (p.covers || []).some((c) => c.id === id));
     if (selectedObjectId && !varMi(selectedObjectId)) selectedObjectId = null;
     editingTextId = null;   // açık düzenleme metni eski hâli tutuyor; geri alınan metnin üstüne yazmasın
+    tabloYazi = null;       // tablo hücresi de öyle
     if (oynatici.id && !varMi(oynatici.id)) sesiKapat();
     if (stack._layers) {
       renderObjects(stack._layers.objectsLayer, page, stack);
@@ -1867,6 +1875,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     layer.classList.toggle("editing", editingObjects);
     const baglantiKatmani = stack._linkLayer || null;
     if (baglantiKatmani) { baglantiKatmani.replaceChildren(); baglantiKatmani.classList.toggle("editing", editingObjects); }
+    if (!stack.classList.contains("static")) stack.classList.toggle("tablo-yaziyor", !!(tabloYazi && tabloYazi.pageId === page.id));
     // Kendi nesneleri + komşu sayfadan foldu geçip buraya taşanlar.
     //
     // Taşan yarı da TAM nesne: seçiliyor, tutamakları görünüyor, buradan
@@ -1944,6 +1953,29 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
         content.addEventListener("pointerdown", (e) => { if (object.id === editingTextId) e.stopPropagation(); });
         el.append(content);
         if (object.id === editingTextId) setTimeout(() => { content.focus(); }, 30);
+      } else if (object.kind === "table") {
+        tabloDuzelt(object);
+        const yaziyor = dx === 0 && !editingObjects && !!tabloYazi && tabloYazi.id === object.id;
+        el.classList.toggle("yaziyor", yaziyor);
+        const izgara = tabloIzgarasi(object, yaziyor);
+        el.append(izgara);
+        if (yaziyor) {
+          tabloHucreleriniBagla(el, izgara, object, owner);
+          layer.append(tabloCubugu(object, owner, page));
+        }
+        if (editingObjects) {
+          // Seçili tabloda hücreye kıpırdamadan dokunmak o hücreyi yazmaya açar.
+          let bas = null;
+          el.addEventListener("pointerdown", (e) => {
+            const hucre = e.target.closest && e.target.closest(".tablo-hucre");
+            bas = hucre && object.id === selectedObjectId ? { r: Number(hucre.dataset.r), c: Number(hucre.dataset.c), x: e.clientX, y: e.clientY } : null;
+          }, true);
+          el.addEventListener("pointerup", (e) => {
+            const b = bas;
+            bas = null;
+            if (b && Math.hypot(e.clientX - b.x, e.clientY - b.y) < 8) tabloYaz(object.id, owner.id, b.r, b.c);
+          });
+        }
       } else if (object.kind === "check") {
         const box = h("button", { class: "todo-box" + (object.checked ? " checked" : ""), type: "button", "aria-label": object.checked ? "İşareti kaldır" : "İşaretle",
           onTap: (e) => { e.stopPropagation(); nesneAdimi(owner.id); store.updatePage(notebookId, owner.id, (p) => { const o = p.objects.find((x) => x.id === object.id); if (o) o.checked = !o.checked; }); touchPage(owner); renderObjects(layer, page, stack); } }, svgIcon("check", 20));
@@ -1961,7 +1993,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
         el.append(play, h("div", { class: "audio-wave" }, ...Array.from({ length: 16 }, () => h("i"))), h("span", { class: "audio-time" }, formatDuration(object.duration || 0)), hiz);
       } else if (object.kind === "link") {
         // Kementle seçilen mürekkebe bağlantı: görünmez alan (düzenleme kipinde kesik çizgili kutu).
-      } else if (object.kind !== "postit" && object.kind !== "tape") {
+      } else if (object.kind !== "postit" && object.kind !== "tape" && object.kind !== "table") {
         const image = h("img", { alt: "", draggable: "false" });
         // Yatay/dikey çevirme: fotoğrafta yalnız görsel (polaroid çerçevesi yerinde), çıkartmada hepsi.
         if (object.cevirX || object.cevirY) image.style.transform = `scale(${object.cevirX ? -1 : 1}, ${object.cevirY ? -1 : 1})`;
@@ -2051,7 +2083,9 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
 
   function textActions(object, page, stack, layer) {
     return {
-            edit: object.kind === "text" ? () => { editingTextId = object.id; } : null,
+            edit: object.kind === "text" ? () => { editingTextId = object.id; }
+              : object.kind === "table" ? () => setTimeout(() => tabloYaz(object.id, page.id, 0, 0), 0) : null,
+            tablo: object.kind === "table" ? () => tabloMenusu(object.id, page.id) : null,
             todo: object.kind === "text" ? () => toggleTodoMode(object, page) : null,
             cut: (object.kind === "photo" || object.kind === "sticker") ? () => cikartmaYapNesneden(object, page) : null,
             // Çerçeve: polaroid kenarlı fotoğraf ile çerçevesiz görsel arasında
@@ -2065,7 +2099,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
               : null,
             // Çift sayfada: görseli iki sayfaya birden yayar (kullanıcının istediği "tek
             // görsel, iki sayfa"). Nesne yine tek sayfanın; öbür yarısı komşuda çiziliyor.
-            spread: spreadMode() && object.kind !== "text" && object.kind !== "check" && object.kind !== "audio"
+            spread: spreadMode() && object.kind !== "text" && object.kind !== "check" && object.kind !== "audio" && object.kind !== "table"
               ? () => spreadObject(object, page)
               : null,
             font: object.kind === "text" ? () => textStyleMenu(object, page) : null,
@@ -2338,7 +2372,8 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       return kmenu;
     }
     const menu = h("div", { class: "object-menu", style: { left: x + "px", top: y + "px", maxWidth: (page.size.w - 16) + "px" } },
-      actions.edit && btn("Düzenle", "pen", actions.edit), actions.edit && h("div", { class: "sep" }),
+      actions.edit && btn(item.kind === "table" ? "Hücreleri yaz" : "Düzenle", "pen", actions.edit), actions.edit && h("div", { class: "sep" }),
+      actions.tablo && btn("Tablo", "table", actions.tablo), actions.tablo && h("div", { class: "sep" }),
       actions.todo && btn(item.todo ? "Kutuları kaldır" : "Onay kutuları", "check", actions.todo), actions.todo && h("div", { class: "sep" }),
       actions.cut && btn("Çıkartma yap", "scissors", actions.cut), actions.cut && h("div", { class: "sep" }),
       actions.cerceve && btn(item.kind === "photo" ? "Çerçevesiz" : "Çerçeveli", "photo", actions.cerceve), actions.cerceve && h("div", { class: "sep" }),
@@ -2582,6 +2617,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       sesleYaz: () => { closePopover(); sesleYaz(); },
       isListening: () => !!dinleyici,
       addCheckBox: () => { closePopover(); addCheckBox(); },
+      addTable: () => { closePopover(); tabloEkleSecici(); },
       openTranslate: () => { closePopover(); openTranslateDialog(getSelectionText()); },
       isRecording: () => !!recording,
       toggleAudio: () => { closePopover(); toggleAudioNote(); }
@@ -2599,6 +2635,317 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     setEditing(true);
     toast("Kutuyu yazının yanına sürükle, sonra Bitti");
   }
+
+  // ---------- tablo ----------
+  //
+  // Hücreler düz metin. Yazarken (tabloYazi) o sayfanın çizim katmanı dokunuşu bırakır, tablonun
+  // hücreleri contenteditable olur: parmak/fare ile dokunulan hücreye klavye, Apple Pencil ile
+  // Scribble yazılır. Tablonun dışına dokununca yazma biter (o dokunuş çizmez). Bir yazma oturumu
+  // tek Geri Al adımı; satır/sütun ekleyip silmek ayrı adımlar.
+
+  function tabloEkleSecici() {
+    const SATIR = 8, SUTUN = 6;
+    const etiket = h("div", { class: "tablo-secici-etiket" });
+    const izgara = h("div", { class: "tablo-secici", style: { gridTemplateColumns: `repeat(${SUTUN}, 1fr)` } });
+    const kutular = [];
+    const vurgula = (r, c) => {
+      for (const k of kutular) k.el.classList.toggle("on", k.r <= r && k.c <= c);
+      etiket.textContent = `${r + 1} satır × ${c + 1} sütun`;
+    };
+    for (let r = 0; r < SATIR; r++) for (let c = 0; c < SUTUN; c++) {
+      const el = h("button", { type: "button", class: "tablo-secici-kutu", "aria-label": `${r + 1} satır, ${c + 1} sütun`, onTap: () => { closeModal(); tabloEkle(r + 1, c + 1); } });
+      el.addEventListener("pointerenter", () => vurgula(r, c));
+      kutular.push({ el, r, c });
+      izgara.append(el);
+    }
+    vurgula(2, 2);
+    const hazir = h("div", { class: "tablo-hazir" }, ...[[2, 2], [3, 3], [4, 3], [5, 4]].map(([r, c]) =>
+      h("button", { class: "btn", type: "button", onTap: () => { closeModal(); tabloEkle(r, c); } }, `${r} × ${c}`)));
+    openModal(h("div", { class: "dialog tablo-dialog" },
+      h("h3", {}, "Tablo ekle"),
+      h("div", { class: "note" }, "Hızlı seç ya da ızgaradan satır × sütun seç. Hücreye dokununca yazarsın; Apple Pencil ile Scribble da çalışır."),
+      hazir, izgara, etiket,
+      h("div", { class: "dialog-buttons" }, h("button", { class: "btn", type: "button", onTap: closeModal }, "Vazgeç"))
+    ), { dark: true });
+  }
+
+  function tabloEkle(satir, sutun) {
+    const page = selectedPage();
+    const { w, h: yuk, ...veri } = tabloOlustur(satir, sutun);
+    const genislik = Math.min(w, page.size.w - 48);
+    const rect = centeredRect(page, genislik, yuk);
+    rect.x = Math.max(8, Math.min(rect.x, page.size.w - genislik - 8));
+    rect.y = Math.max(8, Math.min(rect.y, page.size.h - yuk - 8));
+    const object = { id: uid(), kind: "table", ...veri, rect, rotation: 0, z: maxZ(page) + 1 };
+    nesneAdimi(page.id);
+    store.updatePage(notebookId, page.id, (p) => { p.objects.push(object); });
+    touchPage(page);
+    tabloYaz(object.id, page.id, 0, 0);
+  }
+
+  function tabloBul(id, pageId) {
+    const page = pages().find((p) => p.id === pageId);
+    const o = page && (page.objects || []).find((x) => x.id === id && x.kind === "table");
+    return o ? { page, o: tabloDuzelt(o) } : null;
+  }
+
+  function tabloKatmaniniYenile(pageId) {
+    const page = pages().find((p) => p.id === pageId);
+    const st = stackFor(pageId);
+    if (page && st && st._layers) renderObjects(st._layers.objectsLayer, page, st);
+    if (page) refreshNeighbour(page);
+  }
+
+  /** Dokunulan noktadaki tablo ve hücresi (en üstteki nesne tabloysa). */
+  function tabloNoktada(e) {
+    const stackEl = e.target && e.target.closest && e.target.closest(".page-stack");
+    if (!stackEl || stackEl.classList.contains("static")) return null;
+    const page = pages().find((p) => p.id === stackEl.dataset.pageId);
+    if (!page) return null;
+    const n = toPageCoords(e, stackEl, page);
+    const v = noktadakiNesne(page, n);
+    if (!v || v.nesne.kind !== "table") return null;
+    const o = tabloDuzelt(v.nesne);
+    const cx = o.rect.x + v.dx + o.rect.w / 2, cy = o.rect.y + o.rect.h / 2;
+    const a = -(o.rotation || 0) * Math.PI / 180;
+    const ux = n.x - cx, uy = n.y - cy;
+    const lx = ux * Math.cos(a) - uy * Math.sin(a) + o.rect.w / 2;
+    const ly = ux * Math.sin(a) + uy * Math.cos(a) + o.rect.h / 2;
+    return { nesne: o, sayfa: v.sayfa, ...hucreBul(o, lx, ly) };
+  }
+
+  /** Tablonun hücresini yazmaya açar (klavye/Scribble). */
+  function tabloYaz(id, pageId, r = 0, c = 0) {
+    if (tabloYazi && tabloYazi.id !== id) tabloBitir(false);
+    if (editingObjects) setEditing(false);
+    const bulunan = tabloBul(id, pageId);
+    if (!bulunan) return;
+    const { o } = bulunan;
+    r = Math.max(0, Math.min(satirSayisi(o) - 1, r));
+    c = Math.max(0, Math.min(sutunSayisi(o) - 1, c));
+    tabloYazi = { id, pageId, r, c };
+    sonTabloHucresi.set(id, { r, c });
+    if (selectedPageId !== pageId && stackFor(pageId)) { selectedPageId = pageId; renderTopbar(); }
+    tabloKatmaniniYenile(pageId);
+    hucreyeOdaklan(id, r, c);
+  }
+
+  function hucreyeOdaklan(id, r, c) {
+    const hucre = stage.querySelector(`.placed.table.yaziyor[data-obj="${id}"] .tablo-hucre[data-r="${r}"][data-c="${c}"]`);
+    if (!hucre) return;
+    // Sahne ölçekli ve kaydırılamaz: odak sahneyi kaydırmasın.
+    try { hucre.focus({ preventScroll: true }); } catch (_) { hucre.focus(); }
+    const sec = window.getSelection && window.getSelection();
+    if (sec) {
+      const aralik = document.createRange();
+      aralik.selectNodeContents(hucre);
+      aralik.collapse(false);
+      sec.removeAllRanges();
+      sec.addRange(aralik);
+    }
+  }
+
+  /** Yazmayı bitirir: hücreler kaydedilir, çizim katmanı dokunuşu yeniden alır. */
+  function tabloBitir(yenile = true) {
+    const y = tabloYazi;
+    if (!y) return;
+    tabloYazi = null;
+    if (yaziAdimi === y.id) yaziAdimi = null;
+    const aktif = document.activeElement;
+    if (aktif && aktif.closest && aktif.closest(".tablo-hucre")) aktif.blur();
+    const page = pages().find((p) => p.id === y.pageId);
+    if (!page) return;
+    store.updatePage(notebookId, page.id, () => {});   // hücreler yerinde değişti: kaydet
+    touchPage(page);
+    if (yenile) tabloKatmaniniYenile(page.id);
+  }
+
+  const hucreMetni = (hucre) => (hucre.innerText || "").replace(/\r/g, "").replace(/\n$/, "");
+
+  function tabloHucreleriniBagla(el, izgara, object, owner) {
+    const nesil = geriYuklemeNesli;
+    const konum = (hucre) => ({ r: Number(hucre.dataset.r), c: Number(hucre.dataset.c) });
+    izgara.addEventListener("focusin", (e) => {
+      const hucre = e.target.closest && e.target.closest(".tablo-hucre");
+      if (!hucre || !tabloYazi || tabloYazi.id !== object.id) return;
+      const { r, c } = konum(hucre);
+      tabloYazi.r = r; tabloYazi.c = c;
+      sonTabloHucresi.set(object.id, { r, c });
+    });
+    izgara.addEventListener("input", (e) => {
+      const hucre = e.target.closest && e.target.closest(".tablo-hucre");
+      if (!hucre || nesil !== geriYuklemeNesli || !tabloYazi || tabloYazi.id !== object.id) return;
+      // Oturumun ilk değişikliği tek geri-al adımı (metin daha değişmeden alınır).
+      if (yaziAdimi !== object.id) { nesneAdimi(owner.id); yaziAdimi = object.id; }
+      const { r, c } = konum(hucre);
+      if (object.cells[r]) object.cells[r][c] = hucreMetni(hucre);
+      // Metin hücreye sığmıyorsa satır uzar (tablo aşağı doğru büyür).
+      const tasma = hucre.scrollHeight - hucre.clientHeight;
+      if (tasma > 1 && satiriUzat(object, r, object.rowH[r] * object.rect.h + tasma)) {
+        izgaraOlcule(izgara, object);
+        placeItem(el, object, 0);
+        syncAll(object, owner);
+      }
+      store.updatePage(notebookId, owner.id, () => {});
+    });
+    izgara.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") { e.preventDefault(); tabloBitir(); return; }
+      if (e.key !== "Tab") return;
+      e.preventDefault();
+      const hucre = e.target.closest && e.target.closest(".tablo-hucre");
+      if (!hucre || !tabloYazi) return;
+      const { r, c } = konum(hucre);
+      const hedef = sonrakiHucre(object, r, c, e.shiftKey);
+      if (hedef) { tabloYazi.r = hedef.r; tabloYazi.c = hedef.c; hucreyeOdaklan(object.id, hedef.r, hedef.c); return; }
+      // Son hücrede Tab: alta yeni satır (Pages/Numbers gibi).
+      if (!e.shiftKey) tabloYapisi(object.id, owner.id, (t) => { satirEkle(t, satirSayisi(t)); }, { r: r + 1, c: 0 });
+    });
+    izgara.addEventListener("focusout", () => {
+      // Odak başka hücreye ya da tablo çubuğuna geçiyorsa yazma sürer.
+      setTimeout(() => {
+        if (!tabloYazi || tabloYazi.id !== object.id) return;
+        const aktif = document.activeElement;
+        if (aktif && aktif.closest && aktif.closest(".placed.table.yaziyor, .tablo-cubuk")) return;
+        tabloBitir();
+      }, 0);
+    });
+  }
+
+  /**
+   * Satır/sütun ekle-sil, başlık, renk, boyut: tek geri-al adımı. Yazılıyorsa odak `odak` hücresine
+   * (verilmezse aynı hücreye) döner.
+   */
+  function tabloYapisi(id, pageId, degistir, odak = null) {
+    const bulunan = tabloBul(id, pageId);
+    if (!bulunan) return false;
+    const adim = nesneAdimi(pageId);
+    if (yaziAdimi === id) yaziAdimi = null;   // sonraki yazı kendi adımı olsun
+    let sonuc;
+    store.updatePage(notebookId, pageId, (p) => {
+      const t = p.objects.find((x) => x.id === id);
+      if (!t) return;
+      const once = { ...tabloDuzelt(t).rect };
+      sonuc = degistir(t);
+      if (sonuc !== false) tabloyuSigdir(t, once, p.size);
+    });
+    if (sonuc === false) { adimiGeriCek(pageId, adim); return false; }
+    const { o, page } = tabloBul(id, pageId);
+    const sinirla = (k) => ({ r: Math.max(0, Math.min(satirSayisi(o) - 1, k.r)), c: Math.max(0, Math.min(sutunSayisi(o) - 1, k.c)) });
+    const son = sonTabloHucresi.get(id);
+    if (son) sonTabloHucresi.set(id, sinirla(odak || son));
+    if (tabloYazi && tabloYazi.id === id) Object.assign(tabloYazi, sinirla(odak || tabloYazi));
+    touchPage(page);
+    tabloKatmaniniYenile(pageId);
+    if (tabloYazi && tabloYazi.id === id) hucreyeOdaklan(id, tabloYazi.r, tabloYazi.c);
+    return true;
+  }
+
+  /**
+   * Satır/sütun eklenince sayfadan taşan tablo içeri çekilir (önceden sayfanın içindeyse; çift sayfaya
+   * bilerek uzatılmış tabloya dokunulmaz). Sayfadan geniş olursa sütunlar oranlı daralır.
+   */
+  function tabloyuSigdir(t, once, size) {
+    const r = { ...t.rect };
+    if (r.w > once.w && once.x + once.w <= size.w + 0.5 && r.x + r.w > size.w) {
+      if (r.w > size.w - 16) r.w = size.w - 16;
+      r.x = Math.max(8, size.w - r.w - 8);
+    }
+    if (r.h > once.h && once.y + once.h <= size.h + 0.5 && r.y + r.h > size.h) r.y = Math.max(8, size.h - r.h - 8);
+    t.rect = r;
+  }
+
+  /** Yazarken tablonun üstündeki küçük çubuk: satır/sütun ekle, Tablo menüsü, Bitti. */
+  function tabloCubugu(object, owner, page) {
+    const x = Math.min(Math.max(object.rect.x + object.rect.w / 2, 150), Math.max(page.size.w - 150, 150));
+    const y = Math.max(object.rect.y - 10, 56);
+    const btn = (ad, icon, fn) => h("button", { type: "button", onTap: (e) => { e.stopPropagation(); fn(); } }, svgIcon(icon, 16), ad);
+    const sep = () => h("div", { class: "sep" });
+    const hucre = () => tabloYazi || sonTabloHucresi.get(object.id) || { r: 0, c: 0 };
+    const cubuk = h("div", { class: "object-menu tablo-cubuk", role: "toolbar", "aria-label": "Tablo", style: { left: x + "px", top: y + "px" } },
+      btn("Satır", "plus", () => { const { r, c } = hucre(); tabloYapisi(object.id, owner.id, (t) => { satirEkle(t, r + 1); }, { r: r + 1, c }); }), sep(),
+      btn("Sütun", "plus", () => { const { r, c } = hucre(); tabloYapisi(object.id, owner.id, (t) => { sutunEkle(t, c + 1); }, { r, c: c + 1 }); }), sep(),
+      btn("Tablo", "table", () => { tabloBitir(); tabloMenusu(object.id, owner.id); }), sep(),
+      btn("Bitti", "check", () => tabloBitir()));
+    // Düğmeye basmak hücrenin odağını almasın (klavye kapanıp açılmasın).
+    cubuk.addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); });
+    requestAnimationFrame(() => {
+      const yari = cubuk.offsetWidth / 2;
+      if (yari) cubuk.style.left = Math.min(Math.max(x, yari + 8), page.size.w - yari - 8) + "px";
+      if (cubuk.offsetHeight) cubuk.style.top = Math.max(y, cubuk.offsetHeight + 8) + "px";
+    });
+    return cubuk;
+  }
+
+  const KENAR_RENKLERI = ["#8E99AB", "#172A45", "#1C1C1E", "#2F7CF6", "#34A853", "#E5484D"];
+  const BASLIK_RENKLERI = ["#E8EEF7", "#FFF4CC", "#E3F4E6", "#FBE4EA", "#EDE7FB", "#FFFFFF"];
+
+  /** Tablo menüsü: satır/sütun ekle-sil (son yazılan hücreye göre), başlık, renkler, yazı boyutu. */
+  function tabloMenusu(id, pageId) {
+    if (!tabloBul(id, pageId)) return;
+    const govde = h("div");
+    const uygula = (fn, odak) => { tabloYapisi(id, pageId, fn, odak); kur(); };
+    const kur = () => {
+      const bulunan = tabloBul(id, pageId);
+      if (!bulunan) { closeModal(); return; }
+      const t = bulunan.o;
+      const sat = satirSayisi(t), sut = sutunSayisi(t);
+      const hc = sonTabloHucresi.get(id) || { r: 0, c: 0 };
+      const r = Math.min(hc.r, sat - 1), c = Math.min(hc.c, sut - 1);
+      const dugme = (ad, fn, kapali = false, tehlike = false) => h("button", { class: "btn" + (tehlike ? " danger" : ""), type: "button", disabled: kapali, onTap: () => { if (!kapali) fn(); } }, ad);
+      const renkler = (liste, simdiki, onPick, etiket) => h("div", { class: "tablo-renkler", role: "group", "aria-label": etiket },
+        ...liste.map((renk) => h("button", { type: "button", class: "swatch" + (String(simdiki).toUpperCase() === renk ? " selected" : ""), style: { "--c": renk }, "aria-label": renk, onTap: () => onPick(renk) })),
+        h("div", { class: "color-input" }, h("input", { type: "color", value: /^#[0-9a-f]{6}$/i.test(simdiki || "") ? simdiki : "#8e99ab", "aria-label": etiket + " (özel)", onChange: (e) => onPick(e.target.value.toUpperCase()) })));
+      const baslikAnahtar = h("button", { class: "toggle pink" + (t.header ? " on" : ""), type: "button", role: "switch", "aria-checked": String(!!t.header), "aria-label": "Başlık satırı",
+        onTap: () => uygula((x) => { x.header = !x.header; }) });
+      const boyutDeger = h("span", { class: "value" }, (t.size || 16) + " px");
+      govde.replaceChildren(
+        h("div", { class: "tablo-bolum" }, `Satır (seçili: ${r + 1}. satır)`),
+        h("div", { class: "tablo-dugmeler" },
+          dugme("Üste ekle", () => uygula((x) => { satirEkle(x, r); }, { r: r + 1, c })),
+          dugme("Alta ekle", () => uygula((x) => { satirEkle(x, r + 1); }, { r: r + 1, c })),
+          dugme("Satırı sil", () => uygula((x) => satirSil(x, r), { r: Math.max(0, r - 1), c }), sat <= 1, true)),
+        h("div", { class: "tablo-bolum" }, `Sütun (seçili: ${c + 1}. sütun)`),
+        h("div", { class: "tablo-dugmeler" },
+          dugme("Sola ekle", () => uygula((x) => { sutunEkle(x, c); }, { r, c: c + 1 })),
+          dugme("Sağa ekle", () => uygula((x) => { sutunEkle(x, c + 1); }, { r, c: c + 1 })),
+          dugme("Sütunu sil", () => uygula((x) => sutunSil(x, c), { r, c: Math.max(0, c - 1) }), sut <= 1, true)),
+        h("div", { class: "panel-row" }, h("label", {}, "Başlık satırı"), h("div", { style: { flex: "1" } }), baslikAnahtar),
+        h("div", { class: "tablo-bolum" }, "Kenarlık rengi"),
+        renkler(KENAR_RENKLERI, t.border, (renk) => uygula((x) => { x.border = renk; }), "Kenarlık rengi"),
+        h("div", { class: "tablo-bolum" }, "Başlık zemini"),
+        renkler(BASLIK_RENKLERI, t.headerBg, (renk) => uygula((x) => { x.headerBg = renk; x.header = true; }), "Başlık zemini"),
+        h("div", { class: "panel-row" }, h("label", {}, "Yazı boyutu"), h("input", { type: "range", min: "10", max: "40", step: "1", value: String(t.size || 16), "aria-label": "Yazı boyutu",
+          onInput: (e) => { boyutDeger.textContent = e.target.value + " px"; },
+          onChange: (e) => uygula((x) => {
+            x.size = Number(e.target.value);
+            const en = satirYuksekligi(x.size);
+            for (let i = 0; i < satirSayisi(x); i++) satiriUzat(x, i, en);
+          }) }), boyutDeger)
+      );
+    };
+    kur();
+    openModal(h("div", { class: "dialog tablo-dialog" },
+      h("h3", {}, "Tablo"),
+      govde,
+      h("div", { class: "dialog-buttons" }, h("button", { class: "btn primary", type: "button", onTap: closeModal }, "Tamam"))
+    ), { dark: true });
+  }
+
+  // Tablo yazılırken dışarı dokunuş yazmayı bitirir; fareyle tabloya tıklamak hücreyi açar
+  // (parmak dokunuşu aşağıda, sesDokunusBit içinde).
+  stage.addEventListener("pointerdown", (e) => {
+    if (tabloYazi) {
+      if (e.target.closest && e.target.closest(".placed.table.yaziyor, .tablo-cubuk")) return;
+      tabloBitir();
+    }
+    if (e.pointerType !== "mouse" || e.button !== 0) return;
+    if (editingObjects || textSelectMode || okumaModu || flip.active || isFrosted() || tool.tool === "eraser" || tool.tool === "lasso") return;
+    const tablo = tabloNoktada(e);
+    if (!tablo) return;
+    e.preventDefault();
+    e.stopPropagation();
+    tabloYaz(tablo.nesne.id, tablo.sayfa.id, tablo.r, tablo.c);
+  }, true);
 
   /**
    * Sesle yaz: konuştukça yeni bir yazı kutusuna yazılıyor (Safari'nin konuşma tanıması, Türkçe).
@@ -3278,6 +3625,9 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
         return e.clientX >= r.left - sol && e.clientX <= r.right + pay && e.clientY >= r.top - pay && e.clientY <= r.bottom + pay;
       });
       if (dugme) { (dugme.querySelector(".audio-play") || dugme).click(); return; }
+      // Tablo: dokunulan hücre yazmaya açılır (klavye ya da Scribble).
+      const tablo = tabloNoktada(e);
+      if (tablo) { tabloYaz(tablo.nesne.id, tablo.sayfa.id, tablo.r, tablo.c); return; }
     }
     // Bağlantılı nesneye / bağlantı alanına parmakla dokunuş: hedefe git (rozet kendi dokunuşunu alıyor).
     if (e.pointerType === "touch" && (store.settings.fingerAction === "navigate" || okumaModu) && !(e.target.closest && e.target.closest(".baglanti-rozet"))) {
@@ -3331,7 +3681,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     const stackEl = e.target && e.target.closest && e.target.closest(".page-stack");
     if (!stackEl) return;
     // Kendi basılı tutması ya da dokunuşu olanlar: buzlu şerit, yapılacak kutusu, ses notu, onay kutusu, cetvel, seçim kutusu.
-    if (e.target.closest(".cover-mark, .todo-box, .placed.audio, .placed.check, .ruler, .layer-select > *, .baglanti-rozet")) return;
+    if (e.target.closest(".cover-mark, .todo-box, .placed.audio, .placed.check, .placed.table.yaziyor, .tablo-cubuk, .ruler, .layer-select > *, .baglanti-rozet")) return;
     const basPage = pages().find((p) => p.id === stackEl.dataset.pageId);
     const nesne = basPage ? noktadakiNesne(basPage, toPageCoords(e, stackEl, basPage)) : null;
     if (!nesne && !clipboard.strokes.length && !clipboard.objects.length) return;
@@ -3685,7 +4035,8 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     renderBench();
   }
 
-  function openExportPanel() {
+  function openExportPanel(secenek = {}) {
+    if (tabloYazi) tabloBitir();
     mountPanel(exportPanel({
       close: () => closePopover(),
       title: () => nb().title,
@@ -3693,8 +4044,10 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       currentIndex: () => selectedIndex(),
       pageSize: (i) => pages()[i].size,
       renderPage: (i, scale, opts) => { flushInk(); return renderPageCanvas(pages()[i], scale, opts); },
-      pageLinks: (i) => baglantiAlanlari(pages()[i])
-    }), "export");
+      pageLinks: (i) => baglantiAlanlari(pages()[i]),
+      kagit: () => store.settings.yazdirmaKagidi || "A4",
+      setKagit: (v) => store.setSetting("yazdirmaKagidi", v)
+    }, { yazdir: secenek.yazdir === true }), "export");
   }
 
   function toHex6(color) {
