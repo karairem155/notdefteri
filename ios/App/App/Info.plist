@@ -45,6 +45,16 @@
       </array>
     </dict>
 	</dict>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Sesli not kaydetmek ve sesle yazmak için mikrofon kullanılır.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Sesle yaz özelliği konuşmanı yazıya çevirir.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Sayfaya fotoğraf eklemek için kamera kullanılır.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Sayfaya fotoğraf eklemek için fotoğraflarına erişilir.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Dışa aktardığın sayfaları Fotoğraflar'a kaydetmek için kullanılır.</string>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>
