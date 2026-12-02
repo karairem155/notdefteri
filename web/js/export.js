@@ -115,7 +115,7 @@ export function exportPanel(ctx, opts = {}) {
           const canvas = await ctx.renderPage(i, state.quality, { background: true, opaque: true, ortuler: state.ortuler });
           const dataUrl = canvas.toDataURL("image/jpeg", state.quality === 1 ? 0.82 : 0.9);
           images.push({ data: dataUrlToBytes(dataUrl), width: canvas.width, height: canvas.height, pageW: ctx.pageSize(i).w, pageH: ctx.pageSize(i).h,
-            index: i, links: ctx.pageLinks ? ctx.pageLinks(i) : [] });
+            index: i, links: ctx.pageLinks ? await ctx.pageLinks(i) : [] });
         }
         const blob = buildPdf(images);
         await deliver([new File([blob], `${title}.pdf`, { type: "application/pdf" })]);
