@@ -12,7 +12,7 @@ import { createCurlFlip, createCoverAnim } from "./curl.js";
 import { coverBitmap, coverElement, sameCover, takeCoverOpening, openCoverFit } from "./covers.js";
 import { ortuSinifi, desenliMi, EZBER_STILLERI, BANT_RENKLERI } from "./ortu.js";
 import { attachEditorGestures } from "./gestures.js";
-import { penPanel, eraserPanel, shapesPanel, selectionPanel, yaziPanel, favoritesPanel, colorPanel, stickerPanel, mediaPanel, textPanel, pageColorPanel, lazerPanel, colorName } from "./panels.js";
+import { penPanel, eraserPanel, shapesPanel, selectionPanel, kementPanel, yaziPanel, favoritesPanel, colorPanel, stickerPanel, mediaPanel, textPanel, pageColorPanel, lazerPanel, colorName } from "./panels.js";
 import { exportPanel, dosyalariPaylas } from "./export.js";
 import { openStickerMaker } from "./stickermaker.js";
 import { ceviriGoster, ceviriKartiKapat, cevir, hedefDil, DILLER } from "./ceviri.js";
@@ -131,7 +131,7 @@ function rememberOpen(notebookId, pageId) {
  */
 let cubukSayac = 0;
 /** Uç tipi → kalem çizimi. */
-export const CUBUK_TURU = { pen: "kalem", fineliner: "fineliner", dolma: "dolma", firca: "firca", pencil: "kursun", highlighter: "fosforlu", desen: "desen", frosted: "buzlu" };
+export const CUBUK_TURU = { pen: "kalem", fineliner: "fineliner", dolma: "dolma", kaligrafi: "kaligrafi", firca: "firca", pencil: "kursun", highlighter: "fosforlu", desen: "desen", frosted: "buzlu" };
 export function kalemCubugu(tur, renk = "#172A45") {
   const id = "kc" + (++cubukSayac);
   const svg = document.createElementNS(SVG_NS, "svg");
@@ -173,6 +173,11 @@ export function kalemCubugu(tur, renk = "#172A45") {
     dolma: () => `<rect x="5" y="36" width="22" height="74" rx="3.5" fill="#2b3038"/><rect x="8" y="37" width="3" height="70" rx="1.5" fill="rgba(255,255,255,0.2)"/>`
       + `<path d="M8 36 H24 L20.5 25 H11.5 Z" fill="#2b3038"/><path d="M11.2 25 H20.8 C20.4 18 17.4 10 16 3 C14.6 10 11.6 18 11.2 25 Z" fill="url(#${id}m)" ${cizgi}/>`
       + `<path d="M16 5 V17" stroke="#5c6472" stroke-width="0.8"/><circle cx="16" cy="18" r="1.4" fill="#5c6472"/><rect x="5" y="50" width="22" height="4.5" fill="${renk}"/>`,
+    // Kaligrafi: koyu ahşap sap, metal bilezik, geniş düz kesik uç; kesik kenarda mürekkep.
+    kaligrafi: () => `<rect x="5" y="38" width="22" height="72" rx="3.5" fill="#4a3a30"/><rect x="8" y="39" width="3" height="68" rx="1.5" fill="rgba(255,255,255,0.18)"/>`
+      + `<rect x="6" y="31" width="20" height="8.5" rx="1.2" fill="url(#${id}m)" ${cizgi}/><path d="M9 31.5 L10.6 11 H21.4 L23 31.5 Z" fill="url(#${id}m)" ${cizgi}/>`
+      + `<path d="M10.6 11 L11.4 5.6 H20.6 L21.4 11 Z" fill="url(#${id}m)" ${cizgi}/><rect x="11.4" y="3.4" width="9.2" height="2.6" rx="0.4" fill="${renk}"/>`
+      + `<path d="M16 6 V19.5" stroke="#5c6472" stroke-width="0.8"/><circle cx="16" cy="21.3" r="1.3" fill="#5c6472"/><rect x="5" y="50" width="22" height="4.5" fill="${renk}"/>`,
     // Fırça: metal bilezik, sivrilen kıl.
     firca: () => govde(40) + `<path d="M7 40 L9 28 H23 L25 40 Z" fill="url(#${id}m)"/>`
       + `<path d="M9 28.5 C7.4 19 13.5 13 16 3 C18.5 13 24.6 19 23 28.5 Z" fill="${renk}"/><path d="M13 26 C12.4 20 14.6 15 16 9" fill="none" stroke="rgba(255,255,255,0.3)" stroke-width="1.1" stroke-linecap="round"/>` + bant(54),
@@ -1612,6 +1617,9 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       item("pen", "Renk", () => openColorPanel({ onPick: acts.recolor, title: "Seçim Rengi" })),
       item("layerUp", "Öne", acts.front), item("layerDown", "Arkaya", acts.back),
       item("text", "Düzenle", acts.duzenle),
+      item("rotate", "Çevir", (e) => popoverMenu(bar.querySelector(".sel-cevir") || bar, [
+        { title: "Yatay Çevir", icon: "rotate", onSelect: acts.cevirX },
+        { title: "Dikey Çevir", icon: "rotate", onSelect: acts.cevirY }]), "sel-cevir"),
       item("link", "Bağlantı", () => kementBaglantisi(ink, page, ink.selectionBounds() || bounds)),
       kementtekiler.length >= 2 ? item("objects", "Grupla", () => grupla(page, kementtekiler)) : null,
       // Kementin çevirdiği alan (yoksa seçimin kutusu); çizgiler taşındıysa güncel kutu.
@@ -1754,8 +1762,23 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       front: () => { ink.bringSelectionFront(); toast("Öne alındı"); },
       back: () => { ink.sendSelectionBack(); toast("Arkaya gönderildi"); },
       duzenle: () => openYaziPanel(ink),
+      cevirX: () => secimiCevir(ink, "x"),
+      cevirY: () => secimiCevir(ink, "y"),
       remove: () => secimiSil(ink)
     };
+  }
+
+  /** Kement seçimini aynalar (mürekkep + bağlı bağlantılar); tek Geri Al adımı (ink.flipSelection). */
+  function secimiCevir(ink, eksen) {
+    const baglar = secimBaglantilari(ink);
+    const m = ink.flipSelection(eksen);
+    if (!m) return;
+    if (!baglar.length) return;
+    for (const o of baglar) {
+      if (eksen === "x") o.rect.x = 2 * m.x - o.rect.x - o.rect.w;
+      else o.rect.y = 2 * m.y - o.rect.y - o.rect.h;
+    }
+    nesneKatmaniniYenile(ink.page);
   }
 
   // ---------- mürekkebe bağlı bağlantılar ----------
@@ -1811,6 +1834,8 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
   /** Kementin içinde (merkezi çokgende) kalan nesneler: yalnız sayfanın kendi nesneleri. */
   function nesnelerKementte(page, cokgen) {
     if (!cokgen || cokgen.length < 3) return [];
+    // Kement > Neler seçilsin: "Nesne" kapalıysa kement nesneleri almaz (ink.js kementSuzgeci).
+    if (store.settings.kementSuzgec && store.settings.kementSuzgec.nesne === false) return [];
     const icinde = (x, y) => {
       let ic = false;
       for (let i = 0, j = cokgen.length - 1; i < cokgen.length; j = i++) {
@@ -4023,7 +4048,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     return t.cizgiTuru && t.cizgiTuru !== "duz" && CIZGILI_UCLAR.has(t.tool) ? t.cizgiTuru : "duz";
   }
 
-  const YAZAN_UCLAR = new Set(["pen", "pencil", "fineliner", "dolma", "firca", "desen"]);
+  const YAZAN_UCLAR = new Set(["pen", "pencil", "fineliner", "dolma", "kaligrafi", "firca", "desen"]);
   function isInking() {
     return YAZAN_UCLAR.has(tool.tool) || tool.tool === "highlighter";
   }
@@ -4135,7 +4160,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
           if (tool.tool !== "lasso" && editingObjects) { secimMenusu(secimHedefi(e)); return; }
           if (tool.tool !== "lasso") { selectTool("lasso"); return; }
           if (activeInk && activeInk.selectionBounds()) { const stack = stage.querySelector(".page-stack:not(.static)"); openSelectionPanel(activeInk, stack, pages().find((p) => inks.get(p.id) === activeInk)); return; }
-          secimMenusu(secimHedefi(e));
+          mountPanel(kementPanel({ store, close: () => closePopover(), nesneDuzenle: { acik: () => editingObjects, degistir: () => { closePopover(); setEditing(!editingObjects); } } }), "kement");
         } },
       // Lazer işaretçi: sunum/anlatım; iz ya da nokta sayfaya yazılmaz. Tekrar dokun: kip ve renk.
       { tur: "lazer", ad: "Lazer işaretçi", secili: tool.tool === "lazer", renk: (s.lazer && s.lazer.renk) || "#FF3B30",
