@@ -11,9 +11,30 @@ function yerliKabuk() {
   try { return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()); } catch (_) { return false; }
 }
 
+/**
+ * Dosyaları paylaşım sayfasıyla verir (iPad: Fotoğraflara Kaydet, Dosyalar, AirDrop…); paylaşım
+ * yoksa indirir. Dışa Aktar ve kementle Görüntü Al aynı yolu kullanıyor.
+ */
+export async function dosyalariPaylas(files, baslik) {
+  if (navigator.canShare && navigator.canShare({ files })) {
+    try { await navigator.share({ files, title: baslik }); return; } catch (error) { if (error.name === "AbortError") return; }
+  }
+  for (const file of files) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(file);
+    a.download = file.name;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 8000);
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  toast(files.length > 1 ? `${files.length} dosya kaydedildi` : "Kaydedildi");
+}
+
 /** opts.yazdir → panel Yazdır olarak açılır (··· menüsünden). */
 export function exportPanel(ctx, opts = {}) {
-  const state = { format: "pdf", range: "current", rangeText: "", quality: 1, background: true, custom: null, yazdir: !!opts.yazdir, kagit: (ctx.kagit && ctx.kagit()) || "A4" };
+  const state = { format: "pdf", range: "current", rangeText: "", quality: 1, background: true, ortuler: true, custom: null, yazdir: !!opts.yazdir, kagit: (ctx.kagit && ctx.kagit()) || "A4" };
   if (!KAGITLAR[state.kagit]) state.kagit = "A4";
   const body = h("div");
   let panel = null;
@@ -57,6 +78,7 @@ export function exportPanel(ctx, opts = {}) {
       seg([[1, "Standart"], [2, "Yüksek"], [3, "En Yüksek"]], state.quality, (v) => { state.quality = v; build(); }),
       h("div", { class: "sp-row-sub", style: { marginTop: "8px" } }, state.quality === 1 ? "Daha küçük dosya boyutu, günlük kullanım için idealdir." : state.quality === 2 ? "Baskı ve paylaşım için net görüntü." : "En ayrıntılı çıktı, büyük dosya."),
       toggleRow("Arka Planı Dahil Et", "Sayfa arka planını dışa aktar.", state.background, (v) => { state.background = v; }),
+      toggleRow("Ezber Örtülerini Dahil Et", "Buzlu ve desenli bantlar kapalı hâlleriyle çizilir.", state.ortuler, (v) => { state.ortuler = v; }),
       toggleRow("Katmanları Birleştir", "Tüm katmanları tek katman olarak kaydet.", true, () => {}),
       h("button", { class: "sp-primary-btn blue", type: "button", onTap: run }, svgIcon("share", 20), "Dışa Aktar"),
       h("button", { class: "sp-outline-btn", type: "button", onTap: () => { state.yazdir = true; build(); } }, svgIcon("printer", 18), "Yazdır…")
@@ -87,7 +109,7 @@ export function exportPanel(ctx, opts = {}) {
       if (state.format === "pdf") {
         const images = [];
         for (const i of indexes) {
-          const canvas = await ctx.renderPage(i, state.quality, { background: true, opaque: true });
+          const canvas = await ctx.renderPage(i, state.quality, { background: true, opaque: true, ortuler: state.ortuler });
           const dataUrl = canvas.toDataURL("image/jpeg", state.quality === 1 ? 0.82 : 0.9);
           images.push({ data: dataUrlToBytes(dataUrl), width: canvas.width, height: canvas.height, pageW: ctx.pageSize(i).w, pageH: ctx.pageSize(i).h,
             index: i, links: ctx.pageLinks ? ctx.pageLinks(i) : [] });
@@ -98,7 +120,7 @@ export function exportPanel(ctx, opts = {}) {
         const files = [];
         const mime = state.format === "png" ? "image/png" : "image/jpeg";
         for (const i of indexes) {
-          const canvas = await ctx.renderPage(i, state.quality, { background: state.background, opaque: state.format === "jpg" });
+          const canvas = await ctx.renderPage(i, state.quality, { background: state.background, opaque: state.format === "jpg", ortuler: state.ortuler });
           const blob = await new Promise((resolve) => canvas.toBlob(resolve, mime, 0.9));
           files.push(new File([blob], `${title}-sayfa-${i + 1}.${state.format}`, { type: mime }));
         }
@@ -127,7 +149,7 @@ export function exportPanel(ctx, opts = {}) {
         const size = ctx.pageSize(i);
         // iOS tuval sınırı (~16 MP) içinde kalır; ekrandan küçük çizmez.
         const olcek = Math.max(1, Math.min(4, uzunPx / Math.max(size.w, size.h), Math.sqrt(16e6 / (size.w * size.h))));
-        const canvas = await ctx.renderPage(i, olcek, { background: true, opaque: true });
+        const canvas = await ctx.renderPage(i, olcek, { background: true, opaque: true, ortuler: true });
         if (pdfeDus) {
           images.push({ data: dataUrlToBytes(canvas.toDataURL("image/jpeg", 0.9)), width: canvas.width, height: canvas.height, pageW: size.w, pageH: size.h });
         } else {
@@ -144,21 +166,8 @@ export function exportPanel(ctx, opts = {}) {
     }
   }
 
-  async function deliver(files) {
-    if (navigator.canShare && navigator.canShare({ files })) {
-      try { await navigator.share({ files, title: ctx.title() }); return; } catch (error) { if (error.name === "AbortError") return; }
-    }
-    for (const file of files) {
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(file);
-      a.download = file.name;
-      document.body.append(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 8000);
-      await new Promise((r) => setTimeout(r, 250));
-    }
-    toast(files.length > 1 ? `${files.length} dosya kaydedildi` : "Kaydedildi");
+  function deliver(files) {
+    return dosyalariPaylas(files, ctx.title());
   }
 
   build();

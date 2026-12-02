@@ -141,6 +141,10 @@ const DEFAULT_SETTINGS = {
   fingerAction: "navigate",  // parmak: "navigate" sayfa çevirir/kaydırır, "draw" çizer, "erase" siler
   eraser: { mode: "stroke", size: 12, onlyHighlighter: false, pressureSize: false },
   recentColors: [],          // son kullanılan renkler (Renk Seçici'de gösterilir)
+  renkPaleti: "favori",      // Renk Seçici'de ve kalem panelinde gösterilen palet: "favori" | "sik" | hazır palet | "ozel:<id>"
+  ozelPaletler: [],          // kullanıcının kaydettiği paletler: [{ id, ad, renkler: ["#RRGGBB", …] }]
+  renkSayaclari: {},         // renk -> kaç çizgide kullanıldı ("Sık Kullanılan" palet bundan)
+  fosforluDuz: false,        // fosforlu baştan sona tek düz çizgi (temiz dikdörtgen vurgu)
   recentStickers: [],        // sık kullanılan çıkartmalar (emoji)
   myStickers: [],            // kullanıcının yaptığı çıkartmalar: { asset, w, h }
   recentMedia: [],           // son eklenen fotoğraflar/dosyalar: { asset, name, kind }
@@ -180,7 +184,7 @@ const DEFAULT_SETTINGS = {
   cubukRengi: "kagit",    // çubuk ve düğme rengi: "lacivert", "kagit", "grafit", "gul" ya da "#rrggbb"
   libraryView: "raf",        // kütüphane: "raf" hepsi bir arada, "karusel" tek tek
   openMode: "page",         // defter açılınca: "page" doğrudan sayfa (kapak tuvalde açılır), "fan" yelpaze ekranı
-  frosted: { blur: 6, thickness: 28, revealOnTap: true },
+  frosted: { blur: 6, thickness: 28, revealOnTap: true, desen: "buzlu", bantRengi: "#F4A7C0" },   // desen: "buzlu" | "duz" | "cizgili" | "puantiye" | "kareli"
   defterSekmeleri: true,     // defter ekranında Chrome sekmesi gibi açık defterler şeridi
   sesHizi: 1                 // sesli not oynatma hızı: 0.5, 1, 1.5, 2 (son seçilen hatırlanır)
 };
@@ -601,9 +605,50 @@ class Store extends EventTarget {
   noteColorUsed(hex) {
     if (!hex) return;
     const normalized = hex.toUpperCase();
+    this.renkSay(normalized);
     const current = this.settings.recentColors || [];
     if (current.length && current[0].toUpperCase() === normalized) return;
     this.setSetting("recentColors", [normalized, ...current.filter((c) => c.toUpperCase() !== normalized)].slice(0, 12));
+  }
+
+  /**
+   * Rengin kullanım sayısı (çizgi başına bir). Her çizgide veritabanına yazmamak için bellekte
+   * artıyor, kısa bir beklemeden sonra tek seferde kaydediliyor. En çok 40 renk tutuluyor.
+   */
+  renkSay(hex) {
+    if (!/^#[0-9A-F]{6}$/.test(hex)) return;
+    const sayac = { ...(this.settings.renkSayaclari || {}) };
+    sayac[hex] = (sayac[hex] || 0) + 1;
+    const anahtarlar = Object.keys(sayac);
+    if (anahtarlar.length > 40) {
+      anahtarlar.sort((a, b) => sayac[a] - sayac[b]);
+      for (const k of anahtarlar.slice(0, anahtarlar.length - 40)) if (k !== hex) delete sayac[k];
+    }
+    this.settings.renkSayaclari = sayac;
+    clearTimeout(this.renkSayacZamani);
+    this.renkSayacZamani = setTimeout(() => this.setSetting("renkSayaclari", this.settings.renkSayaclari), 1500);
+  }
+
+  /** En çok kullanılan renkler, çoktan aza. */
+  sikRenkler(adet = 8) {
+    const sayac = this.settings.renkSayaclari || {};
+    return Object.keys(sayac).sort((a, b) => sayac[b] - sayac[a]).slice(0, adet);
+  }
+
+  /** Kullanıcı paleti ekler; kimliğini döner. */
+  paletEkle(ad, renkler) {
+    const id = uid();
+    this.setSetting("ozelPaletler", [...(this.settings.ozelPaletler || []), { id, ad: ad || "Paletim", renkler: [...new Set(renkler.map((c) => c.toUpperCase()))].slice(0, 24) }]);
+    return id;
+  }
+
+  paletGuncelle(id, degisen) {
+    this.setSetting("ozelPaletler", (this.settings.ozelPaletler || []).map((p) => (p.id === id ? { ...p, ...degisen } : p)));
+  }
+
+  paletSil(id) {
+    this.setSetting("ozelPaletler", (this.settings.ozelPaletler || []).filter((p) => p.id !== id));
+    if (this.settings.renkPaleti === "ozel:" + id) this.setSetting("renkPaleti", "favori");
   }
 
   noteMedia(entry) {
