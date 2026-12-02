@@ -1,0 +1,84 @@
+/* ===== Kütüphane: hızlı not, görünümler, akıllı klasörler, çoklu seçim (2 Ara 2026) =====
+   Rakip denetimi P3 (7.11, 7.4, 7.2, 7.9). A yönünün (apple.css) üstüne iPad Notlar / Dosyalar
+   dilinde ekler: düz metin düğmeler (Tümünü Seç, Bitti), köşede yuvarlak seçim işareti, altta
+   yüzen kapsül çubuk, kenar listesinde bölüm başlığı. Kapak ve buzlu cam klasör çizimine
+   dokunulmuyor. koyu.css'ten sonra yükleniyor; koyu görünüm kuralları her bölümün içinde. */
+
+/* ---------- Üst çubuk: hızlı not, seç ve sırala, metin düğmeler ---------- */
+/* "⋯" menü açıkken dönmesin (genel kural "+" simgesini 45° çeviriyor) */
+html[data-masa] .screen-paper .paper-topbar .icon-btn.raf-secenek.pop-open svg { transform: none; }
+html[data-masa] .screen-paper .paper-topbar .raf-metin-dugme { height: 44px; padding: 0 8px; border: 0; border-radius: 10px; background: transparent;
+  color: var(--p-vurgu, #172a45); font: inherit; font-size: 17px; font-weight: 400; white-space: nowrap; cursor: pointer; }
+html[data-masa] .screen-paper .paper-topbar .raf-metin-dugme.kalin { font-weight: 600; }
+html[data-masa] .screen-paper .paper-topbar .raf-metin-dugme:active { background: var(--a-dolgu); }
+html[data-masa] .screen-paper .paper-topbar .raf-metin-dugme:disabled { opacity: 0.35; cursor: default; }
+/* Seçim kipinde ortadaki "N defter seçildi" hep görünür (normalde yalnız kaydırınca) */
+html[data-masa] .screen-paper.raf-secim .paper-topbar .raf-kucuk-baslik { opacity: 1; }
+html[data-koyu][data-masa] .screen-paper .paper-topbar .raf-metin-dugme { color: var(--k-vurgu-yazi); }
+
+/* ---------- Izgara: seçim işareti ---------- */
+html[data-masa] .raf-izgara .raf-hucre { position: relative; isolation: isolate; }
+/* Seçili hücrenin arkasında Dosyalar'daki gibi gri yuvarlak zemin */
+html[data-masa] .raf-izgara .raf-hucre.secili::before { content: ""; position: absolute; inset: -10px -10px -8px; z-index: -1; border-radius: 16px; background: var(--a-dolgu); }
+html[data-masa] .raf-izgara .raf-hucre.secilemez { opacity: 0.35; pointer-events: none; }
+.raf-secim .raf-oge { position: relative; }
+.secim-isareti { position: absolute; right: 8px; bottom: 8px; z-index: 3; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
+  border: 1.5px solid #ffffff; background: rgba(0, 0, 0, 0.16); color: #ffffff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3); pointer-events: none;
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); transition: background-color 0.15s ease, transform 0.15s ease; }
+.secim-isareti svg { stroke-width: 2.6; opacity: 0; transition: opacity 0.12s ease; }
+.raf-hucre.secili .secim-isareti { background: #ffffff; color: var(--p-vurgu, #172a45); transform: scale(1.06); }
+.raf-hucre.secili .secim-isareti svg { opacity: 1; }
+/* Koyu görünümde Fotoğraflar'daki gibi mavi dolu işaret */
+html[data-koyu] .raf-hucre.secili .secim-isareti { background: var(--k-vurgu); color: #ffffff; }
+html[data-masa] .screen-paper.raf-secim .raf-izgara .raf-oge:active { transform: scale(0.97); }
+
+/* ---------- Alt çubuk: seçili defterlerle işlemler ---------- */
+html[data-masa] .screen-paper .secim-cubugu { position: absolute; left: 50%; bottom: calc(var(--safe-bottom, 0px) + 24px); z-index: 4; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 2px; max-width: calc(100% - 32px); padding: 6px; border-radius: 999px;
+  background: rgba(250, 250, 252, 0.9); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6);
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.1), 0 10px 30px rgba(0, 0, 0, 0.16), 0 2px 6px rgba(0, 0, 0, 0.08); }
+.secim-dugme { display: inline-flex; align-items: center; gap: 6px; height: 44px; padding: 0 14px; border: 0; border-radius: 999px; background: transparent;
+  color: var(--p-vurgu, #172a45); font: inherit; font-size: 15px; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.secim-dugme svg { flex: none; }
+.secim-dugme:active { background: var(--a-dolgu); }
+.secim-dugme:disabled { opacity: 0.35; cursor: default; }
+.secim-dugme.tehlikeli { color: #d70015; }
+html[data-koyu][data-masa] .screen-paper .secim-cubugu { background: rgba(44, 44, 46, 0.9); box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 10px 30px rgba(0, 0, 0, 0.5); }
+html[data-koyu] .secim-dugme { color: var(--k-vurgu-yazi); }
+html[data-koyu] .secim-dugme.tehlikeli { color: #ff453a; }
+@media (max-width: 600px) {
+  .secim-dugme { padding: 0 10px; }
+  .secim-dugme span { display: none; }
+}
+
+/* ---------- Toplu etiket: yalnız bazı defterlerde olan etiket ---------- */
+.etiket-cip.kismen { border-style: dashed; border-color: var(--murekkep, #172a45); }
+.etiket-cip.kismen::before { content: "– "; }
+/* Koyu görünümde pencerelerdeki etiket kapsülleri kartla aynı renkteydi (yalnız yazı görünüyordu) */
+html[data-koyu] .modal-card .etiket-cip { background: var(--k-kart); border-color: rgba(255, 255, 255, 0.14); color: var(--k-yazi); }
+html[data-koyu] .modal-card .etiket-cip.secili { background: var(--k-yazi); border-color: var(--k-yazi); color: #000000; }
+html[data-koyu] .modal-card .etiket-cip.kismen { border-color: rgba(235, 235, 245, 0.6); }
+
+/* ---------- Kenar listesi: bölüm başlığı ve ayraç ---------- */
+.kenar-liste .kenar-bolum { margin: 16px 0 4px; padding: 0 12px; font-size: 13px; font-weight: 600; color: var(--a-gri, #6e6e73); }
+.kenar-liste .kenar-ayrac { height: 0.5px; margin: 8px 12px; background: var(--a-cizgi, rgba(0, 0, 0, 0.09)); }
+html[data-logo] .kenar-liste .folder-item:not(.active):not(.add) > svg { color: var(--p-vurgu, #172a45); opacity: 1; }
+html[data-koyu] .kenar-liste .kenar-bolum { color: var(--k-ikincil); }
+html[data-koyu] .kenar-liste .kenar-ayrac { background: var(--k-ayrac); }
+html[data-koyu][data-logo] .kenar-liste .folder-item:not(.active):not(.add) > svg { color: var(--k-vurgu-yazi); }
+
+/* ---------- Akıllı klasör penceresi ---------- */
+.akilli-pencere .text-input { margin: 0 0 4px; }
+.akilli-bolum { margin-top: 16px; }
+.akilli-bolum-baslik { margin-bottom: 8px; font-size: 13px; font-weight: 600; color: var(--a-gri, #6e6e73); }
+.akilli-bolum .etiket-cipler { margin: 0 0 8px; }
+.akilli-pencere .segmented.akilli-secim { display: flex; width: 100%; margin-top: 8px; background: var(--a-dolgu, rgba(118, 118, 128, 0.12)); }
+.akilli-pencere .segmented.akilli-secim[hidden] { display: none; }
+.akilli-pencere .segmented.akilli-secim button { flex: 1; justify-content: center; min-height: 32px; padding: 4px 8px; font-size: 14px; }
+.akilli-satir { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; font-size: 16px; }
+.akilli-pencere .akilli-sonuc { margin: 16px 0 0; font-size: 14px; color: var(--a-gri, #6e6e73); }
+.akilli-pencere .btn.primary:disabled { opacity: 0.4; }
+html[data-koyu] .akilli-bolum-baslik, html[data-koyu] .akilli-pencere .akilli-sonuc { color: var(--k-ikincil); }
+html[data-koyu] .akilli-pencere .segmented.akilli-secim { background: var(--k-dolgu); }
+html[data-koyu] .akilli-pencere .segmented.akilli-secim button { color: var(--k-yazi); }
+html[data-koyu][data-masa] .akilli-pencere .segmented.akilli-secim button.active { background: #636366; color: #ffffff; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4); }

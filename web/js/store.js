@@ -174,6 +174,8 @@ const DEFAULT_SETTINGS = {
   folders: [],               // klasör adları; defter.folder bu adlardan birini tutar
   folderStyles: {},          // klasör adı -> { color, material }: raftaki deri klasörün görünümü
   folderParents: {},         // iç içe klasör: klasör adı -> üst klasörün adı (kaydı olmayan kökte)
+  akilliKlasorler: [],       // akıllı klasörler: [{ id, ad, kural: { etiketler, etiketKipi, tarih, tarihAlani, favori } }] (kutuphane-kurallari.js)
+  kutuphaneSirasi: "duzenleme",   // kütüphane sırası: "duzenleme" | "olusturma" | "ad" (favoriler her sırada önde)
   gorunum: "acik",           // arayüz: "acik" | "koyu" | "sistem" (prefers-color-scheme)
   koyuSayfa: false,          // koyu görünümde açık kâğıtlar koyu, koyu mürekkep açık gösterilsin (yalnız ekranda)
   benchCollapsed: false,     // alt tezgahın kalem sırası gizli mi
