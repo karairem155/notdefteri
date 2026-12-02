@@ -52,6 +52,7 @@ const SHELL = [
   "./js/split.js",
   "./js/kilit.js",
   "./js/pagerender.js",
+  "./js/ortu.js",
   "./js/tablo.js",
   "./vendor/pdf.min.mjs",
   "./vendor/pdf.worker.min.mjs",

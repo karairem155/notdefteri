@@ -2,9 +2,10 @@
 // Hem dışa aktarma hem de defter önizlemeleri aynı çizimi kullanır; böylece önizleme sayfanın gerçeğidir.
 import { store } from "./store.js";
 import { paintPaper, drawImageURL, pdfPageImage, PDF_GENISLIK } from "./paper.js";
-import { drawStroke, orderForDrawing, koyuTuvalIsaretle } from "./ink.js";
+import { drawStroke, orderForDrawing, koyuTuvalIsaretle, vurguCarpimIsaretle, acikKagit } from "./ink.js";
 import { tabloCiz } from "./tablo.js";
 import { koyuKagit, koyuMurekkep } from "./gorunum.js";
+import { BANT_SEKLI, bantDeseniCiz, ortuleriCiz } from "./ortu.js";
 
 /**
  * Çift sayfada foldu geçen nesne: sahibi tek sayfa, ama komşuda da görünür.
@@ -20,9 +21,6 @@ export function spillFor(pages, index) {
   if (index === leftIndex) return { objects: right.objects || [], dx: left.size.w };
   return { objects: left.objects || [], dx: -left.size.w };
 }
-
-/** Bandın yırtık uçlu şekli (CSS'teki --tape-clip ile aynı noktalar, 0..1). */
-const BANT_SEKLI = [[1, 0], [0.975, 0.06], [1, 0.12], [0.97, 0.19], [1, 0.26], [0.978, 0.33], [1, 0.4], [0.972, 0.47], [1, 0.54], [0.976, 0.61], [1, 0.68], [0.97, 0.75], [1, 0.82], [0.977, 0.89], [1, 0.95], [0.985, 1], [0.015, 1], [0, 0.95], [0.024, 0.89], [0, 0.82], [0.028, 0.75], [0, 0.68], [0.022, 0.61], [0, 0.54], [0.029, 0.47], [0, 0.4], [0.023, 0.33], [0, 0.26], [0.027, 0.19], [0, 0.12], [0.024, 0.06], [0.012, 0]];
 
 /** İki rengi karıştırır (CSS'teki color-mix karşılığı). */
 function karistir(a, b, oran) {
@@ -126,8 +124,8 @@ export async function renderPageCanvas(page, scale, opts = {}) {
       // Ekrandaki bantla aynı yırtık uçlu şekil.
       const w = object.rect.w;
       const h = object.rect.h;
+      // Desen (çizgili / puantiyeli / pötikare) ekrandaki .placed.tape.<desen> ile aynı ölçülerle.
       ctx.globalAlpha = 0.82;
-      ctx.fillStyle = object.tint || "#F5D76E";
       ctx.beginPath();
       BANT_SEKLI.forEach(([x, y], i) => {
         const px = -w / 2 + x * w;
@@ -135,7 +133,8 @@ export async function renderPageCanvas(page, scale, opts = {}) {
         if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
       });
       ctx.closePath();
-      ctx.fill();
+      ctx.clip();
+      bantDeseniCiz(ctx, { stripes: "cizgili", dots: "puantiye", gingham: "kareli" }[object.pattern] || "duz", object.tint || "#F5D76E", w, h);
       ctx.globalAlpha = 1;
     } else if (object.kind === "check") {
       const r = object.rect.w / 2;
@@ -223,6 +222,49 @@ export async function renderPageCanvas(page, scale, opts = {}) {
     }
     ctx.restore();
   }
+  // Fosforlu açık kâğıtta çarpma (multiply) ile: altındaki PDF yazısı / nesne koyuluğunu korur.
+  // Koyu kâğıtta çarpma vurguyu yok ederdi: orada eskisi gibi.
+  if (!koyu && (opts.background === false || acikKagit(page))) vurguCarpimIsaretle(canvas);
   for (const stroke of orderForDrawing(page.strokes)) drawStroke(ctx, stroke);
+  // Ezber örtüleri (buzlu ve desenli bant): yalnız istenince (dışa aktarma, görüntü al).
+  // Buzlu örtünün kendi önizlemesi bu çizimden üretildiği için varsayılan kapalı.
+  if (opts.ortuler) ortuleriCiz(ctx, page, canvas, scale);
   return canvas;
+}
+
+// ---- kementle seçilen alanın görüntüsü (Görüntü Al) ----
+
+/** Çokgenin sayfaya kırpılmış sınır kutusu (sayfa birimi, tam sayıya yuvarlanmış); çok küçükse null. */
+export function alanKutusu(cokgen, size, enAz = 8) {
+  if (!cokgen || cokgen.length < 3) return null;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [x, y] of cokgen) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0));
+  x1 = Math.min(size.w, Math.ceil(x1)); y1 = Math.min(size.h, Math.ceil(y1));
+  if (x1 - x0 < enAz || y1 - y0 < enAz) return null;
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+/**
+ * Görüntünün piksel ölçeği: istenen (ekran netliği, en çok 3) ama tam sayfa tuvali iOS sınırının
+ * (~16 MP) altında kalsın.
+ */
+export function alanOlcegi(size, istenen = 2) {
+  return Math.max(0.5, Math.min(3, istenen, Math.sqrt(16e6 / Math.max(1, size.w * size.h))));
+}
+
+/** Tam sayfa çiziminden (ölçek `olcek`) çokgenin içini kesip ayrı tuvale koyar; dışı saydam. */
+export function alanKirp(tamSayfa, cokgen, kutu, olcek) {
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(kutu.w * olcek));
+  c.height = Math.max(1, Math.round(kutu.h * olcek));
+  const g = c.getContext("2d");
+  g.setTransform(olcek, 0, 0, olcek, -kutu.x * olcek, -kutu.y * olcek);
+  g.beginPath();
+  cokgen.forEach(([x, y], i) => { if (i === 0) g.moveTo(x, y); else g.lineTo(x, y); });
+  g.closePath();
+  g.clip();
+  g.setTransform(1, 0, 0, 1, -kutu.x * olcek, -kutu.y * olcek);
+  g.drawImage(tamSayfa, 0, 0);
+  return c;
 }

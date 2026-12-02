@@ -16,6 +16,7 @@ import { kalemSuzgeci } from "./yumusatma.js";
 
 const HISTORY_LIMIT = 60;
 const MIN_STEP = 1.2;        // bu kadar ilerlemeyen nokta atlanır (sayfa px, 1x görünümde)
+const DUZ_YATAY_EGIM = Math.tan(6 * Math.PI / 180);   // düz vurgu bu eğimden azsa tam yatay
 const PIXEL_BUDGET = 14e6;   // bir sayfa tuvali için en çok piksel (bellek sınırı)
 const MAX_SIDE = 4000;       // iOS'ta bir tuvalin kenarı 4096'yı aşamaz; aşarsa tuval boş kalır
 const HOLD_MS = 600;         // şekil düzeltme için sabit tutma süresi
@@ -43,6 +44,10 @@ export class InkCanvas {
     this.page = page;
     this.options = options;
     this.ctx = canvas.getContext("2d");
+    // Fosforlu ayrı tuvalde (varsa): mürekkep tuvalinin altında, CSS ile çarpma (multiply) karışımlı.
+    // Böylece altındaki PDF yazısı ve nesneler (yazı kutusu) koyuluğunu korur, renk yalnız zemine geçer.
+    this.vurgu = options.vurguTuvali || null;
+    this.vctx = this.vurgu ? this.vurgu.getContext("2d") : null;
     // Geri al / ileri al yığınları dışarıdan verilebilir (options.gecmis): editör sahneyi her yeniden
     // kurduğunda (sayfa çevirme, yazı kutusu, nesne düzenleme) tuval yeniden yaratılıyor; yığın
     // tuvalin içinde dururken geçmiş her seferinde sıfırlanıyordu ("2 kez basınca geri gitmiyor").
@@ -82,6 +87,12 @@ export class InkCanvas {
     this.canvas.style.transformOrigin = "top left";
     this.canvas.style.transform = Math.abs(view - 1) < 0.001 ? "none" : `scale(${1 / view})`;
     this.dpr = view * dpr;      // sayfa biriminden tuval pikseline ölçek
+    if (this.vurgu) {
+      const v = this.vurgu.style;
+      v.width = this.canvas.style.width; v.height = this.canvas.style.height;
+      v.transformOrigin = "top left"; v.transform = this.canvas.style.transform;
+      if (this.vurgu.width !== width || this.vurgu.height !== height) { this.vurgu.width = width; this.vurgu.height = height; }
+    }
     if (this.canvas.width === width && this.canvas.height === height) return false;
     this.canvas.width = width;
     this.canvas.height = height;
@@ -190,6 +201,9 @@ export class InkCanvas {
     this.suzgec = kalemSuzgeci(this.options.smoothing ? this.options.smoothing() : 2, p[0], p[1], e.timeStamp || performance.now(), this.viewScale || 1);
     this.rulerLine = this.rulerFor(p);
     this.textLine = this.rulerLine ? null : this.textLineFor(p, tool);
+    // Düz vurgu: fosforlu baştan sona tek düz çizgi (uçları düz, temiz dikdörtgen). Cetvel ve
+    // PDF satırı zaten düzlüyor; onlar öncelikli.
+    if (tool.tool === "highlighter" && !this.rulerLine && !this.textLine && this.options.fosforluDuz && this.options.fosforluDuz()) this.strokeStyle.duz = true;
     this.liveTarget = this;
     this.startExternalLive(this.strokeStyle, round(this.snap(p)));
     this.armHold([e.clientX, e.clientY]);
@@ -310,7 +324,9 @@ export class InkCanvas {
       const basinc = pts.length && pts[pts.length - 1][2] != null ? pts[pts.length - 1][2] : son[2];
       // Eğim de son gerçek değerden (kalkış olayının eğimi kalem kâğıttan ayrılırken bozuk gelebilir).
       const egim = pts.length ? pts[pts.length - 1][3] : undefined;
-      for (const [x, y] of this.suzgec.ucaYetis(uc[0], uc[1])) this.addLivePoint(round([x, y, basinc, egim]));
+      // Yetişme noktaları da cetvele / PDF satırına oturur: süzgecin iç konumu yapıştırılmamış, uçta
+      // fosforlu satırdan kayıyordu.
+      for (const [x, y] of this.suzgec.ucaYetis(uc[0], uc[1])) this.addLivePoint(round(this.snap([x, y, basinc, egim])));
       // addLivePoint MIN_STEP'ten yakın noktayı atlıyor: uç 1.2 birime kadar geride kalıyordu.
       // Eski süzgeçte kalan seviyede (İpek, gamma 0) v109'la birebir kalsın diye eklenmiyor.
       if (this.suzgec.ayar.gamma) {
@@ -404,6 +420,7 @@ export class InkCanvas {
     if (!delay) return;
     if (!(this.options.shapeRecognition && this.options.shapeRecognition())) return;
     if (this.rulerLine || this.textLine) return;
+    if (this.strokeStyle && this.strokeStyle.duz) return;
     if (this.liveTarget && this.liveTarget.live && this.liveTarget.live.shape) return;
     this.holdOrigin = ekran ? [ekran[0], ekran[1]] : null;
     this.holdTimer = setTimeout(() => {
@@ -459,6 +476,7 @@ export class InkCanvas {
     if (style.alpha != null && style.alpha < 1) this.live.alpha = style.alpha;
     if (style.desen) this.live.desen = style.desen;
     if (style.cizgiTuru) this.live.cizgiTuru = style.cizgiTuru;
+    if (style.duz) this.live.duz = true;
   }
 
   /** Nokta ekler; eklendiyse true. Şekle dönüştürülmüş çizgiye nokta eklenince serbest çizime dönülür. */
@@ -475,6 +493,16 @@ export class InkCanvas {
       let sy = Math.abs(dy) > 10 ? (p[1] - a[1]) / dy : 1;
       if (this.live.shapeUniform) { const u = (Math.abs(sx) + Math.abs(sy)) / 2; sx = Math.sign(sx || 1) * u; sy = Math.sign(sy || 1) * u; }
       this.live.points = shapeBase.map((q) => [a[0] + (q[0] - a[0]) * sx, a[1] + (q[1] - a[1]) * sy, q[2]]);
+      return true;
+    }
+    if (this.live.duz) {
+      // Düz vurgu: ilk nokta ile kalemin şimdiki yeri; neredeyse yataysa (±6°) tam yatay.
+      const a = this.live.points[0];
+      const q = p.slice();
+      if (Math.abs(q[1] - a[1]) <= Math.abs(q[0] - a[0]) * DUZ_YATAY_EGIM) q[1] = a[1];
+      const b = this.live.points[1];
+      if (b && Math.hypot(q[0] - b[0], q[1] - b[1]) < 0.3) return false;
+      this.live.points = [a, q];
       return true;
     }
     const last = this.live.points[this.live.points.length - 1];
@@ -513,6 +541,7 @@ export class InkCanvas {
     // Şekil aracından ya da basılı-tut düzeltmesinden çıkan çizgi kalıcı olarak işaretlenir: "pen" diye
     // kaydedildiği için Yazıyı düzenle onu yazı sanıp ölçekliyordu (duzenle.js sekil'i dışarıda bırakır).
     if (stroke.shape) stroke.sekil = true;
+    delete stroke.duz;
     delete stroke.shape;
     delete stroke.shapeBase;
     delete stroke.shapeHandle;
@@ -923,6 +952,12 @@ export class InkCanvas {
     const ctx = this.ctx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, this.page.size.w, this.page.size.h);
+    const vctx = this.vctx;
+    if (vctx) {
+      vctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      vctx.clearRect(0, 0, this.page.size.w, this.page.size.h);
+      this.vurguKarisimi();
+    }
     const selected = this.selection ? this.selection.ids : null;
     // Fosforlu çizgiler yazının altında kalsın diye önce çizilir.
     // Sesli tekrar: kaydın henüz gelmediği anlarda yazılan çizgiler soluk çiziliyor.
@@ -931,16 +966,29 @@ export class InkCanvas {
     const onizleme = this.yaziOturum && this.yaziOturum.onizleme;
     const liste = onizleme ? this.page.strokes.map((s) => (onizleme.has(s.id) ? { ...s, points: onizleme.get(s.id) } : s)) : this.page.strokes;
     for (const stroke of orderForDrawing(liste)) {
-      if (selected && selected.has(stroke.id)) drawHighlight(ctx, stroke);
-      if (soluk && stroke.ses && soluk(stroke)) drawStroke(ctx, { ...stroke, alpha: (stroke.alpha == null ? 1 : stroke.alpha) * 0.16 });
-      else drawStroke(ctx, stroke);
+      const hedef = vctx && stroke.tool === "highlighter" ? vctx : ctx;
+      if (selected && selected.has(stroke.id)) drawHighlight(hedef, stroke);
+      if (soluk && stroke.ses && soluk(stroke)) drawStroke(hedef, { ...stroke, alpha: (stroke.alpha == null ? 1 : stroke.alpha) * 0.16 });
+      else drawStroke(hedef, stroke);
     }
+  }
+
+  /**
+   * Fosforlu tuvalinin karışımı: açık kâğıtta çarpma (yazı koyu kalır), koyu kâğıtta (koyu sayfa ya da
+   * koyu renkli kâğıt) normal — çarpma koyu zeminde vurguyu görünmez yapardı.
+   */
+  vurguKarisimi() {
+    const v = this.vurgu;
+    if (!v || !v.classList) return;
+    const bg = v.parentElement ? v.parentElement.querySelector(":scope > .page-bg") : null;
+    const koyu = !!(bg && bg.classList.contains("koyu-kagit")) || !acikKagit(this.page);
+    if (v.classList.contains("duz-karisim") !== koyu) v.classList.toggle("duz-karisim", koyu);
   }
 
   /** Canlı çizgi tek parça çizildiği için her harekette baştan çizilir; sayfa çizimleri az olduğundan ucuzdur. */
   redrawWithLive() {
     this.redraw();
-    if (this.live) drawStroke(this.ctx, this.live);
+    if (this.live) drawStroke(this.vctx && this.live.tool === "highlighter" ? this.vctx : this.ctx, this.live);
     if (this.lasso && this.lasso.length > 1) {
       const ctx = this.ctx;
       ctx.save();
@@ -1190,7 +1238,22 @@ function styleFor(ctx, stroke) {
   ctx.strokeStyle = stroke.color;
   const base = stroke.tool === "highlighter" ? 0.42 : stroke.tool === "pencil" ? 0.93 : 1;
   ctx.globalAlpha = stroke.alpha != null ? base * stroke.alpha : base;
-  ctx.globalCompositeOperation = "source-over";
+  ctx.globalCompositeOperation = stroke.tool === "highlighter" && carpimTuvalleri.has(ctx.canvas) ? "multiply" : "source-over";
+}
+
+// Kâğıdı da içeren tuvaller (dışa aktarma, görüntü al): fosforlu orada çarpma (multiply) ile çizilir,
+// altındaki yazı koyu kalır. Editörde ayrı fosforlu tuvali CSS ile aynı işi yapıyor.
+const carpimTuvalleri = new WeakSet();
+export function vurguCarpimIsaretle(canvas) { if (canvas) carpimTuvalleri.add(canvas); }
+
+/** Sayfanın düz kâğıdı açık renk mi (fosforlu çarpma karışımı için)? PDF ve şablon açık sayılır. */
+export function acikKagit(page) {
+  if (!page || page.pdf || page.templateAsset || !page.bg) return true;
+  const t = String(page.bg).replace("#", "");
+  const n = t.length === 3 ? t.split("").map((c) => c + c).join("") : t.slice(0, 6);
+  if (!/^[0-9a-f]{6}$/i.test(n)) return true;
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(n.slice(i, i + 2), 16) / 255);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.55;
 }
 
 function baseWidth(stroke) {
@@ -1430,7 +1493,7 @@ function ekranKoyuMu(ctx) {
   if (koyuTuvaller.has(c)) return true;
   let k = tuvalKoyulugu.get(c);
   if (!k || k.s !== koyuEkran.surum) {
-    const bg = c.classList && c.classList.contains("layer-ink") && c.parentElement ? c.parentElement.querySelector(":scope > .page-bg") : null;
+    const bg = c.classList && (c.classList.contains("layer-ink") || c.classList.contains("layer-vurgu")) && c.parentElement ? c.parentElement.querySelector(":scope > .page-bg") : null;
     // Kalem panelindeki önizleme (panels.js .kp-onizleme) koyu sayfa açıkken koyu kâğıtta.
     const onizleme = !!(c.classList && c.classList.contains("kp-onizleme") && koyuEkran.sayfa);
     k = { s: koyuEkran.surum, v: onizleme || !!(bg && bg.classList.contains("koyu-kagit")) };

@@ -1,7 +1,7 @@
 // Editör (05-NotEditoru.png, 04-CiftSayfa.png). Lacivert masa, krem kağıt, altta koyu tezgah.
 // Sayfa katmanları (alttan üste): şablon → nesneler (fotoğraf/çıkartma/post-it) → çizim → örtüler.
 // Kipler: çizim / buzlu kalem (örtü katmanı çizgiyi buzlu şerit yapar) / nesne düzenleme.
-import { renderPageCanvas as renderPageCanvasShared, spillFor } from "./pagerender.js";
+import { renderPageCanvas as renderPageCanvasShared, spillFor, alanKutusu, alanOlcegi, alanKirp } from "./pagerender.js";
 import { store, TOOLS, uid, COVER_PRESETS, SEKME_TURLERI } from "./store.js";
 import { h, svgIcon, iconButton, openModal, closeModal, actionSheet, promptDialog, confirmDialog, toast, pickFile, pickFiles, formatPt, pressable, popoverMenu } from "./ui.js";
 import { renderBackground, paintPaper, drawImageURL, pdfPageImage, pdfTextLines, pdfTextItems, PAPER_COLOR } from "./paper.js";
@@ -10,9 +10,10 @@ import { InkCanvas, drawStroke, renderStrokesToDataURL, orderForDrawing, strokeH
 import { openAddPageSheet, openPageSizeSheet, shrinkImage } from "./addpage.js";
 import { createCurlFlip, createCoverAnim } from "./curl.js";
 import { coverBitmap, coverElement, sameCover, takeCoverOpening, openCoverFit } from "./covers.js";
+import { ortuSinifi, desenliMi, EZBER_STILLERI, BANT_RENKLERI } from "./ortu.js";
 import { attachEditorGestures } from "./gestures.js";
-import { penPanel, eraserPanel, shapesPanel, selectionPanel, yaziPanel, favoritesPanel, colorPanel, stickerPanel, mediaPanel, textPanel, pageColorPanel, lazerPanel } from "./panels.js";
-import { exportPanel } from "./export.js";
+import { penPanel, eraserPanel, shapesPanel, selectionPanel, yaziPanel, favoritesPanel, colorPanel, stickerPanel, mediaPanel, textPanel, pageColorPanel, lazerPanel, colorName } from "./panels.js";
+import { exportPanel, dosyalariPaylas } from "./export.js";
 import { openStickerMaker } from "./stickermaker.js";
 import { ceviriGoster, ceviriKartiKapat, cevir, hedefDil, DILLER } from "./ceviri.js";
 import { openNotebookSearch } from "./arama.js";
@@ -919,13 +920,15 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     renderBackground(bg, page);
     const objectsLayer = h("div", { class: "layer-objects" });
     const canvas = h("canvas", { class: "layer-ink", "aria-label": "Çizim alanı" });
+    // Fosforlu ayrı tuvalde, mürekkebin altında: CSS çarpma (multiply) karışımıyla PDF yazısı koyu kalır.
+    const vurguCanvas = h("canvas", { class: "layer-vurgu", "aria-hidden": "true" });
     const coversLayer = h("div", { class: "layer-covers" });
     const selectLayer = h("div", { class: "layer-select" });
     const textLayer = h("div", { class: "layer-text" + (textSelectMode ? " active" : "") });
     // Bağlantı rozetleri çizimin üstünde: kalemle de dokunulabilsin (nesne katmanı çizimin altında).
     const linkLayer = h("div", { class: "layer-baglanti" });
     stack._linkLayer = linkLayer;
-    stack.append(bg, objectsLayer, canvas, selectLayer, coversLayer, textLayer, linkLayer);
+    stack.append(bg, objectsLayer, vurguCanvas, canvas, selectLayer, coversLayer, textLayer, linkLayer);
     if (page.pdf && !textLines.has(page.id)) {
       pdfTextLines(page.pdf, page.size).then((lines) => textLines.set(page.id, lines)).catch(() => textLines.set(page.id, []));
     }
@@ -940,6 +943,8 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     }
     const ink = new InkCanvas(canvas, page, {
       gecmis: gecmisAl(page.id),
+      vurguTuvali: vurguCanvas,
+      fosforluDuz: () => !!store.settings.fosforluDuz,
       getTool: () => tool,
       pencilOnly: () => store.settings.pencilOnly,
       pressureWidth: () => store.settings.pressureWidth,
@@ -980,6 +985,8 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     });
     inks.set(page.id, ink);
     canvas.addEventListener("pointerdown", () => {
+      const eskiCubuk = selectLayer.querySelector(".kement-goruntu-bar");
+      if (eskiCubuk) eskiCubuk.remove();
       activeInk = ink;
       if (selectedPageId !== page.id) { selectedPageId = page.id; adresYaz(`#/n/${notebookId}/p/${page.id}`); }
       renderTopbar();
@@ -1004,7 +1011,9 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     const kementtekiler = kement ? nesnelerKementte(page, kement) : [];
     if (!bounds) {
       if (popover && popover.dataset.kind === "selection") closePopover();
-      if (kementtekiler.length >= 2) layer.append(grupCubugu(page, kementtekiler));
+      if (kementtekiler.length >= 2) layer.append(grupCubugu(page, kementtekiler, kement));
+      // Mürekkep yok ama kement bir alanı çevirdi (PDF, fotoğraf, yazı kutusu): yalnız Görüntü Al.
+      else if (kement && alanKutusu(kement, page.size, 30)) layer.append(goruntuCubugu(page, kement));
       return;
     }
     const ink = inks.get(page.id);
@@ -1034,12 +1043,12 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       for (const b of baglar) baglantiyiDonustur(b, donusum);
     });
     addHandles(box);
-    layer.append(box, selectionBar(ink, stack, page, bounds, kementtekiler));
+    layer.append(box, selectionBar(ink, stack, page, bounds, kementtekiler, kement));
     if (popover && popover.dataset.kind === "selection") closePopover();
   }
 
   /** Seçimin üstünde küçük cam çubuk: taşı/kopyala/çoğalt/kes/renk/öne/arkaya/sil. Sayfayı kaplamaz. */
-  function selectionBar(ink, stack, page, bounds, kementtekiler = []) {
+  function selectionBar(ink, stack, page, bounds, kementtekiler = [], kement = null) {
     const acts = selectionActions(ink);
     const item = (icon, label, fn, cls = "") => h("button", { type: "button", class: "sel-item" + (cls ? " " + cls : ""), "aria-label": label, onTap: (e) => { e.stopPropagation(); fn(); } }, svgIcon(icon, 18), h("span", {}, label));
     const bar = h("div", { class: "sel-bar", style: { left: Math.min(Math.max(bounds.x + bounds.w / 2, 215), Math.max(page.size.w - 215, 215)) + "px", top: Math.max(bounds.y - 14, 70) + "px" } },
@@ -1049,9 +1058,123 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       item("text", "Düzenle", acts.duzenle),
       item("link", "Bağlantı", () => kementBaglantisi(ink, page, ink.selectionBounds() || bounds)),
       kementtekiler.length >= 2 ? item("objects", "Grupla", () => grupla(page, kementtekiler)) : null,
+      // Kementin çevirdiği alan (yoksa seçimin kutusu); çizgiler taşındıysa güncel kutu.
+      item("camera", "Görüntü", () => kementGoruntusu(page, kement, ink.selectionBounds() || bounds)),
       item("trash", "Sil", acts.remove, "danger"));
     bar.addEventListener("pointerdown", (e) => e.stopPropagation());
+    cubuguSigdir(bar, page, bounds);
     return bar;
+  }
+
+  /** Çubuk sayfanın kenarından taşmasın (sayfa taşanı kesiyor): gerçek genişliğine göre ortala. */
+  function cubuguSigdir(bar, page, kutu) {
+    requestAnimationFrame(() => {
+      const yari = bar.offsetWidth / 2 + 6;
+      if (!yari || yari * 2 > page.size.w) return;
+      bar.style.left = Math.min(Math.max(kutu.x + kutu.w / 2, yari), page.size.w - yari) + "px";
+    });
+  }
+
+  /** Mürekkep seçilmeden kementle çevrilen alan: Görüntü Al ve Kapat. */
+  function goruntuCubugu(page, kement) {
+    const kutu = alanKutusu(kement, page.size);
+    const item = (icon, label, fn) => h("button", { type: "button", class: "sel-item", "aria-label": label, onTap: (e) => { e.stopPropagation(); fn(); } }, svgIcon(icon, 18), h("span", {}, label));
+    const bar = h("div", { class: "sel-bar kement-goruntu-bar", style: { left: (kutu.x + kutu.w / 2) + "px", top: Math.max(kutu.y - 14, 70) + "px" } },
+      item("camera", "Görüntü Al", () => { bar.remove(); kementGoruntusu(page, kement, null); }),
+      item("close", "Kapat", () => bar.remove()));
+    bar.addEventListener("pointerdown", (e) => e.stopPropagation());
+    cubuguSigdir(bar, page, kutu);
+    return bar;
+  }
+
+  /**
+   * Görüntü Al: kementin çevirdiği alan (kâğıt + nesneler + mürekkep + ezber örtüleri) PNG olarak.
+   * Kâğıt arka planı isteğe bağlı (kapalıyken saydam). Panoya kopyala, paylaş / kaydet ya da sayfaya
+   * çıkartma olarak ekle. Çizim dışa aktarmanın yolu (renderPageCanvas), kırpma kementin şekliyle.
+   */
+  async function kementGoruntusu(page, kement, kutuYedek) {
+    flushInk();
+    const cokgen = kement && kement.length >= 3 ? kement.map((q) => [q[0], q[1]])
+      : kutuYedek ? [[kutuYedek.x, kutuYedek.y], [kutuYedek.x + kutuYedek.w, kutuYedek.y], [kutuYedek.x + kutuYedek.w, kutuYedek.y + kutuYedek.h], [kutuYedek.x, kutuYedek.y + kutuYedek.h]] : null;
+    const kutu = cokgen ? alanKutusu(cokgen, page.size) : null;
+    if (!kutu) { toast("Görüntü için daha büyük bir alan çevir"); return; }
+    const durum = { arkaPlan: true, blob: null, url: null, sira: 0 };
+    const onizleme = h("img", { class: "goruntu-onizleme", alt: "Seçilen alanın görüntüsü", draggable: "false" });
+    const cerceve = h("div", { class: "goruntu-cerceve yukleniyor" }, onizleme);
+    const bilgi = h("div", { class: "sp-row-sub goruntu-bilgi" }, "Hazırlanıyor…");
+    const uret = async () => {
+      const sira = ++durum.sira;
+      durum.blob = null;
+      cerceve.classList.add("yukleniyor");
+      const olcek = alanOlcegi(page.size, Math.max(2, Math.min(3, window.devicePixelRatio || 2)));
+      const tam = await renderPageCanvas(page, olcek, { background: durum.arkaPlan, opaque: false, ortuler: true });
+      const kesit = alanKirp(tam, cokgen, kutu, olcek);
+      tam.width = tam.height = 0;   // iOS tuval belleği hemen geri dönsün
+      const blob = await new Promise((r) => kesit.toBlob(r, "image/png"));
+      if (sira !== durum.sira) return;
+      if (!blob) { bilgi.textContent = "Görüntü hazırlanamadı"; return; }
+      durum.blob = blob;
+      if (durum.url) URL.revokeObjectURL(durum.url);
+      durum.url = URL.createObjectURL(blob);
+      onizleme.src = durum.url;
+      cerceve.classList.remove("yukleniyor");
+      cerceve.classList.toggle("saydam", !durum.arkaPlan);
+      bilgi.textContent = `${kesit.width} × ${kesit.height} piksel · PNG`;
+    };
+    let acik = true;
+    const anahtar = h("button", { class: "toggle pink on", type: "button", role: "switch", "aria-checked": "true", "aria-label": "Kâğıt arka planı",
+      onTap: () => { durum.arkaPlan = !durum.arkaPlan; anahtar.classList.toggle("on", durum.arkaPlan); anahtar.setAttribute("aria-checked", String(durum.arkaPlan)); uret(); } });
+    const dosyaAdi = () => `${(nb().title || "defter").replace(/[\\/:*?"<>|]+/g, "-")}-goruntu.png`;
+    const kopyala = async () => {
+      if (!durum.blob) return;
+      try {
+        if (!navigator.clipboard || !navigator.clipboard.write || typeof ClipboardItem === "undefined") throw new Error("pano yok");
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": durum.blob })]);
+        toast("Görüntü panoya kopyalandı");
+      } catch (_) {
+        toast("Panoya kopyalanamadı; Paylaş ile kaydedebilirsin");
+      }
+    };
+    const paylas = () => { if (durum.blob) dosyalariPaylas([new File([durum.blob], dosyaAdi(), { type: "image/png" })], nb().title || "Görüntü"); };
+    const sayfayaEkle = async () => {
+      if (!durum.blob) return;
+      let asset = null;
+      // Görsel kaydedildikten sayfaya konana kadar temizlik onu silmesin.
+      const korumayiBirak = store.varlikKoru(() => (asset ? [asset] : []));
+      let sticker = null;
+      try {
+        asset = await store.importAsset(durum.blob, "goruntu.png");
+        const w = kutu.w, yuk = kutu.h;
+        sticker = { id: uid(), kind: "sticker", asset, rect: { x: Math.max(0, Math.min(kutu.x + 24, page.size.w - w)), y: Math.max(0, Math.min(kutu.y + 24, page.size.h - yuk)), w, h: yuk }, rotation: 0, z: maxZ(page) + 1 };
+        nesneAdimi(page.id);
+        store.updatePage(notebookId, page.id, (p) => { p.objects.push(sticker); });
+      } catch (error) {
+        toast("Eklenemedi: " + (error && error.message ? error.message : "hata"));
+        return;
+      } finally { korumayiBirak(); }
+      acik = false;
+      closeModal();
+      const ink = inks.get(page.id);
+      if (ink) ink.clearSelection();
+      touchPage(page);
+      selectedObjectId = sticker.id;
+      setEditing(true);
+      toast("Görüntü sayfaya eklendi");
+    };
+    const eylem = (icon, ad, fn, ana = false) => h("button", { class: "goruntu-eylem" + (ana ? " ana" : ""), type: "button", onTap: fn }, svgIcon(icon, 22), h("span", {}, ad));
+    openModal(h("div", { class: "dialog goruntu-pencere", style: { width: "100%" } },
+      h("h3", {}, "Görüntü Al"),
+      cerceve, bilgi,
+      h("div", { class: "sp-toggle-row goruntu-secenek" },
+        h("div", { class: "sp-row-text" }, h("div", { class: "sp-row-title" }, "Kâğıt arka planı"), h("div", { class: "sp-row-sub" }, "Kapalıyken yalnız yazı ve nesneler, saydam zeminle.")),
+        anahtar),
+      h("div", { class: "goruntu-eylemler" },
+        eylem("copy", "Kopyala", kopyala, true),
+        eylem("share", "Paylaş / Kaydet", paylas),
+        eylem("photo", "Sayfaya Ekle", sayfayaEkle)),
+      h("div", { class: "dialog-buttons" }, h("button", { class: "btn", type: "button", onTap: closeModal }, "Kapat"))),
+    { onClose: () => { acik = false; durum.sira++; setTimeout(() => { if (durum.url) URL.revokeObjectURL(durum.url); }, 1000); } });
+    try { await uret(); } catch (error) { if (acik) bilgi.textContent = "Görüntü hazırlanamadı: " + error.message; }
   }
 
   function selectionActions(ink) {
@@ -1142,7 +1265,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
   }
 
   /** Kement yalnız nesneleri aldıysa: küçük çubuk, "Grupla" (hepsi aynı gruptaysa "Grubu çöz"). */
-  function grupCubugu(page, nesneler) {
+  function grupCubugu(page, nesneler, kement = null) {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity;
     for (const o of nesneler) { x0 = Math.min(x0, o.rect.x); y0 = Math.min(y0, o.rect.y); x1 = Math.max(x1, o.rect.x + o.rect.w); }
     const ayniGrup = nesneler[0].grup && nesneler.every((o) => o.grup === nesneler[0].grup);
@@ -1152,6 +1275,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       ayniGrup
         ? item("objects", "Grubu çöz", () => { bar.remove(); grubuCoz(page, nesneler[0].grup); })
         : item("objects", "Grupla", () => { bar.remove(); grupla(page, nesneler); }),
+      kement ? item("camera", "Görüntü", () => { bar.remove(); kementGoruntusu(page, kement, null); }) : null,
       item("close", "Kapat", () => bar.remove()));
     bar.addEventListener("pointerdown", (e) => e.stopPropagation());
     return bar;
@@ -1484,8 +1608,8 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     if (page.strokes.length) ink.src = renderStrokesToDataURL(page, page.size.w * 2, { ekran: true });
     const coversLayer = h("div", { class: "layer-covers static" });
     for (const cover of page.covers) {
-      const el = h("div", { class: `cover-mark static ${cover.style === "band" ? "band" : "postit"}`, style: { "--tint": cover.tint, "--tint-opacity": String(cover.tintOpacity), "--blur": cover.blur + "px" } });
-      el.append(h("div", { class: "frost-tint" }));
+      const el = h("div", { class: `cover-mark static ${ortuSinifi(cover)}`, style: { "--tint": cover.tint, "--tint-opacity": String(cover.tintOpacity), "--blur": cover.blur + "px" } });
+      el.append(h("div", { class: desenliMi(cover) ? "bant-govde" : "frost-tint" }));
       placeItem(el, cover);
       coversLayer.append(el);
     }
@@ -3136,10 +3260,12 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     layer.replaceChildren();
     layer.classList.toggle("capture", isFrosted() && !editingObjects);
     for (const cover of page.covers) {
-      const el = h("div", { class: `cover-mark ${cover.style === "band" ? "band" : "postit"}` + (cover.id === selectedObjectId && editingObjects ? " selected" : "") + (layer.classList.contains("static") ? " static" : ""),
+      const el = h("div", { class: `cover-mark ${ortuSinifi(cover)}` + (cover.id === selectedObjectId && editingObjects ? " selected" : "") + (layer.classList.contains("static") ? " static" : ""),
         style: { "--tint": cover.tint, "--tint-opacity": String(cover.tintOpacity), "--blur": cover.blur + "px" },
         role: "button", "aria-label": "Cevap gizli, açmak için dokun" });
-      el.append(frostInner(cover, page), h("div", { class: "frost-tint" }));
+      // Desenli ezber bandı opak washi bant: altındaki sayfanın bulanık kesitine gerek yok.
+      if (desenliMi(cover)) el.append(h("div", { class: "bant-govde" }));
+      else el.append(frostInner(cover, page), h("div", { class: "frost-tint" }));
       el._coverId = cover.id;
       placeItem(el, cover);
       if (editingObjects) {
@@ -3172,7 +3298,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       }
       layer.append(el);
     }
-    if (page.covers.length) refreshFrost(stack, page);
+    if (page.covers.some((c) => !desenliMi(c))) refreshFrost(stack, page);
     if (!editingObjects) attachBandGesture(layer, page, stack);
     else layer.addEventListener("pointerdown", (e) => { if (e.target === layer) { selectedObjectId = null; renderCovers(layer, page, stack); renderObjects(stack._layers.objectsLayer, page, stack); renderBanner(); } });
   }
@@ -3194,8 +3320,11 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
 
   /** Uzun basınca: örtüyü sil ya da düzenleme kipine geç. */
   function coverMenu(cover, page) {
-    actionSheet(cover.style === "band" ? "Buzlu şerit" : "Buzlu post-it", [
-      { title: "Bulanıklığı Ayarla", onSelect: () => coverBlurDialog(cover, page) },
+    const desenli = desenliMi(cover);
+    actionSheet(desenli ? "Ezber bandı" : cover.style === "band" ? "Buzlu şerit" : "Buzlu post-it", [
+      desenli ? null : { title: "Bulanıklığı Ayarla", onSelect: () => coverBlurDialog(cover, page) },
+      cover.style === "band" ? { title: "Stili Değiştir", onSelect: () => ortuStiliMenusu(cover, page) } : null,
+      desenli ? { title: "Rengi Değiştir", onSelect: () => ortuRengiMenusu(cover, page) } : null,
       { title: "Taşı / Düzenle", onSelect: () => { selectedObjectId = cover.id; setEditing(true); } },
       { title: "Sil", destructive: true, onSelect: () => {
         nesneAdimi(page.id);
@@ -3203,6 +3332,31 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
         renderStage();
       } }
     ]);
+  }
+
+  /** Şeridin stili: buzlu ya da desenli ezber bandı (aynı yer, aynı boy; tek geri-al adımı). */
+  function ortuStiliMenusu(cover, page) {
+    const simdiki = desenliMi(cover) ? cover.desen : "buzlu";
+    actionSheet("Stil", EZBER_STILLERI.map(([k, ad]) => ({ title: (k === simdiki ? "✓ " : "") + ad, onSelect: () => {
+      if (k === simdiki) return;
+      nesneAdimi(page.id);
+      store.updatePage(notebookId, page.id, (p) => {
+        const c = p.covers.find((x) => x.id === cover.id);
+        if (!c) return;
+        if (k === "buzlu") { delete c.desen; c.tint = "#E9EDF3"; c.tintOpacity = 0.45; if (c.blur == null) c.blur = store.settings.frosted.blur; }
+        else { if (!desenliMi(c)) { c.tint = store.settings.frosted.bantRengi || BANT_RENKLERI[0]; c.tintOpacity = 1; } c.desen = k; }
+      });
+      renderStage();
+    } })));
+  }
+
+  /** Desenli bandın rengi: hazır bant renkleri. */
+  function ortuRengiMenusu(cover, page) {
+    actionSheet("Bant rengi", BANT_RENKLERI.map((c) => ({ title: ((cover.tint || "").toUpperCase() === c.toUpperCase() ? "✓ " : "") + colorName(c), onSelect: () => {
+      nesneAdimi(page.id);
+      store.updatePage(notebookId, page.id, (p) => { const x = p.covers.find((o) => o.id === cover.id); if (x) x.tint = c; });
+      renderStage();
+    } })));
   }
 
   /** Tek bir örtünün bulanıklığı ve renk yoğunluğu; canlı olarak uygulanır. */
@@ -3229,7 +3383,13 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     ), { dark: true });
   }
 
-  function attachBandGesture(layer, page, stack) {
+  function attachBandGesture(layer, sayfa, yigin) {
+    // renderCovers her çizimde buraya geliyor: dinleyiciler katmana bir kez bağlanıyor, sayfa ve yığın
+    // her seferinde güncelleniyor. (Eskiden her çizimde yeni dinleyici ekleniyordu: ikinci şerit iki,
+    // üçüncüsü dört kez kaydediliyordu.)
+    layer._bant = { page: sayfa, stack: yigin };
+    if (layer._bantBagli) return;
+    layer._bantBagli = true;
     let session = null;
     const settings = () => store.settings.frosted;
     const bandFor = (a, b) => {
@@ -3238,24 +3398,34 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       if (length < 8) return null;
       const t = settings().thickness;
       const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-      return { id: uid(), style: "band", rect: { x: mid.x - (length + t) / 2, y: mid.y - t / 2, w: length + t, h: t }, rotation: Math.atan2(dy, dx) * 180 / Math.PI, tint: "#E9EDF3", tintOpacity: 0.45, blur: settings().blur, revealOnTap: settings().revealOnTap };
+      const band = { id: uid(), style: "band", rect: { x: mid.x - (length + t) / 2, y: mid.y - t / 2, w: length + t, h: t }, rotation: Math.atan2(dy, dx) * 180 / Math.PI, tint: "#E9EDF3", tintOpacity: 0.45, blur: settings().blur, revealOnTap: settings().revealOnTap };
+      // Desenli ezber bandı (Kalem > Buzlu > Stil): opak washi bant, seçilen bant renginde.
+      const desen = settings().desen;
+      if (desen && desen !== "buzlu" && EZBER_STILLERI.some(([k]) => k === desen)) Object.assign(band, { desen, tint: settings().bantRengi || BANT_RENKLERI[0], tintOpacity: 1 });
+      return band;
     };
     layer.addEventListener("pointerdown", (e) => {
       if (!isFrosted() || editingObjects || e.target !== layer) return;
       if (e.pointerType === "touch" && store.settings.pencilOnly) return;
+      const { page, stack } = layer._bant;
       e.preventDefault();
       try { layer.setPointerCapture(e.pointerId); } catch (_) { /* sentetik olay */ }
       session = { pointerId: e.pointerId, start: toPageCoords(e, stack, page) };
-      liveBand = h("div", { class: "live-band" });
+      const ornek = bandFor({ x: 0, y: 0 }, { x: 100, y: 0 });
+      liveBand = desenliMi(ornek)
+        ? h("div", { class: "live-band washi desen-" + ornek.desen, style: { "--tint": ornek.tint } }, h("div", { class: "bant-govde" }))
+        : h("div", { class: "live-band" });
       layer.append(liveBand);
     });
     layer.addEventListener("pointermove", (e) => {
       if (!session || e.pointerId !== session.pointerId) return;
+      const { page, stack } = layer._bant;
       const band = bandFor(session.start, toPageCoords(e, stack, page));
       if (band && liveBand) placeItem(liveBand, band);
     });
     const end = (e) => {
       if (!session || e.pointerId !== session.pointerId) return;
+      const { page, stack } = layer._bant;
       const band = bandFor(session.start, toPageCoords(e, stack, page));
       session = null;
       if (liveBand) { liveBand.remove(); liveBand = null; }

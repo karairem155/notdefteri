@@ -680,3 +680,68 @@ html[data-masa]:not([data-logo]) :is(.side-panel, .popover) button.active:not(.s
 html[data-masa]:not([data-logo]) .sp-seg, html[data-masa]:not([data-logo]) .sp-tabs { display: flex; gap: 0; padding: 2px; border: 0; border-radius: 10px; background: var(--p-dolgu); overflow: visible; box-shadow: none; }
 html[data-masa]:not([data-logo]) .sp-seg button, html[data-masa]:not([data-logo]) .sp-tabs button { flex: 1 1 auto; min-height: 34px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: #1c1c1e; font-size: 13px; font-weight: 500; white-space: nowrap; }
 html[data-masa]:not([data-logo]) .sp-seg button.active, html[data-masa]:not([data-logo]) .sp-tabs button.active { background: #ffffff; color: #1c1c1e; font-weight: 600; box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.04), 0 3px 8px rgba(0, 0, 0, 0.12); }
+
+/* ===== Desenli ezber bandı (ortu.js): opak washi bant, yırtık uçlu; dokununca açılır ===== */
+/* Ölçüler ortu.js bantDeseniCiz ile aynı (dışa aktarma): çizgili 8/18, puantiye 14, kareli 8/16. */
+.cover-mark.washi, .live-band.washi, .ezber-ornek.washi {
+  --bant-klip: polygon(100% 0%, 97.5% 6%, 100% 12%, 97% 19%, 100% 26%, 97.8% 33%, 100% 40%, 97.2% 47%, 100% 54%, 97.6% 61%, 100% 68%, 97% 75%, 100% 82%, 97.7% 89%, 100% 95%, 98.5% 100%, 1.5% 100%, 0% 95%, 2.4% 89%, 0% 82%, 2.8% 75%, 0% 68%, 2.2% 61%, 0% 54%, 2.9% 47%, 0% 40%, 2.3% 33%, 0% 26%, 2.7% 19%, 0% 12%, 2.4% 6%, 1.2% 0%); }
+.cover-mark.washi { overflow: visible; background: transparent; border-radius: 0; box-shadow: none; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.18)); }
+.live-band.washi { background: transparent; border-radius: 0; opacity: 0.85; }
+.cover-mark.washi .bant-govde, .live-band.washi .bant-govde, .ezber-ornek.washi .bant-govde {
+  position: absolute; inset: 0; clip-path: var(--bant-klip); background-color: var(--tint); pointer-events: none; transition: opacity 0.2s ease; }
+.cover-mark.washi .bant-govde::after, .live-band.washi .bant-govde::after, .ezber-ornek.washi .bant-govde::after {
+  content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(255, 255, 255, 0.35), rgba(255, 255, 255, 0) 40%, rgba(0, 0, 0, 0.06)); }
+.washi.desen-cizgili .bant-govde { background-image: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.55) 0 8px, transparent 8px 18px); }
+.washi.desen-puantiye .bant-govde { background-image: radial-gradient(circle at 7px 7px, rgba(255, 255, 255, 0.8) 2.5px, transparent 3px); background-size: 14px 14px; }
+.washi.desen-kareli .bant-govde { background-image: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.4) 0 8px, transparent 8px 16px), repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.4) 0 8px, transparent 8px 16px); }
+.cover-mark.washi.revealed { filter: none; }
+.cover-mark.washi.revealed .bant-govde { opacity: 0; }
+.cover-mark.washi.selected { outline-offset: 2px; }
+
+/* Kalem > Buzlu > Stil: beş örnek karo */
+.ezber-stiller { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+.ezber-stil { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 2px 8px; border: 1.5px solid transparent; border-radius: 12px; background: var(--p-dolgu, rgba(118, 118, 128, 0.12));
+  color: inherit; font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.ezber-stil.secili { border-color: var(--p-vurgu, #172a45); background: rgba(23, 42, 69, 0.06); }
+.ezber-stil-ad { font-size: 12px; font-weight: 500; white-space: nowrap; }
+.ezber-ornek { position: relative; display: block; width: 100%; max-width: 54px; height: 18px; border-radius: 999px; }
+.ezber-ornek.washi { border-radius: 0; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.15)); }
+.ezber-ornek.buzlu { display: grid; place-items: center; overflow: hidden; background: rgba(233, 237, 243, 0.92); box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.12); }
+.ezber-ornek-yazi { font-size: 12px; font-weight: 600; color: #172a45; filter: blur(2.2px); opacity: 0.8; }
+
+/* Kalem paneli: renk satırının başlığı ve palet seçici */
+.kp-palet-satir { margin: 0 0 8px; }
+.kp-palet-dugme { display: inline-flex; align-items: center; gap: 2px; min-height: 28px; }
+
+/* Renk Seçici > Paletler: yana kayan palet çipleri */
+.cp-paletler { display: flex; gap: 8px; margin: 0 -2px 10px; padding: 2px; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+.cp-paletler::-webkit-scrollbar { display: none; }
+.cp-palet { flex: none; display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 12px 0 8px; border: 0; border-radius: 999px; background: var(--p-kart, rgba(127, 127, 140, 0.14));
+  color: inherit; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.08); }
+.cp-palet.secili { background: var(--p-vurgu, #172a45); color: #fff; box-shadow: none; }
+.cp-palet.yeni { padding: 0 12px; color: var(--p-vurgu, #172a45); }
+.cp-palet-noktalar { display: inline-flex; }
+.cp-palet-noktalar > span { width: 14px; height: 14px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 1.5px var(--p-kart, #fff); }
+.cp-palet.secili .cp-palet-noktalar > span { box-shadow: 0 0 0 1.5px var(--p-vurgu, #172a45); }
+.cp-palet-noktalar > span + span { margin-left: -5px; }
+.cp-palet-noktalar:empty { display: none; }
+.cp-palet-bos { margin: 6px 4px 0; }
+
+/* Fosforlu tuvali (ink.js): mürekkebin altında, açık kâğıtta çarpma karışımı — PDF yazısı koyu kalır. */
+.page-stack > .layer-vurgu { pointer-events: none; mix-blend-mode: multiply; }
+.page-stack > .layer-vurgu.duz-karisim { mix-blend-mode: normal; }
+
+/* ===== Görüntü Al (kementle seçilen alan) ===== */
+.modal-card:has(> .goruntu-pencere) { width: min(460px, 100%); }
+.goruntu-cerceve { display: grid; place-items: center; min-height: 120px; max-height: min(46vh, 420px); margin: 10px 0 6px; padding: 12px; border-radius: 14px; overflow: hidden;
+  background: var(--p-dolgu, rgba(118, 118, 128, 0.12)); }
+.goruntu-cerceve.saydam { background-color: #fff; background-image: conic-gradient(rgba(0, 0, 0, 0.07) 25%, transparent 0 50%, rgba(0, 0, 0, 0.07) 0 75%, transparent 0); background-size: 16px 16px; }
+.goruntu-cerceve.yukleniyor .goruntu-onizleme { opacity: 0.35; }
+.goruntu-onizleme { display: block; max-width: 100%; max-height: calc(min(46vh, 420px) - 24px); object-fit: contain; border-radius: 4px; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18); transition: opacity 0.15s; }
+.goruntu-bilgi { text-align: center; font-variant-numeric: tabular-nums; }
+.goruntu-secenek { margin-top: 12px; padding: 10px 14px; border-radius: 14px; background: var(--p-kart, rgba(127, 127, 140, 0.14)); }
+.goruntu-eylemler { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+.goruntu-eylem { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 68px; padding: 8px 4px; border: 0; border-radius: 14px;
+  background: var(--p-kart, rgba(127, 127, 140, 0.14)); color: var(--p-vurgu, #172a45); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; text-align: center; }
+.goruntu-eylem.ana { background: var(--p-vurgu, #172a45); color: #fff; }
+.goruntu-eylem:active { opacity: 0.7; }

@@ -1,10 +1,43 @@
 // Sol kenar panelleri (tasarım ekranları): Kalem Ayarları, Silgi Ayarları, Şekiller ve Cetvel,
 // Seçim, Favoriler, Renk Seçici. Editör bir `ctx` verir; paneller durumu oradan okur/yazar.
-import { h, svgIcon, toast, promptDialog, actionSheet, pressable } from "./ui.js";
+import { h, svgIcon, toast, promptDialog, actionSheet, pressable, popoverMenu, confirmDialog } from "./ui.js";
 import { DESENLER, CIZGILI_UCLAR } from "./ink.js";
+import { EZBER_STILLERI, BANT_RENKLERI } from "./ortu.js";
 
 export const WIDTH_PRESETS = [1.2, 2, 3.2, 4.8, 8];          // mm karşılığı: 0.3 0.5 0.8 1.2 2.0
 export const HL_PRESETS = [6, 8, 10, 14, 20];
+
+/** Fosforlunun hazır vurgu renkleri: kalem panelinde fosforlu seçiliyken ilk sırada. */
+export const VURGU_RENKLERI = [["Sarı", "#FFD60A"], ["Yeşil", "#7CE35A"], ["Pembe", "#FF7EB6"], ["Mavi", "#5AC8FA"], ["Turuncu", "#FF9F3A"]];
+
+/** Hazır tema paletleri (Renk Seçici > Paletler). */
+export const HAZIR_PALETLER = [
+  { id: "pastel", ad: "Pastel", renkler: ["#F7C5CC", "#F9DDB1", "#FBF3B9", "#CDEAC0", "#BFE3F2", "#C9C3EC", "#EFC3E6", "#E8E2D6"] },
+  { id: "doga", ad: "Doğa", renkler: ["#2F5D3A", "#5E8C4A", "#A3B85C", "#D9C98A", "#A67C52", "#6B4F36", "#8FB7A0"] },
+  { id: "okyanus", ad: "Okyanus", renkler: ["#0B3C5D", "#1F6F8B", "#2BB5B5", "#7FD1D8", "#BFE6EA", "#3B7DD8", "#1C2E4A"] },
+  { id: "vintage", ad: "Vintage", renkler: ["#8C2F39", "#B5651D", "#D9A441", "#6E7F4F", "#44617B", "#7A5C7A", "#3E3A36", "#E8DCC4"] },
+  { id: "neon", ad: "Neon", renkler: ["#FF2E88", "#FF8A00", "#FFE600", "#39FF14", "#00E5FF", "#7C4DFF", "#FF3B30"] }
+];
+
+/**
+ * Seçilebilecek bütün paletler: Favoriler (düzenlenir), Sık Kullanılan (kendiliğinden), hazırlar ve
+ * kullanıcının kaydettikleri. Her biri { key, ad, renkler, tur: "favori" | "sik" | "hazir" | "ozel" }.
+ */
+export function paletler(store) {
+  const s = store.settings;
+  return [
+    { key: "favori", ad: "Favoriler", renkler: s.palette || [], tur: "favori" },
+    { key: "sik", ad: "Sık Kullanılan", renkler: store.sikRenkler ? store.sikRenkler(8) : [], tur: "sik" },
+    ...HAZIR_PALETLER.map((p) => ({ key: p.id, ad: p.ad, renkler: p.renkler, tur: "hazir" })),
+    ...(s.ozelPaletler || []).map((p) => ({ key: "ozel:" + p.id, id: p.id, ad: p.ad, renkler: p.renkler || [], tur: "ozel" }))
+  ];
+}
+
+/** Şu an seçili palet (kaydı silinmişse Favoriler). */
+export function aktifPalet(store) {
+  const liste = paletler(store);
+  return liste.find((p) => p.key === store.settings.renkPaleti) || liste[0];
+}
 
 /** Kalınlık gösterimi: sayfa birimi / 4 ≈ mm. */
 export function mm(width) {
@@ -181,17 +214,23 @@ export function penPanel(ctx) {
     return satirlar;
   };
   /**
-   * Renk satırı: favori renkler (palet) + palette olmayan son renkler, tek sırada (yana kayar);
-   * sonda renk çemberi Renk Seçici'yi açar. Favori renge uzun basınca favorilerden çıkar.
+   * Renk satırı: seçili paletin renkleri (varsayılan Favoriler) + palette olmayan son renkler, tek
+   * sırada (yana kayar); sonda renk çemberi Renk Seçici'yi açar. Fosforluda önce hazır vurgu renkleri.
+   * Renge uzun basınca: favori ise favorilerden çıkar, değilse favorilere ekle.
    * Renk kullanmayan araçta (buzlu) gösterilmez.
    */
   const renkSatiri = (tool) => {
     const secili = (tool.color || "").toUpperCase();
-    const favori = (s.palette || []).map((c) => c.toUpperCase());
-    const son = (s.recentColors || []).map((c) => c.toUpperCase()).filter((c) => !favori.includes(c)).slice(0, 8);
-    const renk = (c, fav) => {
+    const palet = aktifPalet(ctx.store);
+    const favoriler = (s.palette || []).map((c) => c.toUpperCase());
+    const vurgu = tool.tool === "highlighter" ? VURGU_RENKLERI.map(([ad, c]) => [ad, c.toUpperCase()]) : [];
+    const vurguKume = new Set(vurgu.map(([, c]) => c));
+    const ana = palet.renkler.map((c) => c.toUpperCase()).filter((c) => !vurguKume.has(c));
+    const son = (s.recentColors || []).map((c) => c.toUpperCase()).filter((c) => !ana.includes(c) && !vurguKume.has(c)).slice(0, 8);
+    const renk = (c, etiket) => {
+      const fav = favoriler.includes(c);
       const el = h("button", { class: "cp-swatch" + (c === secili ? " selected" : ""), type: "button", style: { "--c": c },
-        "aria-label": `${fav ? "Favori" : "Son kullanılan"} renk ${colorName(c)} (${c}); uzun bas: ${fav ? "favorilerden çıkar" : "favorilere ekle"}`, "aria-pressed": String(c === secili) });
+        "aria-label": `${etiket} ${colorName(c)} (${c}); uzun bas: ${fav ? "favorilerden çıkar" : "favorilere ekle"}`, "aria-pressed": String(c === secili) });
       pressable(el, {
         onTap: () => { ctx.setColor(c); build(); },
         onLong: () => actionSheet(colorName(c) + " · " + c, [fav
@@ -200,24 +239,58 @@ export function penPanel(ctx) {
       });
       return el;
     };
-    return h("div", { class: "kp-renkler", role: "group", "aria-label": "Renk" },
-      ...favori.map((c) => renk(c, true)),
-      son.length && favori.length ? h("span", { class: "kp-renk-ayrac", "aria-hidden": "true" }) : null,
-      ...son.map((c) => renk(c, false)),
-      h("button", { class: "cp-swatch kp-cark", type: "button", "aria-label": "Diğer renkler", onTap: () => ctx.openColor() }, svgIcon("plus", 18)));
+    const ayrac = () => h("span", { class: "kp-renk-ayrac", "aria-hidden": "true" });
+    const paletSec = (e) => popoverMenu((e && e.currentTarget) || document.body, [
+      ...paletler(ctx.store).map((p) => ({ title: (p.key === palet.key ? "✓ " : "") + p.ad, onSelect: () => { ctx.store.setSetting("renkPaleti", p.key); build(); } })),
+      { title: "Paletleri düzenle…", onSelect: () => ctx.openColor() }
+    ], { title: "Palet" });
+    return h("div", { class: "kp-renk-blok" },
+      h("div", { class: "sp-label-row kp-palet-satir" }, h("span", {}, tool.tool === "highlighter" ? "Vurgu rengi" : "Renk"),
+        h("button", { class: "sp-metin-dugme kp-palet-dugme", type: "button", "aria-label": "Palet: " + palet.ad + "; değiştir", onTap: paletSec }, palet.ad, svgIcon("down", 14))),
+      h("div", { class: "kp-renkler", role: "group", "aria-label": "Renk" },
+        ...vurgu.map(([ad, c]) => renk(c, "Vurgu rengi " + ad + ":")),
+        vurgu.length && (ana.length || son.length) ? ayrac() : null,
+        ...ana.map((c) => renk(c, palet.tur === "favori" ? "Favori renk" : palet.ad + " paleti:")),
+        son.length && ana.length ? ayrac() : null,
+        ...son.map((c) => renk(c, "Son kullanılan renk")),
+        h("button", { class: "cp-swatch kp-cark", type: "button", "aria-label": "Diğer renkler", onTap: () => ctx.openColor() }, svgIcon("plus", 18))));
   };
 
-  /** Buzlu kalem ayarları: Uç Tipi'nde Buzlu seçiliyken panelin içinde (ayrı pencere yok). */
+  /**
+   * Buzlu kalem ayarları: Uç Tipi'nde Buzlu seçiliyken panelin içinde (ayrı pencere yok).
+   * Stil: buzlu (altı bulanık görünür) ya da desenli ezber bandı (düz, çizgili, puantiye, kareli;
+   * opak washi bant). İkisi de dokununca açılır.
+   */
   const buzluAyarlari = () => {
     const f = ctx.buzluAyar();
+    const stil = EZBER_STILLERI.some(([k]) => k === f.desen) ? f.desen : "buzlu";
+    const desenli = stil !== "buzlu";
+    const bantRengi = (f.bantRengi || BANT_RENKLERI[0]).toUpperCase();
     const bulanikDeger = h("span", { class: "sp-value" }, String(f.blur));
     const kalinlikDeger = h("span", { class: "sp-value" }, String(f.thickness));
+    const ornek = (k) => h("span", { class: "ezber-ornek " + (k === "buzlu" ? "buzlu" : "washi desen-" + k), style: { "--tint": k === "buzlu" ? "#E9EDF3" : bantRengi }, "aria-hidden": "true" },
+      k === "buzlu" ? h("span", { class: "ezber-ornek-yazi" }, "Aa") : h("span", { class: "bant-govde" }));
+    const stiller = h("div", { class: "ezber-stiller", role: "group", "aria-label": "Bant stili" }, ...EZBER_STILLERI.map(([k, ad]) =>
+      h("button", { type: "button", class: "ezber-stil" + (k === stil ? " secili" : ""), "aria-label": ad, "aria-pressed": String(k === stil),
+        onTap: () => { if (k !== stil) { ctx.buzluAyarla({ desen: k }); build(); } } }, ornek(k), h("span", { class: "ezber-stil-ad" }, ad))));
+    const bantRenkleri = BANT_RENKLERI.map((c) => c.toUpperCase());
+    if (!bantRenkleri.includes(bantRengi)) bantRenkleri.unshift(bantRengi);
+    const renkler = desenli ? h("div", { class: "kp-renkler", role: "group", "aria-label": "Bant rengi" },
+      ...bantRenkleri.map((c) => h("button", { class: "cp-swatch" + (c === bantRengi ? " selected" : ""), type: "button", style: { "--c": c }, "aria-label": "Bant rengi " + colorName(c), "aria-pressed": String(c === bantRengi),
+        onTap: () => { ctx.buzluAyarla({ bantRengi: c }); build(); } })),
+      h("button", { class: "cp-swatch kp-cark", type: "button", "aria-label": "Diğer bant renkleri",
+        onTap: () => ctx.openColor({ initial: bantRengi, alpha: 1, title: "Bant Rengi", onPick: (hx) => ctx.buzluAyarla({ bantRengi: hx }) }) }, svgIcon("plus", 18))) : null;
     return [
       grup(
-        kaydirSatiri("Bulanıklık", bulanikDeger, slider({ min: 1, max: 24, step: 1, value: f.blur, label: "Bulanıklık", onInput: (v) => { ctx.buzluAyarla({ blur: v }); bulanikDeger.textContent = String(v); } })),
-        kaydirSatiri("Şerit kalınlığı", kalinlikDeger, slider({ min: 12, max: 60, step: 2, value: f.thickness, label: "Şerit kalınlığı", onInput: (v) => { ctx.buzluAyarla({ thickness: v }); kalinlikDeger.textContent = String(v); } })),
-        toggleRow("Dokununca açılsın", "Kapalıyken kalıcı bulanık kalır.", !!f.revealOnTap, (v) => ctx.buzluAyarla({ revealOnTap: v }))),
-      h("p", { class: "sp-dipnot" }, "Yazının üstüne çek: cevap buzlu bir şeritle örtülür. Başka bir uca dokununca buzlu kalem kapanır.")
+        h("div", { class: "sp-satir" }, h("div", { class: "sp-label-row" }, h("span", {}, "Stil"), h("span", { class: "sp-value" }, EZBER_STILLERI.find(([k]) => k === stil)[1])), stiller),
+        renkler ? h("div", { class: "sp-satir" }, h("div", { class: "sp-label-row" }, h("span", {}, "Bant rengi")), renkler) : null),
+      grup(
+        desenli ? null : kaydirSatiri("Bulanıklık", bulanikDeger, slider({ min: 1, max: 24, step: 1, value: f.blur, label: "Bulanıklık", onInput: (v) => { ctx.buzluAyarla({ blur: v }); bulanikDeger.textContent = String(v); } })),
+        kaydirSatiri(desenli ? "Bant kalınlığı" : "Şerit kalınlığı", kalinlikDeger, slider({ min: 12, max: 60, step: 2, value: f.thickness, label: desenli ? "Bant kalınlığı" : "Şerit kalınlığı", onInput: (v) => { ctx.buzluAyarla({ thickness: v }); kalinlikDeger.textContent = String(v); } })),
+        toggleRow("Dokununca açılsın", desenli ? "Kapalıyken bant hep örtülü kalır." : "Kapalıyken kalıcı bulanık kalır.", !!f.revealOnTap, (v) => ctx.buzluAyarla({ revealOnTap: v }))),
+      h("p", { class: "sp-dipnot" }, desenli
+        ? "Yazının üstüne çek: cevap desenli bir bantla örtülür, dokununca açılır. Başka bir uca dokununca buzlu kalem kapanır."
+        : "Yazının üstüne çek: cevap buzlu bir şeritle örtülür. Başka bir uca dokununca buzlu kalem kapanır.")
     ];
   };
 
@@ -287,6 +360,7 @@ export function penPanel(ctx) {
             onInput: (v) => { ctx.setTool({ alpha: v / 100 }, true); opacityValue.textContent = "%" + v; onizle(); }, onBitti: build })),
           CIZGILI_UCLAR.has(tool.tool) ? cizgiTuruSecici(tool.cizgiTuru, (k) => { ctx.setTool({ cizgiTuru: k === "duz" ? undefined : k }); build(); }) : null,
           // Eğimle gölgele yalnız kurşunda: Apple Pencil yatırılınca grafitin yan yüzü gibi geniş, açık iz.
+          hl ? toggleRow("Düz Vurgu", "Fosforlu baştan sona tek düz çizgi olur; yataya yakınsa tam yatay.", !!s.fosforluDuz, (v) => ctx.store.setSetting("fosforluDuz", v)) : null,
           tool.tool === "pencil" ? toggleRow("Eğimle Gölgele", "Apple Pencil'ı yatırınca geniş ve açık gölgeler; dik tutunca normal yazar. Fare ve parmakta etkisiz.", s.kursunEgim !== false, (v) => ctx.store.setSetting("kursunEgim", v)) : null)
       ]),
       h("div", { class: "sp-two" }, favDugme,
@@ -631,6 +705,34 @@ export function colorPanel(ctx, opts = {}) {
   };
   const fields = h("div", { class: "cp-fields" });
   let cikarmaModu = false;
+  // Paletler: Favoriler, Sık Kullanılan, hazır tema paletleri ve kullanıcının paletleri.
+  const paletCipleri = h("div", { class: "cp-paletler", role: "tablist", "aria-label": "Paletler" });
+  const paletBos = h("p", { class: "sp-row-sub cp-palet-bos", hidden: true });
+  const paletSec = (key) => { ctx.store.setSetting("renkPaleti", key); cikarmaModu = false; paletleriCiz(); paint(); ctx.rerender(); };
+  function paletleriCiz() {
+    const aktif = aktifPalet(ctx.store);
+    paletCipleri.replaceChildren(...paletler(ctx.store).map((p) => {
+      const el = h("button", { type: "button", class: "cp-palet" + (p.key === aktif.key ? " secili" : ""), role: "tab", "aria-selected": String(p.key === aktif.key),
+        "aria-label": p.ad + (p.tur === "ozel" ? "; uzun bas: yeniden adlandır, sil" : "") },
+        h("span", { class: "cp-palet-noktalar", "aria-hidden": "true" }, ...p.renkler.slice(0, 4).map((c) => h("span", { style: { "--c": c } }))),
+        h("span", { class: "cp-palet-ad" }, p.ad));
+      pressable(el, {
+        onTap: () => paletSec(p.key),
+        onLong: p.tur === "ozel" ? () => actionSheet(p.ad, [
+          { title: "Yeniden adlandır", onSelect: () => promptDialog("Paleti adlandır", "Palet adı", p.ad, (ad) => { if (ad && ad.trim()) { ctx.store.paletGuncelle(p.id, { ad: ad.trim().slice(0, 30) }); paletleriCiz(); } }) },
+          { title: "Paleti sil", destructive: true, onSelect: () => confirmDialog("Paleti sil", `"${p.ad}" paleti silinsin mi? Renkler kalemlerden silinmez.`, "Sil", () => { ctx.store.paletSil(p.id); paletleriCiz(); paint(); ctx.rerender(); }) }
+        ]) : null
+      });
+      return el;
+    }), h("button", { type: "button", class: "cp-palet yeni", "aria-label": "Yeni palet: şu anki renkle başlar",
+      onTap: () => promptDialog("Yeni palet", "Palet adı", "Paletim", (ad) => {
+        const id = ctx.store.paletEkle((ad || "").trim().slice(0, 30) || "Paletim", [hex()]);
+        paletSec("ozel:" + id);
+        toast("Palet kaydedildi; + ile renk ekle");
+      }) }, svgIcon("plus", 16), h("span", { class: "cp-palet-ad" }, "Yeni")));
+    const secili = paletCipleri.querySelector(".cp-palet.secili");
+    if (secili) requestAnimationFrame(() => { paletCipleri.scrollLeft = Math.max(0, secili.offsetLeft - 16); });
+  }
   const favDuzenle = h("button", { class: "sp-metin-dugme", type: "button", onTap: () => { cikarmaModu = !cikarmaModu; paint(); } }, "Düzenle");
   const favKaydet = h("button", { class: "sp-fav-dugme", type: "button", onTap: () => {
     const hx = hex();
@@ -659,17 +761,32 @@ export function colorPanel(ctx, opts = {}) {
         field("G", rgb.g, (v) => setRgb({ ...rgb, g: Number(v) })),
         field("B", rgb.b, (v) => setRgb({ ...rgb, b: Number(v) }))));
     const s = ctx.store.settings;
-    if (s.palette.length <= 1) cikarmaModu = false;
+    const palet = aktifPalet(ctx.store);
+    // Favoriler ve kullanıcının paletleri düzenlenir; hazır paletler ve Sık Kullanılan değişmez.
+    const duzenlenir = palet.tur === "favori" || palet.tur === "ozel";
+    const enAz = palet.tur === "favori" ? 1 : 0;
+    if (!duzenlenir || palet.renkler.length <= enAz) cikarmaModu = false;
     favRow.classList.toggle("cikarma", cikarmaModu);
     favDuzenle.textContent = cikarmaModu ? "Bitti" : "Düzenle";
-    favDuzenle.hidden = s.palette.length <= 1;
+    favDuzenle.hidden = !duzenlenir || palet.renkler.length <= enAz;
+    const cikar = (c) => {
+      if (palet.tur === "favori") ctx.store.removePaletteColor(c);
+      else ctx.store.paletGuncelle(palet.id, { renkler: palet.renkler.filter((x) => x.toUpperCase() !== c.toUpperCase()) });
+      ctx.rerender(); paletleriCiz(); paint();
+    };
+    const ekle = () => {
+      if (palet.tur === "favori") ctx.store.addPaletteColor(hx);
+      else if (!palet.renkler.some((x) => x.toUpperCase() === hx)) ctx.store.paletGuncelle(palet.id, { renkler: [...palet.renkler, hx].slice(0, 24) });
+      ctx.rerender(); paletleriCiz(); paint();
+    };
     favRow.replaceChildren(...[
-      ...s.palette.map((c) => {
+      ...palet.renkler.map((c) => {
         if (!cikarmaModu) return swatch(c, hx);
-        return h("button", { class: "cp-swatch cikar", type: "button", style: { "--c": c }, "aria-label": `${colorName(c)} (${c}) favorilerden çıkar`,
-          onTap: () => { ctx.store.removePaletteColor(c); ctx.rerender(); paint(); } });
+        return h("button", { class: "cp-swatch cikar", type: "button", style: { "--c": c }, "aria-label": `${colorName(c)} (${c}) paletten çıkar`, onTap: () => cikar(c) });
       }),
-      cikarmaModu ? null : h("button", { class: "cp-swatch add", type: "button", "aria-label": "Favori renklere ekle", onTap: () => { ctx.store.addPaletteColor(hx); paint(); } }, svgIcon("plus", 16))].filter(Boolean));
+      cikarmaModu || !duzenlenir ? null : h("button", { class: "cp-swatch add", type: "button", "aria-label": palet.tur === "favori" ? "Favori renklere ekle" : palet.ad + " paletine ekle", onTap: ekle }, svgIcon("plus", 16))].filter(Boolean));
+    paletBos.hidden = palet.renkler.length > 0;
+    paletBos.textContent = palet.tur === "sik" ? "Yazdıkça en çok kullandığın renkler burada birikir." : "Bu palet boş; + ile şu anki rengi ekle.";
     const favoride = s.palette.some((c) => c.toUpperCase() === hx.toUpperCase());
     favKaydet.classList.toggle("dolu", favoride);
     favKaydet.lastChild.textContent = favoride ? "Favorilerden çıkar" : "Favori renklere ekle";
@@ -704,6 +821,7 @@ export function colorPanel(ctx, opts = {}) {
     state.h = Math.max(0, Math.min(359.9, (e.clientY - r.top) / r.height * 360));
     paint(); emit();
   });
+  paletleriCiz();
   paint();
   return shell(opts.title || "Renk Seçici", ctx.close,
     h("div", { class: "cp-head" }, bigDot, h("div", {}, h("div", { class: "sp-row-sub" }, "Seçilen Renk"), nameEl)),
@@ -711,7 +829,7 @@ export function colorPanel(ctx, opts = {}) {
     h("div", { class: "sp-label-row", style: { marginTop: "16px" } }, h("span", {}, "Opaklık")),
     h("div", { class: "cp-alpha" }, alphaSlider, h("span", { class: "cp-alpha-value" }, alphaValue)),
     fields,
-    h("div", { class: "sp-section-row" }, h("span", { class: "sp-section" }, "Favori Renkler"), favDuzenle), favRow,
+    h("div", { class: "sp-section-row" }, h("span", { class: "sp-section" }, "Paletler"), favDuzenle), paletCipleri, favRow, paletBos,
     section("Son Kullanılan Renkler"), recentRow,
     favKaydet);
 }
