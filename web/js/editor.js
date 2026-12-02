@@ -4,7 +4,8 @@
 import { renderPageCanvas as renderPageCanvasShared, spillFor, alanKutusu, alanOlcegi, alanKirp } from "./pagerender.js";
 import { store, TOOLS, uid, COVER_PRESETS, SEKME_TURLERI } from "./store.js";
 import { h, svgIcon, iconButton, openModal, closeModal, actionSheet, promptDialog, confirmDialog, toast, pickFile, pickFiles, formatPt, pressable, popoverMenu } from "./ui.js";
-import { renderBackground, paintPaper, drawImageURL, pdfPageImage, pdfTextLines, pdfTextItems, PAPER_COLOR } from "./paper.js";
+import { renderBackground, paintPaper, drawImageURL, pdfPageImage, pdfTextLines, pdfTextItems, pdfNotlari, PAPER_COLOR } from "./paper.js";
+import { metinKatmaniKur, metinSeciminiBirak, pdfBaglantilariniBagla, isaretCubuguBagla, secimParcalari, satirlaraBirlestir, isaretCizgileri, hedefSayfa, eylemSirasi, formKatmaniKur, formYaziKutusu, formIsaretKutusu } from "./pdfbag.js";
 import { pomodoroBaslat, pomodoroAcik, pomodoroKapat, pomodoroHapi } from "./pomodoro.js";
 import { InkCanvas, drawStroke, renderStrokesToDataURL, orderForDrawing, strokeHits, desenYenilemeBagla, gecmiseEkle, gecmisVarliklari, CIZGILI_UCLAR } from "./ink.js";
 import { openAddPageSheet, openPageSizeSheet, shrinkImage } from "./addpage.js";
@@ -12,7 +13,7 @@ import { createCurlFlip, createCoverAnim } from "./curl.js";
 import { coverBitmap, coverElement, sameCover, takeCoverOpening, openCoverFit } from "./covers.js";
 import { ortuSinifi, desenliMi, EZBER_STILLERI, BANT_RENKLERI } from "./ortu.js";
 import { attachEditorGestures } from "./gestures.js";
-import { penPanel, eraserPanel, shapesPanel, selectionPanel, yaziPanel, favoritesPanel, colorPanel, stickerPanel, mediaPanel, textPanel, pageColorPanel, lazerPanel, colorName } from "./panels.js";
+import { penPanel, eraserPanel, shapesPanel, selectionPanel, yaziPanel, favoritesPanel, colorPanel, stickerPanel, mediaPanel, textPanel, pageColorPanel, lazerPanel, colorName, VURGU_RENKLERI } from "./panels.js";
 import { exportPanel, dosyalariPaylas } from "./export.js";
 import { openStickerMaker } from "./stickermaker.js";
 import { ceviriGoster, ceviriKartiKapat, cevir, hedefDil, DILLER } from "./ceviri.js";
@@ -303,7 +304,9 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
   const textLines = new Map();   // pageId -> PDF metin satırları
   let ruler = null;              // { x, y, angle, length, edgeOffset } sayfa koordinatında; null = kapalı
   let okumaModu = false;         // yazı kapalı: kalem sayfayı çevirir/kaydırır, yanlışlıkla iz kalmaz
-  let textSelectMode = false;    // PDF metnini seçme (kopyala / çevir) kipi
+  let textSelectMode = false;    // PDF metnini seçme (kopyala / çevir / vurgula) kipi
+  let formModu = false;          // PDF form alanlarını doldurma kipi (pdfbag.js)
+  let isaretCubugu = { gizle() {}, kaldir() {} };   // seçimden işaretleme çubuğu (aşağıda kurulur)
   let editingTextId = null;      // klavye/Scribble ile düzenlenen yazı nesnesi
   // Hücresi yazılan tablo { id, pageId, r, c }: o sayfada çizim katmanı dokunuşu bırakır, hücreler
   // contenteditable olur (klavye ve Apple Pencil Scribble). Dışarı dokununca biter.
@@ -398,7 +401,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
         Object.assign(iconButton("undoTool", "Geri al", () => geriIleri(false), "cb-geri"), { disabled: !geriYapilabilir(false) }),
         Object.assign(iconButton("redoTool", "İleri al", () => geriIleri(true), "cb-ileri"), { disabled: !geriYapilabilir(true) }),
         Object.assign(iconButton("yerIsareti", page.sekme ? "Yer işaretini düzenle" : "Yer işareti tak", sekmeMenu), { className: "icon-btn yi-dugme" + (page.sekme ? " takili" : ""), style: page.sekme ? `--yi:${(sekmeTurleri()[page.sekme.tur | 0] || {}).renk || "#f2649a"}` : "" }),
-        page.pdf && Object.assign(iconButton("translate", textSelectMode ? "Metin seçmeyi bitir" : "PDF metnini seç ve çevir", () => { textSelectMode = !textSelectMode; if (textSelectMode) toast("Metni basılı tutup seç: çevirisi yanında açılır"); applyModes(); renderTopbar(); }), { className: "icon-btn" + (textSelectMode ? " aktif-kip" : "") }),
+        page.pdf && Object.assign(iconButton("translate", textSelectMode ? "Metin seçmeyi bitir" : "PDF metnini seç: çevir, vurgula, altını çiz", () => { textSelectMode = !textSelectMode; if (textSelectMode) { formModu = false; toast("Metni basılı tutup seç: vurgula, altını çiz ya da çevir"); } else isaretCubugu.gizle(); applyModes(); renderTopbar(); }), { className: "icon-btn" + (textSelectMode ? " aktif-kip" : "") }),
         iconButton("export", "Dışa aktar / paylaş", openExportPanel, "cb-paylas"),
         iconButton("more", "Daha fazla: sayfa ekle, şablon, odak modu…", pageActionsMenu),
         // Tek / Çift / Kaydır: dikey ve yatayda hep görünür, sayfa geçişinin hemen yanında (dokunma alanı 44 px, bkz. marka.css).
@@ -804,6 +807,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
           selectPage(remaining[Math.min(oldIndex, remaining.length - 1)].id);
         }
       }) },
+      page.pdf ? { title: formModu ? "Form Doldurmayı Bitir" : "PDF Formunu Doldur", icon: "text", onSelect: () => formModunuAyarla(!formModu) } : null,
       // Başka yerde olanlar burada tekrar edilmiyor: Çeviri (Metin ve Ses), PDF metni seç (üst çubuk),
       // Tek/Çift (üst çubuk), Açık Defterler ve Yeniden Adlandır (defter adına dokununca açılan menü).
       { bolum: "Görünüm" },
@@ -1479,18 +1483,15 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     // Bağlantı rozetleri çizimin üstünde: kalemle de dokunulabilsin (nesne katmanı çizimin altında).
     const linkLayer = h("div", { class: "layer-baglanti" });
     stack._linkLayer = linkLayer;
-    stack.append(bg, objectsLayer, vurguCanvas, canvas, selectLayer, coversLayer, textLayer, linkLayer);
+    // PDF form alanları (yalnız Form doldurma kipinde görünür; değerler yazı nesnesi olarak saklanır).
+    const formLayer = h("div", { class: "layer-form" });
+    stack.append(bg, objectsLayer, vurguCanvas, canvas, selectLayer, coversLayer, textLayer, linkLayer, formLayer);
     if (page.pdf && !textLines.has(page.id)) {
       pdfTextLines(page.pdf, page.size).then((lines) => textLines.set(page.id, lines)).catch(() => textLines.set(page.id, []));
     }
     if (page.pdf) {
-      pdfTextItems(page.pdf, page.size).then((items) => {
-        for (const item of items) {
-          const span = h("span", { style: { left: item.x + "px", top: item.y + "px", fontSize: item.h + "px" } }, item.str + (item.eol ? "\n" : ""));
-          textLayer.append(span);
-          requestAnimationFrame(() => { const w = span.getBoundingClientRect().width / (fitScale * zoom || 1); if (w > 0 && item.w > 0) span.style.transform = `scaleX(${item.w / w})`; });
-        }
-      }).catch(() => {});
+      pdfTextItems(page.pdf, page.size).then((items) => metinKatmaniKur(textLayer, items, h, () => fitScale * zoom)).catch(() => {});
+      pdfSayfaBagla(stack, page, formLayer);
     }
     const ink = new InkCanvas(canvas, page, {
       gecmis: gecmisBak(page.id),
@@ -1551,7 +1552,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     stack.addEventListener("pointerdown", (e) => { if (!kaydiranParmak(e) && selectedPageId !== page.id) { selectedPageId = page.id; renderTopbar(); } }, true);
     renderObjects(objectsLayer, page, stack);
     renderCovers(coversLayer, page, stack);
-    stack._layers = { objectsLayer, coversLayer, canvas, selectLayer, textLayer, linkLayer };
+    stack._layers = { objectsLayer, coversLayer, canvas, selectLayer, textLayer, linkLayer, formLayer };
     stack._pageId = page.id;
     renderRuler(stack, page);
     return stack;
@@ -1719,6 +1720,13 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       setEditing(true);
       toast("Görüntü sayfaya eklendi");
     };
+    // Başka sayfaya / deftere gönder: görüntü oraya çıkartma olarak konur, üstünde kaynağa götüren bağlantı (4.11).
+    const baskaSayfaya = () => {
+      if (!durum.blob) return;
+      const blob = durum.blob;
+      baglantiPenceresi(null, (hedef) => kementGoruntusuGonder(page, kutu, blob, hedef), null,
+        { baslik: "Görüntüyü Gönder", webYok: true, dugme: "Gönder", bosSayfa: "Sayfa no (boş: ilk sayfa)", varsayilanSayfa: pages().findIndex((p) => p.id === page.id) + 2 });
+    };
     const eylem = (icon, ad, fn, ana = false) => h("button", { class: "goruntu-eylem" + (ana ? " ana" : ""), type: "button", onTap: fn }, svgIcon(icon, 22), h("span", {}, ad));
     openModal(h("div", { class: "dialog goruntu-pencere", style: { width: "100%" } },
       h("h3", {}, "Görüntü Al"),
@@ -1729,10 +1737,49 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       h("div", { class: "goruntu-eylemler" },
         eylem("copy", "Kopyala", kopyala, true),
         eylem("share", "Paylaş / Kaydet", paylas),
-        eylem("photo", "Sayfaya Ekle", sayfayaEkle)),
+        eylem("photo", "Sayfaya Ekle", sayfayaEkle),
+        eylem("forward", "Başka Sayfaya", baskaSayfaya)),
       h("div", { class: "dialog-buttons" }, h("button", { class: "btn", type: "button", onTap: closeModal }, "Kapat"))),
     { onClose: () => { acik = false; durum.sira++; setTimeout(() => { if (durum.url) URL.revokeObjectURL(durum.url); }, 1000); } });
     try { await uret(); } catch (error) { if (acik) bilgi.textContent = "Görüntü hazırlanamadı: " + error.message; }
+  }
+
+  /**
+   * Kement görüntüsünü başka sayfaya (bu defter ya da başka defter) çıkartma olarak koyar. Çıkartmanın
+   * bağlantısı kaynağa döner: üstündeki mavi işarete dokununca görüntünün alındığı sayfa açılır.
+   * Bu defterdeki sayfada Geri Al'a girer; başka defterdeki sayfa o defterin geçmişinde değil.
+   */
+  async function kementGoruntusuGonder(kaynak, kutu, blob, hedef) {
+    const n = store.notebook(hedef.defter);
+    const hedefSayfa = n && (n.pages.find((p) => p.id === hedef.sayfa) || n.pages[0]);
+    if (!hedefSayfa) { toast("Hedef sayfa bulunamadı"); return; }
+    let asset = null;
+    const korumayiBirak = store.varlikKoru(() => (asset ? [asset] : []));
+    let sticker = null;
+    try {
+      const { blob: kucuk } = await shrinkImage(blob, 1600);
+      asset = await store.importAsset(kucuk || blob, "goruntu.png");
+      // Hedef sayfa daha küçükse sığacak kadar küçült; sayfanın ortasına koy.
+      const olcek = Math.min(1, (hedefSayfa.size.w - 48) / kutu.w, (hedefSayfa.size.h - 48) / kutu.h);
+      const w = Math.round(kutu.w * olcek), yuk = Math.round(kutu.h * olcek);
+      sticker = { id: uid(), kind: "sticker", asset, rect: { x: Math.round((hedefSayfa.size.w - w) / 2), y: Math.round((hedefSayfa.size.h - yuk) / 2), w, h: yuk }, rotation: 0, z: maxZ(hedefSayfa) + 1 };
+      if (hedefSayfa.id !== kaynak.id) sticker.baglanti = { tur: "sayfa", defter: notebookId, sayfa: kaynak.id };
+      if (n.id === notebookId) nesneAdimi(hedefSayfa.id);
+      store.updatePage(n.id, hedefSayfa.id, (p) => { (p.objects || (p.objects = [])).push(sticker); });
+    } catch (error) {
+      toast("Gönderilemedi: " + (error && error.message ? error.message : "hata"));
+      return;
+    } finally { korumayiBirak(); }
+    const ink = inks.get(kaynak.id);
+    if (ink) ink.clearSelection();
+    const sira = n.pages.findIndex((p) => p.id === hedefSayfa.id) + 1;
+    if (n.id === notebookId) {
+      const st = stackFor(hedefSayfa.id);
+      if (st && st._layers) nesneKatmaniniYenile(hedefSayfa); else touchPage(hedefSayfa);
+      toast(`Görüntü ${sira}. sayfaya gönderildi` + (sticker.baglanti ? " · mavi işaret buraya döner" : ""), 3600);
+    } else {
+      toast(`Görüntü "${n.title}" defterinin ${sira}. sayfasına gönderildi · mavi işaret buraya döner`, 3600);
+    }
   }
 
   function selectionActions(ink) {
@@ -1915,15 +1962,19 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     navigate(`#/n/${b.defter}` + (sayfaVar ? `/p/${b.sayfa}` : ""));
   }
 
-  /** Bağlantı penceresi: bu defterde sayfa no, başka defter (+ sayfa) ya da web adresi. */
-  function baglantiPenceresi(mevcut, kaydet, kaldir = null) {
+  /**
+   * Bağlantı penceresi: bu defterde sayfa no, başka defter (+ sayfa) ya da web adresi.
+   * secenek (kement görüntüsünü gönderirken): { baslik, dugme, webYok, bosSayfa, varsayilanSayfa }.
+   */
+  function baglantiPenceresi(mevcut, kaydet, kaldir = null, secenek = {}) {
     const digerleri = store.activeNotebooks.filter((n) => n.id !== notebookId);
     let tur = !mevcut ? "sayfa" : mevcut.tur === "web" ? "web" : mevcut.defter === notebookId ? "sayfa" : "defter";
     if (tur === "defter" && !digerleri.some((n) => n.id === mevcut.defter)) tur = "sayfa";
     const sayiGirdisi = (ph) => h("input", { class: "text-input", type: "number", inputmode: "numeric", min: "1", placeholder: ph, autocomplete: "off" });
     const sayfaNo = sayiGirdisi(`Sayfa no (1–${pages().length})`);
+    if (secenek.varsayilanSayfa >= 1 && secenek.varsayilanSayfa <= pages().length) sayfaNo.value = String(secenek.varsayilanSayfa);
     const defterSec = h("select", { class: "select baglanti-defter", "aria-label": "Defter" }, ...digerleri.map((n) => h("option", { value: n.id }, n.title)));
-    const defterSayfa = sayiGirdisi("Sayfa no (boş: kaldığı yer)");
+    const defterSayfa = sayiGirdisi(secenek.bosSayfa || "Sayfa no (boş: kaldığı yer)");
     const webGirdi = h("input", { class: "text-input", type: "url", inputmode: "url", placeholder: "ornek.com/sayfa", autocomplete: "off", spellcheck: "false" });
     if (mevcut && mevcut.tur === "web") webGirdi.value = mevcut.url || "";
     else if (mevcut && mevcut.defter === notebookId) { const i = pages().findIndex((p) => p.id === mevcut.sayfa); if (i >= 0) sayfaNo.value = String(i + 1); }
@@ -1937,7 +1988,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     const ileti = h("p", { class: "kilit-ileti", role: "alert" });
     const seg = h("div", { class: "segmented baglanti-tur", role: "group", "aria-label": "Bağlantı türü" });
     const ciz = () => {
-      seg.replaceChildren(...[["sayfa", "Bu defter"], ["defter", "Başka defter"], ["web", "Web"]].map(([k, ad]) =>
+      seg.replaceChildren(...[["sayfa", "Bu defter"], ["defter", "Başka defter"], ["web", "Web"]].filter(([k]) => !(secenek.webYok && k === "web")).map(([k, ad]) =>
         h("button", { type: "button", class: tur === k ? "active" : "", "aria-pressed": String(tur === k), disabled: k === "defter" && !digerleri.length,
           onTap: () => { tur = k; ileti.textContent = ""; ciz(); } }, ad)));
       govde.replaceChildren(...(tur === "sayfa" ? [sayfaNo]
@@ -1967,12 +2018,12 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     for (const g of [sayfaNo, defterSayfa, webGirdi]) g.addEventListener("keydown", (e) => { if (e.key === "Enter") tamam(); });
     ciz();
     openModal(h("div", { class: "dialog baglanti-pencere", style: { width: "100%" } },
-      h("h3", {}, mevcut ? "Bağlantıyı Düzenle" : "Bağlantı Ekle"),
+      h("h3", {}, secenek.baslik || (mevcut ? "Bağlantıyı Düzenle" : "Bağlantı Ekle")),
       seg, govde, ileti,
       h("div", { class: "dialog-buttons" },
         kaldir ? h("button", { class: "btn danger", type: "button", onTap: () => { closeModal(); kaldir(); } }, "Kaldır") : null,
         h("button", { class: "btn", type: "button", onTap: closeModal }, "Vazgeç"),
-        h("button", { class: "btn primary", type: "button", onTap: tamam }, "Kaydet"))));
+        h("button", { class: "btn primary", type: "button", onTap: tamam }, secenek.dugme || "Kaydet"))));
     setTimeout(() => { const g = govde.querySelector("input"); if (g) g.focus(); }, 60);
   }
 
@@ -2007,6 +2058,178 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       else if (b.defter === notebookId) { const k = list.findIndex((p) => p.id === b.sayfa); if (k >= 0) out.push({ ...alan, sayfa: k }); }
     }
     return out;
+  }
+
+  // ---------- PDF paketi: PDF içi bağlantılar, seçimden işaretleme, form doldurma (pdfbag.js) ----------
+
+  /** Dışa aktarma: sayfanın kendi bağlantıları + PDF'in kendi bağlantıları (iç bağlantı defterdeki sıraya çevrilir). */
+  async function disaBaglantiAlanlari(page) {
+    const out = baglantiAlanlari(page);
+    if (!page.pdf) return out;
+    let notlar;
+    try { notlar = await pdfNotlari(page.pdf, page.size); } catch (_) { return out; }
+    const list = pages();
+    const simdiki = list.findIndex((p) => p.id === page.id);
+    for (const b of notlar.baglar) {
+      const x0 = Math.max(0, b.x), y0 = Math.max(0, b.y), x1 = Math.min(page.size.w, b.x + b.w), y1 = Math.min(page.size.h, b.y + b.h);
+      if (x1 - x0 < 2 || y1 - y0 < 2) continue;
+      const alan = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+      if (b.url) { const url = webAdresi(b.url); if (url) out.push({ ...alan, url }); continue; }
+      const id = b.pdfSayfa != null ? hedefSayfa(list, page.pdf.asset, b.pdfSayfa, simdiki) : null;
+      const k = id ? list.findIndex((p) => p.id === id) : b.eylem ? eylemSirasi(b.eylem, simdiki, list.length) : null;
+      if (k != null && k >= 0) out.push({ ...alan, sayfa: k });
+    }
+    return out;
+  }
+
+  /** PDF sayfasının bağlantılarını (dokununca açılır) ve form alanlarını yığına bağlar. */
+  function pdfSayfaBagla(stack, page, formLayer) {
+    const notlar = () => pdfNotlari(page.pdf, page.size);
+    pdfBaglantilariniBagla(stack, {
+      notlar,
+      // Kalem yazarken bağlantı açılmasın: parmak (Sayfa çevirir ayarında) ya da Okuma modunda her dokunuş.
+      izin: (e) => !editingObjects && !textSelectMode && !formModu && !flip.active &&
+        (okumaModu || (e.pointerType === "touch" && store.settings.fingerAction === "navigate")),
+      noktasi: (e) => toPageCoords(e, stack, page),
+      git: (b) => pdfBagaGit(b, page.id),
+      ipucu: pdfBagIpucu
+    });
+    notlar().then((n) => { formLayer._alanlar = n.alanlar; if (n.alanlar.length) formAlanlariniCiz(stack, page.id); }).catch(() => {});
+  }
+
+  /** PDF bağlantısını izler: dış adres önce sorulur, iç bağlantı aynı PDF'ten gelen defter sayfasına gider. */
+  function pdfBagaGit(b, kaynakId) {
+    if (b.url) {
+      if (/^(mailto|tel):/i.test(b.url)) {
+        confirmDialog(/^mailto:/i.test(b.url) ? "E-posta yazılsın mı?" : "Aransın mı?", b.url.replace(/^(mailto|tel):/i, ""), "Aç", () => { window.open(b.url, "_blank", "noopener"); }, false);
+        return;
+      }
+      baglantiyaGit({ tur: "web", url: b.url });
+      return;
+    }
+    const list = pages();
+    const simdiki = list.findIndex((p) => p.id === kaynakId);
+    const kaynak = list[simdiki];
+    let hedef = null;
+    if (b.pdfSayfa != null && kaynak && kaynak.pdf) hedef = hedefSayfa(list, kaynak.pdf.asset, b.pdfSayfa, simdiki);
+    else if (b.eylem) { const i = eylemSirasi(b.eylem, simdiki, list.length); if (i != null) hedef = list[i].id; }
+    if (!hedef) { toast(b.pdfSayfa != null ? "Bağlantının gittiği PDF sayfası bu defterde yok" : "Bu bağlantı açılamıyor"); return; }
+    if (hedef !== selectedPageId || kaydirmaModu()) selectPage(hedef);
+  }
+
+  /** İlk bağlantılı PDF'te bir kez: nasıl açılacağını söyle. */
+  function pdfBagIpucu() {
+    try { if (localStorage.getItem("notdefteri.pdfBagIpucu")) return; localStorage.setItem("notdefteri.pdfBagIpucu", "1"); } catch (_) { return; }
+    toast(store.settings.fingerAction === "navigate" ? "Bu PDF'te bağlantılar var: açmak için parmağınla dokun" : "Bu PDF'te bağlantılar var: Okuma modunda dokununca açılır", 4200);
+  }
+
+  // Seçimden işaretleme (4.1): PDF metni seçilince altında renk + Vurgula / Altını Çiz / Üstünü Çiz.
+  // Çizgiler sıradan mürekkep (fosforlu layer-vurgu'da, kalem çizgisi mürekkepte): silgi, kement, Geri Al çalışır.
+  isaretCubugu = isaretCubuguBagla({
+    h, toast,
+    renkler: VURGU_RENKLERI.map(([ad, c]) => [ad, c.toUpperCase()]),
+    aktif: () => textSelectMode,
+    kapsar: (el) => stage.contains(el),
+    altSinir: () => { const r = bench.getBoundingClientRect(); return r.height && r.top > 0 ? r.top : editorBody.getBoundingClientRect().bottom; },
+    uygula: (tur, renk, aralik) => {
+      let sayi = 0;
+      for (const { stack, parcalar } of secimParcalari(aralik)) {
+        if (!stage.contains(stack) || stack.classList.contains("static")) continue;
+        const ink = inks.get(stack._pageId);
+        if (!ink) continue;
+        const cizgiler = isaretCizgileri(satirlaraBirlestir(parcalar), tur, renk, uid);
+        if (!cizgiler.length) continue;
+        ink.pushHistory();
+        ink.page.strokes.push(...cizgiler);
+        ink.redraw();
+        ink.commit();
+        sayi += cizgiler.length;
+      }
+      return sayi;
+    }
+  });
+
+  // ---------- PDF formu (4.9) ----------
+  // Alan değeri sayfada yazı nesnesi (kind "text", formAlani: alan adı) olarak durur: dışa aktarma,
+  // önizleme, koyu sayfa ve Geri Al ayrıca bir şey yapmadan çalışıyor.
+
+  function formModunuAyarla(acik) {
+    formModu = acik;
+    if (acik) { textSelectMode = false; isaretCubugu.gizle(); if (editingObjects) setEditing(false); if (okumaModu) okumaModu = false; }
+    closePopover();
+    applyModes();
+    renderTopbar();
+    if (acik) {
+      const st = stackFor(selectedPageId);
+      const alanlar = st && st._layers && st._layers.formLayer._alanlar;
+      if (alanlar && !alanlar.length) toast("Bu sayfada doldurulacak form alanı yok");
+    }
+  }
+
+  const formNesneleri = (page, alan) => (page.objects || []).filter((o) => o.formAlani === alan.ad);
+
+  function formAlanlariniCiz(stack, pageId) {
+    const page = pages().find((p) => p.id === pageId);
+    const katman = stack._layers ? stack._layers.formLayer : stack.querySelector(".layer-form");
+    if (!page || !katman || !katman._alanlar) return;
+    formKatmaniKur(katman, {
+      h, alanlar: katman._alanlar,
+      dolu: (alan) => formNesneleri(page, alan).some((o) => alan.tur !== "kutu" || !alan.radyo || o.formDeger === alan.disa),
+      doldur: (alan) => formAlaniDoldur(pageId, alan)
+    });
+  }
+
+  function formAlaniDoldur(pageId, alan) {
+    const page = pages().find((p) => p.id === pageId);
+    if (!page) return;
+    const mevcut = formNesneleri(page, alan);
+    const yaz = (metin) => {
+      nesneAdimi(page.id);
+      store.updatePage(notebookId, page.id, (p) => {
+        p.objects = (p.objects || []).filter((o) => o.formAlani !== alan.ad);
+        if (metin) {
+          const isaret = alan.tur === "kutu";
+          const { size, rect } = isaret ? formIsaretKutusu(alan) : formYaziKutusu(alan, alan.cokSatir);
+          const o = { id: uid(), kind: "text", text: metin, font: "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif", size, color: "#1C1C1E", rect, rotation: 0, z: maxZ(p) + 1, formAlani: alan.ad };
+          if (isaret && alan.radyo) o.formDeger = alan.disa;
+          p.objects.push(o);
+        }
+      });
+      nesneKatmaniniYenile(page);
+      const st = stackFor(page.id);
+      if (st) formAlanlariniCiz(st, page.id);
+    };
+    if (alan.tur === "kutu") {
+      // Onay kutusu: dokununca işaretlenir / kalkar. Radyo: aynı adlı gruptan yalnız biri (yaz grubu temizliyor).
+      const secili = mevcut.some((o) => !alan.radyo || o.formDeger === alan.disa);
+      yaz(secili ? "" : alan.radyo ? "●" : "✓");
+      return;
+    }
+    const simdiki = mevcut.length ? mevcut[0].text : (Array.isArray(alan.deger) ? alan.deger.join(", ") : String(alan.deger || ""));
+    if (alan.tur === "secim" || alan.tur === "liste") {
+      if (alan.secenekler.length) {
+        actionSheet(alan.ad, [
+          ...alan.secenekler.map((s) => ({ title: s + (s === simdiki ? "  ✓" : ""), onSelect: () => yaz(s) })),
+          mevcut.length ? { title: "Temizle", destructive: true, onSelect: () => yaz("") } : null
+        ].filter(Boolean));
+        return;
+      }
+    }
+    const girdi = alan.cokSatir
+      ? h("textarea", { class: "text-input pdf-form-girdi", rows: "4", autocomplete: "off" })
+      : h("input", { class: "text-input pdf-form-girdi", type: "text", autocomplete: "off" });
+    girdi.value = simdiki;
+    if (alan.enFazla) girdi.maxLength = alan.enFazla;
+    const kaydet = () => { const v = girdi.value.replace(/\s+$/, ""); closeModal(); yaz(v); };
+    if (!alan.cokSatir) girdi.addEventListener("keydown", (e) => { if (e.key === "Enter") kaydet(); });
+    openModal(h("div", { class: "dialog pdf-form-pencere", style: { width: "100%" } },
+      h("h3", {}, alan.ad),
+      girdi,
+      h("div", { class: "dialog-buttons" },
+        mevcut.length ? h("button", { class: "btn danger", type: "button", onTap: () => { closeModal(); yaz(""); } }, "Temizle") : null,
+        h("button", { class: "btn", type: "button", onTap: closeModal }, "Vazgeç"),
+        h("button", { class: "btn primary", type: "button", onTap: kaydet }, "Kaydet"))));
+    setTimeout(() => { girdi.focus(); }, 60);
   }
 
   /**
@@ -2430,20 +2653,22 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     if (!stack._layers) return;
     const { objectsLayer, coversLayer, canvas } = stack._layers;
     objectsLayer.classList.toggle("editing", editingObjects);
-    canvas.classList.toggle("disabled", editingObjects || isFrosted() || textSelectMode || okumaModu);
+    canvas.classList.toggle("disabled", editingObjects || isFrosted() || textSelectMode || okumaModu || formModu);
     coversLayer.classList.toggle("capture", isFrosted() && !editingObjects);
     if (stack._layers.textLayer) stack._layers.textLayer.classList.toggle("active", textSelectMode);
+    if (stack._layers.formLayer) stack._layers.formLayer.classList.toggle("active", formModu && !editingObjects);
   }
 
   function applyModes() {
     for (const stack of stage.querySelectorAll(".page-stack")) stackKipi(stack);
+    if (!textSelectMode) { isaretCubugu.gizle(); metinSeciminiBirak(stage); }
     screen.classList.toggle("okuma", okumaModu);
     renderBanner();
   }
 
   function okumaModunuAyarla(acik) {
     okumaModu = acik;
-    if (acik) { textSelectMode = false; if (editingObjects) setEditing(false); }
+    if (acik) { textSelectMode = false; formModu = false; if (editingObjects) setEditing(false); }
     closePopover();
     applyModes();
     renderTopbar();
@@ -2463,12 +2688,16 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       banner.replaceChildren(
         h("span", {}, selectedObjectId ? "Sürükle, köşeden büyüt, üstten döndür" : "Nesne düzenleme: bir nesneye dokun"),
         h("button", { class: "btn small primary", type: "button", onTap: () => setEditing(false) }, "Bitti"));
+    } else if (formModu) {
+      banner.hidden = false;
+      banner.replaceChildren(h("span", {}, "Form doldurma: bir alana dokun"),
+        h("button", { class: "btn small primary", type: "button", onTap: () => formModunuAyarla(false) }, "Bitti"));
     } else if (textSelectMode) {
       banner.hidden = false;
       banner.replaceChildren(h("span", {}, "Basılı tutup metni seç, sonra:"),
         h("button", { class: "btn small banner-ikincil", type: "button", onTap: () => { const t = getSelectionText(); if (!t) { toast("Önce metni seç."); return; } navigator.clipboard.writeText(t).then(() => toast("Kopyalandı")).catch(() => toast("Kopyalanamadı")); } }, "Kopyala"),
         h("button", { class: "btn small banner-ikincil", type: "button", onTap: () => { const t = getSelectionText(); if (!t) { openTranslateDialog(""); return; } ceviriGoster(t, secimKutusu()); } }, "Çevir"),
-        h("button", { class: "btn small primary", type: "button", onTap: () => { textSelectMode = false; applyModes(); renderTopbar(); } }, "Bitti"));
+        h("button", { class: "btn small primary", type: "button", onTap: () => { textSelectMode = false; isaretCubugu.gizle(); applyModes(); renderTopbar(); } }, "Bitti"));
     } else if (isFrosted()) {
       banner.hidden = false;
       banner.replaceChildren(svgIcon("hand", 16), h("span", {}, "Buzlu kalem: yazının üstüne çek"));
@@ -4786,7 +5015,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       currentIndex: () => selectedIndex(),
       pageSize: (i) => pages()[i].size,
       renderPage: (i, scale, opts) => { flushInk(); return renderPageCanvas(pages()[i], scale, opts); },
-      pageLinks: (i) => baglantiAlanlari(pages()[i]),
+      pageLinks: (i) => disaBaglantiAlanlari(pages()[i]),
       kagit: () => store.settings.yazdirmaKagidi || "A4",
       setKagit: (v) => store.setSetting("yazdirmaKagidi", v),
       ortuler: () => !!store.settings.disaOrtuler,
@@ -4916,6 +5145,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       window.removeEventListener("keydown", onKey);
       document.removeEventListener("keydown", odakTusu);
       document.removeEventListener("selectionchange", onSecimDegisti);
+      isaretCubugu.kaldir();
       clearInterval(oynatici.zamanlayici);
       oynatici.audio.pause();
       clearTimeout(secimZamanlayici);

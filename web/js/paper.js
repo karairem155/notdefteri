@@ -581,15 +581,64 @@ export async function pdfIcindekiler(assetId) {
   const liste = [];
   const gez = async (dugumler, derinlik) => {
     for (const d of dugumler) {
-      let index = null;
-      try {
-        const hedef = typeof d.dest === "string" ? await doc.getDestination(d.dest) : d.dest;
-        if (hedef && hedef[0]) index = typeof hedef[0] === "number" ? hedef[0] : await doc.getPageIndex(hedef[0]);
-      } catch (_) { /* çözülemeyen hedef */ }
+      const index = await hedefSirasi(doc, d.dest);
       if (index != null && d.title) liste.push({ baslik: d.title.trim(), derinlik, index });
       if (d.items && d.items.length && derinlik < 3) await gez(d.items, derinlik + 1);
     }
   };
   await gez(agac, 0);
   return liste;
+}
+
+/** PDF hedefi (ad ya da [sayfa, /XYZ ...] dizisi) → PDF sayfa sırası (0'dan); çözülemezse null. */
+async function hedefSirasi(doc, dest) {
+  if (dest == null) return null;
+  try {
+    const hedef = typeof dest === "string" ? await doc.getDestination(dest) : dest;
+    if (!hedef || hedef[0] == null) return null;
+    return typeof hedef[0] === "number" ? hedef[0] : await doc.getPageIndex(hedef[0]);
+  } catch (_) { return null; }
+}
+
+// ---------- PDF içi bağlantılar ve form alanları (getAnnotations) ----------
+
+const pdfNotlar = new Map();   // "asset#index@genişlik" -> { baglar, alanlar }
+
+/**
+ * PDF sayfasının bağlantıları ve form alanları, sayfa koordinatında (pdfTextItems ile aynı ölçek).
+ * baglar:  [{ x, y, w, h, url }] dış adres, [{ ..., pdfSayfa }] PDF içi sayfa (0'dan), [{ ..., eylem }] NextPage vb.
+ * alanlar: [{ x, y, w, h, ad, tur: "metin"|"kutu"|"secim"|"liste", deger, secenekler, cokSatir, salt, disa }]
+ * Etsy planlayıcıları: sekmeler ve takvim günleri PDF içi (GoTo / adlı hedef) bağlantılar.
+ */
+export async function pdfNotlari(reference, pageSize) {
+  const key = `${reference.asset}#${reference.index}@${Math.round(pageSize.w)}`;
+  if (pdfNotlar.has(key)) return pdfNotlar.get(key);
+  const sonuc = { baglar: [], alanlar: [] };
+  const doc = await pdfDocument(reference.asset);
+  if (!doc || reference.index + 1 > doc.numPages) return sonuc;
+  const page = await doc.getPage(reference.index + 1);
+  const viewport = page.getViewport({ scale: pageSize.w / page.getViewport({ scale: 1 }).width });
+  const notlar = await page.getAnnotations({ intent: "display" }).catch(() => []);
+  for (const a of notlar || []) {
+    if (!a || !a.rect) continue;
+    const [x1, y1, x2, y2] = viewport.convertToViewportRectangle(a.rect);
+    const alan = { x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1) };
+    if (alan.w < 2 || alan.h < 2) continue;
+    if (a.subtype === "Link") {
+      if (a.url || a.unsafeUrl) sonuc.baglar.push({ ...alan, url: String(a.url || a.unsafeUrl) });
+      else if (a.dest != null) { const i = await hedefSirasi(doc, a.dest); if (i != null) sonuc.baglar.push({ ...alan, pdfSayfa: i }); }
+      else if (a.action) sonuc.baglar.push({ ...alan, eylem: String(a.action) });
+    } else if (a.subtype === "Widget" && a.fieldName && !a.hidden) {
+      const tur = a.fieldType === "Tx" ? "metin"
+        : a.fieldType === "Btn" && (a.checkBox || a.radioButton) ? "kutu"
+        : a.fieldType === "Ch" ? (a.combo ? "secim" : "liste") : null;
+      if (!tur) continue;
+      sonuc.alanlar.push({ ...alan, ad: a.fieldName, tur, radyo: !!a.radioButton, disa: a.buttonValue || a.exportValue || null,
+        deger: a.fieldValue == null ? "" : a.fieldValue,
+        secenekler: Array.isArray(a.options) ? a.options.map((o) => String(o.displayValue != null ? o.displayValue : o.exportValue)) : [],
+        cokSatir: !!a.multiLine, salt: !!a.readOnly, enFazla: a.maxLen || 0 });
+    }
+  }
+  pdfNotlar.set(key, sonuc);
+  return sonuc;
 }

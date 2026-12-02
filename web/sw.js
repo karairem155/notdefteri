@@ -9,6 +9,8 @@ const SHELL = [
   "./css/marka.css",
   "./css/apple.css",
   "./css/koyu.css",
+  "./css/pdf.css",
+  "./js/pdfbag.js",
   "./fonts/playpen-sans-latin.woff2",
   "./fonts/playpen-sans-latin-ext.woff2",
   "./fonts/patrick-hand-latin.woff2",
