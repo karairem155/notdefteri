@@ -824,6 +824,9 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       bolme ? { title: "Geri Al", icon: "undoTool", disabled: !geriYapilabilir(false), onSelect: () => geriIleri(false) } : null,
       bolme ? { title: "İleri Al", icon: "redoTool", disabled: !geriYapilabilir(true), onSelect: () => geriIleri(true) } : null,
       { bolum: "Defter" },
+      // Yeni modüller (P8): içindekiler paneli ve bilgi kartları kendi dosyalarında.
+      { title: "İçindekiler", icon: "list", onSelect: () => { flushInk(); import("./icindekiler.js").then((m) => m.icindekilerAc({ notebook: nb(), sekmeTurleri: sekmeTurleri(), mevcutSayfa: selectedPageId, onJump: (id) => { if (id !== selectedPageId || kaydirmaModu()) selectPage(id); } })); } },
+      { title: "Bilgi Kartları", icon: "note", onSelect: () => { flushInk(); import("./kartlar.js").then((m) => m.kartlarAc({ notebook: nb(), mevcutSayfa: selectedPageId, onJump: (id) => { if (id !== selectedPageId || kaydirmaModu()) selectPage(id); } })); } },
       { title: "Yazdır…", icon: "printer", onSelect: () => openExportPanel({ yazdir: true }) },
       { title: "Yedekle", icon: "export", onSelect: () => import("./backup.js").then((m) => m.exportBackup()) },
       { title: "Ayarlar", icon: "gear", onSelect: () => { flushInk(); navigate("#/settings"); } },
@@ -4879,6 +4882,8 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
   sonSayfaYaz(notebookId, selectedPageId);
   renderDefterSekmeleri();
   renderStage();
+  // İlk kullanım ipuçları (ipucu.js): ekran DOM'dan çıkınca kendiliğinden durur.
+  import("./ipucu.js").then((m) => m.ipuclariniBaslat(screen)).catch(() => {});
   renderBench();
   applyModes();
   // Çalışma zamanlayıcısı sürüyorsa hapı geri koy (defterden çıkıp girince kaybolmasın).
