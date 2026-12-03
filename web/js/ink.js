@@ -1274,7 +1274,9 @@ export function sayfaAnligi(page) {
   return {
     strokes: (page.strokes || []).slice(),
     objects: structuredClone(page.objects || []),
-    covers: structuredClone(page.covers || [])
+    covers: structuredClone(page.covers || []),
+    // Sayfa yorumları (yorumlar.js): Geri Al yorum eklemeyi / silmeyi / taşımayı da geri alsın.
+    yorumlar: structuredClone(page.yorumlar || [])
   };
 }
 
@@ -1289,6 +1291,11 @@ export function anligiYukle(page, anlik) {
   let degisti = false;
   if (anlik.objects && JSON.stringify(page.objects || []) !== JSON.stringify(anlik.objects)) { page.objects = anlik.objects; degisti = true; }
   if (anlik.covers && JSON.stringify(page.covers || []) !== JSON.stringify(anlik.covers)) { page.covers = anlik.covers; degisti = true; }
+  // Yorumu olmayan adım (eski adım ya da boş liste) eski sayfa biçimine döner: alan kalkar.
+  if (anlik.yorumlar && JSON.stringify(page.yorumlar || []) !== JSON.stringify(anlik.yorumlar)) {
+    if (anlik.yorumlar.length) page.yorumlar = anlik.yorumlar; else delete page.yorumlar;
+    degisti = true;
+  }
   return degisti;
 }
 
