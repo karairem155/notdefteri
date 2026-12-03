@@ -1432,8 +1432,7 @@ function tracePath(ctx, pts) {
 // "ozel:<dosya>" ise kullanıcının içe aktardığı görsel fırça olarak basılıyor.
 export const DESENLER = [["kalp", "Kalp"], ["yildiz", "Yıldız"], ["damla", "Damla"], ["nokta", "Nokta"], ["cicek", "Çiçek"], ["yaprak", "Yaprak"]];
 
-function desenYolu(ad) {
-  const p = new Path2D();
+function desenYolu(ad, p = new Path2D()) {
   if (ad === "kalp") { p.moveTo(0, 0.35); p.bezierCurveTo(-0.9, -0.25, -0.45, -0.95, 0, -0.45); p.bezierCurveTo(0.45, -0.95, 0.9, -0.25, 0, 0.35); }
   else if (ad === "yildiz") { for (let i = 0; i < 10; i++) { const r = i % 2 ? 0.42 : 1, a = -Math.PI / 2 + (i * Math.PI) / 5; i ? p.lineTo(Math.cos(a) * r, Math.sin(a) * r) : p.moveTo(Math.cos(a) * r, Math.sin(a) * r); } p.closePath(); }
   else if (ad === "damla") { p.moveTo(0, -1); p.bezierCurveTo(0.35, -0.45, 0.7, 0, 0.7, 0.3); p.arc(0, 0.3, 0.7, 0, Math.PI); p.bezierCurveTo(-0.7, 0, -0.35, -0.45, 0, -1); }
@@ -1497,8 +1496,9 @@ function desenCiz(ctx, stroke) {
   const hamOzel = ad.startsWith("ozel:") ? ozelFirca(ad.slice(5)) : null;
   if (ad.startsWith("ozel:") && !hamOzel) return;
   const ozel = hamOzel && kayit && kayit.boyanir ? boyaliFirca(hamOzel, ad.slice(5), stroke.color || "#172A45") : hamOzel;
-  if (!ozel && !desenYollari.has(ad)) desenYollari.set(ad, desenYolu(ad));
-  const yol = ozel ? null : desenYollari.get(ad);
+  // Vektör dışa aktarmada (kayıt tuvali) şekil her basışta doğrudan ctx'e yol olarak çizilir.
+  if (!ozel && !vektorKipi && !desenYollari.has(ad)) desenYollari.set(ad, desenYolu(ad));
+  const yol = ozel || vektorKipi ? null : desenYollari.get(ad);
   const donsun = ad === "damla" || ad === "yaprak";
   ctx.save();
   ctx.globalAlpha = (stroke.alpha != null ? stroke.alpha : 1) * (kayit && kayit.opaklik ? Math.max(0.05, Math.min(1, kayit.opaklik)) : 1);
@@ -1513,7 +1513,8 @@ function desenCiz(ctx, stroke) {
       ctx.drawImage(ozel, (-ozel.width * k) / 2, (-ozel.height * k) / 2, ozel.width * k, ozel.height * k);
     } else {
       ctx.scale(boy, boy);
-      ctx.fill(yol);
+      if (yol) ctx.fill(yol);
+      else { ctx.beginPath(); desenYolu(ad, ctx); ctx.fill(); }
     }
     ctx.restore();
   };
@@ -1745,7 +1746,25 @@ function zarfiYolaEkle(yol, z) {
 // dizi üretir); canlı çizgide dizi yalnız sona eklenerek büyür. İmza (uç, kalınlık, açı…) ya da
 // nokta sayısı/son nokta değişince yol yeniden kurulur.
 const yolOnbellegi = new WeakMap();
-const path2dVar = () => typeof Path2D !== "undefined";
+// Vektör dışa aktarma (vektor-pdf.js kayıt tuvali) Path2D'yi okuyamaz: o sırada yollar doğrudan ctx'e çizilir
+// ve önbelleğe dokunulmaz (drawStrokeVektor eşzamanlı; arada başka çizim araya giremez).
+let vektorKipi = false;
+const path2dVar = () => !vektorKipi && typeof Path2D !== "undefined";
+
+/** Çizgiyi Path2D kullanmadan çizer: kayıt tuvali (vektör PDF / SVG) her yolu komut komut alır. */
+export function drawStrokeVektor(ctx, stroke) {
+  vektorKipi = true;
+  try { drawStroke(ctx, stroke); } finally { vektorKipi = false; }
+}
+
+/** Dışa aktarmadan önce: çizgilerde kullanılan özel (içe aktarılan) fırça görselleri yüklensin. */
+export async function ozelFircalariYukle(strokes) {
+  const idler = new Set();
+  for (const s of strokes || []) if (s.tool === "desen" && String(s.desen || "").startsWith("ozel:")) idler.add(s.desen.slice(5));
+  for (const id of idler) {
+    for (let i = 0; i < 40 && !ozelFirca(id); i++) await new Promise((r) => setTimeout(r, 50));
+  }
+}
 
 /** Bütün çizgiye bağlı yol: imza, nokta sayısı ve son nokta aynıysa önbellekten. */
 function onbellekliYol(stroke, tur, imza, uret) {

@@ -7,6 +7,7 @@ import { katla } from "./arama.js";
 import { surumler, surumVerisi } from "./surum.js";
 import { folderElement, folderStyle, setFolderStyle, FOLDER_MATERIALS, FOLDER_COLORS, ustKlasor, altKlasorler, altindaMi, klasorAgaci, klasorIcerigi, icerikYazisi, klasorEkle, klasorTasi, klasorAdiniDegistir, klasorSil, klasorKapaklari } from "./folders.js";
 import { exportBackup, importBackup } from "./backup.js";
+import { iceAktarPenceresi } from "./ice-aktar.js";
 import { shrinkImage } from "./addpage.js";
 import { pdfPageSizes } from "./paper.js";
 import { navigate, adresYaz } from "./app.js";
@@ -1266,6 +1267,7 @@ export function renderLibrary(root) {
       { title: "Hızlı Not", icon: "edit", onSelect: () => hizliNot() },
       { title: "Yeni Defter", icon: "page", onSelect: createNotebook },
       { title: "PDF'ten Defter", icon: "pdf", onSelect: createFromPDF },
+      { title: "Dosyadan İçe Aktar", icon: "download", onSelect: () => iceAktarPenceresi({ klasor: currentFolder, ac: (id) => navigate(`#/n/${id}`) }) },
       { title: currentFolder ? "Yeni Alt Klasör" : "Yeni Klasör", icon: "folder", onSelect: () => yeniKlasorSor(currentFolder) }
     ]);
   }

@@ -198,6 +198,7 @@ const DEFAULT_SETTINGS = {
   paletteSeeded: false,      // alt bar paleti favori kalem renkleriyle bir kez dolduruldu mu
   yazdirmaKagidi: "A4",      // yazdırma kâğıdı
   disaOrtuler: false,        // dışa aktarma/yazdırmada ezber örtüleri de basılsın mı
+  disaPdfTuru: "vektor",     // Dışa Aktar > PDF: "vektor" (çizgiler yol olarak) | "goruntu" (sayfa başına resim)
   gorunum: "acik",           // arayüz: "acik" | "koyu" | "sistem" (prefers-color-scheme)
   koyuSayfa: false,          // koyu görünümde açık kâğıtlar koyu, koyu mürekkep açık gösterilsin (yalnız ekranda)
   benchCollapsed: false,     // alt tezgahın kalem sırası gizli mi
