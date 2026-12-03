@@ -1,0 +1,75 @@
+/* ===== Ses (3 Ara 2026, ses.js) =====
+   Oynatıcıya yazı/paylaş düğmeleri, kaydın yazısı listesi, kayıtta canlı yazı kartı, Sesli Oku çubuğu.
+   Yüzeyler Apple panel değişkenleriyle (--p-zemin, --p-kart, --a-yazi…): koyu görünümde koyu.css
+   bu değişkenleri koyuya çeviriyor, ayrıca kural gerekmiyor. */
+
+/* Oynatıcı çubuğu: ek düğmeler (kapat düğmesiyle aynı dil) */
+.ses-cubuk { width: min(500px, calc(100% - 32px)); }
+.ses-cubuk-ek { flex: none; width: 30px; height: 30px; border-radius: 50%; border: 0; background: rgba(255, 255, 255, 0.14); color: inherit;
+  display: grid; place-items: center; cursor: pointer; }
+.ses-cubuk-ek[hidden] { display: none; }
+.ses-cubuk-ek[aria-pressed="true"] { background: #fff; color: #172a45; }
+html[data-cubuk-acik] .ses-cubuk-ek { background: rgba(23, 42, 69, 0.1); }
+html[data-cubuk-acik] .ses-cubuk-ek[aria-pressed="true"] { background: var(--murekkep, #172a45); color: #fff; }
+/* Koyu görünüm: açık renkli çubuk (kâğıt) üstünde açık yazı okunmuyordu; çubuk koyu yüzeye döner. */
+html[data-koyu][data-logo] .ses-cubuk { background: rgba(44, 44, 46, 0.94); color: var(--k-yazi, #f5f5f7); box-shadow: var(--k-golge);
+  -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); }
+html[data-koyu][data-logo] .ses-cubuk .ses-kapat, html[data-koyu][data-logo] .ses-cubuk .ses-hiz-cubuk, html[data-koyu][data-logo] .ses-cubuk .ses-cubuk-ek { background: rgba(118, 118, 128, 0.3); color: inherit; }
+html[data-koyu][data-logo] .ses-cubuk .ses-cubuk-ek[aria-pressed="true"] { background: var(--k-yazi, #f5f5f7); color: #000; }
+
+/* Kaydın yazısı: oynatıcının hemen üstünde, kaydırılabilir liste */
+.ses-yazi { position: absolute; left: 50%; transform: translateX(-50%); z-index: 30;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 140px + 62px); width: min(500px, calc(100% - 32px));
+  display: flex; flex-direction: column; max-height: min(42vh, 360px); overflow: hidden; border-radius: 18px;
+  background: var(--p-zemin, rgba(242, 242, 247, 0.92)); color: var(--a-yazi, #1d1d1f);
+  -webkit-backdrop-filter: blur(24px) saturate(1.6); backdrop-filter: blur(24px) saturate(1.6); box-shadow: var(--p-golge, 0 18px 44px rgba(0, 0, 0, 0.22)); }
+.screen.odak .ses-yazi { bottom: calc(env(safe-area-inset-bottom, 0px) + 24px + 62px); }
+.ses-yazi-baslik { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 12px 16px 8px;
+  font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
+.ses-yazi-baslik span { font-size: 12.5px; font-weight: 500; color: var(--p-ikincil, rgba(60, 60, 67, 0.62)); }
+.ses-yazi-govde { overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 0 8px 8px; position: relative; }
+.ses-yazi-satir { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 9px 10px; border: 0; border-radius: 12px;
+  background: transparent; color: inherit; text-align: left; font: inherit; cursor: pointer; }
+.ses-yazi-satir:active { background: var(--p-dolgu, rgba(118, 118, 128, 0.12)); }
+.ses-yazi-satir.etkin { background: var(--p-kart, #fff); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08); }
+.ses-yazi-an { flex: none; min-width: 38px; padding-top: 1px; font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums;
+  color: var(--p-ikincil, rgba(60, 60, 67, 0.62)); }
+.ses-yazi-satir.etkin .ses-yazi-an { color: #e5484d; }
+.ses-yazi-metin { flex: 1; min-width: 0; font-size: 15px; line-height: 1.4; }
+
+/* Kayıtta canlı yazı: kayıt sürerken ekranın altında, kalem kutusunun üstünde */
+.ses-canli { position: absolute; left: 50%; transform: translateX(-50%); z-index: 30;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 140px); width: min(500px, calc(100% - 32px));
+  padding: 12px 16px 14px; border-radius: 18px;
+  background: var(--p-zemin, rgba(242, 242, 247, 0.92)); color: var(--a-yazi, #1d1d1f);
+  -webkit-backdrop-filter: blur(24px) saturate(1.6); backdrop-filter: blur(24px) saturate(1.6); box-shadow: var(--p-golge, 0 18px 44px rgba(0, 0, 0, 0.22)); }
+.screen.odak .ses-canli { bottom: calc(env(safe-area-inset-bottom, 0px) + 24px); }
+.ses-canli-ust { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.ses-canli-ust b { font-weight: 600; }
+.ses-canli-nokta { width: 9px; height: 9px; border-radius: 50%; background: #e5484d; animation: ses-canli-nabiz 1.2s ease-in-out infinite; }
+.ses-canli-sure { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 600; color: var(--p-ikincil, rgba(60, 60, 67, 0.62)); }
+.ses-canli-metin { margin-top: 6px; font-size: 16px; line-height: 1.4; max-height: 2.8em; overflow: hidden;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.ses-canli-metin.bos { color: var(--p-ikincil, rgba(60, 60, 67, 0.62)); }
+@keyframes ses-canli-nabiz { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .ses-canli-nokta { animation: none; } }
+
+/* Sesli Oku: ekranın altında küçük çubuk (editörden bağımsız, body'de) */
+.ses-okuma { position: fixed; left: 50%; transform: translateX(-50%); z-index: 60;
+  /* PDF işaretleme çubuğu ve ses oynatıcısı alttaki 140 px'te: okuma çubuğu onların üstünde durur. */
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 204px); width: min(460px, calc(100% - 32px));
+  display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 12px; border-radius: 999px;
+  background: var(--p-zemin, rgba(242, 242, 247, 0.92)); color: var(--a-yazi, #1d1d1f);
+  -webkit-backdrop-filter: blur(24px) saturate(1.6); backdrop-filter: blur(24px) saturate(1.6); box-shadow: var(--p-golge, 0 18px 44px rgba(0, 0, 0, 0.22)); }
+.ses-okuma-simge { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: #7a5af0; color: #fff; }
+.ses-okuma-metin { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+.ses-okuma-metin b { font-size: 14px; font-weight: 600; }
+.ses-okuma-durum { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--p-ikincil, rgba(60, 60, 67, 0.62)); }
+.ses-okuma-ses { flex: 0 1 auto; min-width: 0; max-width: 150px; height: 32px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px;
+  border: 0; border-radius: 999px; background: var(--p-dolgu, rgba(118, 118, 128, 0.12)); color: inherit; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
+.ses-okuma-ad { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ses-okuma-ses svg { flex: none; }
+.ses-okuma-hiz { flex: none; min-width: 46px; height: 32px; padding: 0 8px; border: 0; border-radius: 999px; background: var(--p-dolgu, rgba(118, 118, 128, 0.12));
+  color: inherit; font: inherit; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; cursor: pointer; }
+.ses-okuma-kapat { flex: none; width: 32px; height: 32px; border-radius: 50%; border: 0; background: var(--p-dolgu, rgba(118, 118, 128, 0.12)); color: inherit;
+  display: grid; place-items: center; cursor: pointer; }

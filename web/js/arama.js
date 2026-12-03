@@ -21,6 +21,21 @@ function nesneMetni(page) {
     .filter((x) => typeof x === "string" && x.trim()).join("\n")).filter(Boolean).join("\n");
 }
 
+/** Ses notlarının yazıya dökülmüş bölümleri (kayıtta canlı yazı): { sesId, t (ms), metin }. */
+export function transkriptParcalari(page) {
+  const sonuc = [];
+  for (const o of page.objects || []) {
+    if (o.kind !== "audio" || !Array.isArray(o.transkript)) continue;
+    for (const p of o.transkript) if (p && typeof p.metin === "string" && p.metin.trim()) sonuc.push({ sesId: o.id, t: Number(p.t) || 0, metin: p.metin });
+  }
+  return sonuc;
+}
+
+function anYazisi(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+}
+
 function parcaGoster(metin, katli, igne) {
   const i = katli.indexOf(igne);
   const bas = Math.max(0, i - 42);
@@ -31,19 +46,19 @@ function parcaGoster(metin, katli, igne) {
 }
 
 /**
- * @param {object} o - { notebook, sekmeTurleri, mevcutSayfa, onJump(pageId) }
+ * @param {object} o - { notebook, sekmeTurleri, mevcutSayfa, onJump(pageId), onSes(sesId, saniye) }
  */
-export function openNotebookSearch({ notebook, sekmeTurleri, mevcutSayfa, onJump }) {
+export function openNotebookSearch({ notebook, sekmeTurleri, mevcutSayfa, onJump, onSes }) {
   const sayfalar = notebook.pages;
   const giris = h("input", { type: "search", class: "ara-giris", placeholder: "Bu defterde ara: yazı, PDF metni, yer işareti", "aria-label": "Defterde ara", enterkeyhint: "search" });
   const liste = h("div", { class: "ara-liste" });
   const durum = h("div", { class: "ara-durum" });
   let iptal = { yapildi: false };
 
-  const git = (pageId) => { iptal.yapildi = true; closeModal(); onJump(pageId); };
-  const satir = (pageId, ust, alt, renk) => {
+  const git = (pageId, sonra) => { iptal.yapildi = true; closeModal(); onJump(pageId); if (sonra) setTimeout(sonra, 120); };
+  const satir = (pageId, ust, alt, renk, sonra = null) => {
     const no = sayfalar.findIndex((p) => p.id === pageId) + 1;
-    return h("button", { class: "ara-satir" + (pageId === mevcutSayfa ? " mevcut" : ""), type: "button", onTap: () => git(pageId) },
+    return h("button", { class: "ara-satir" + (pageId === mevcutSayfa ? " mevcut" : ""), type: "button", onTap: () => git(pageId, sonra) },
       renk ? h("span", { class: "ara-sekme", style: { "--renk": renk } }) : h("span", { class: "ara-no" }, String(no)),
       h("span", { class: "ara-metin" }, ust, alt ? h("span", { class: "ara-alt" }, alt) : null));
   };
@@ -79,7 +94,7 @@ export function openNotebookSearch({ notebook, sekmeTurleri, mevcutSayfa, onJump
     }
     if (giris.value.trim()) return;
     if (!liste.querySelector(".ara-bolum")) {
-      liste.replaceChildren(h("div", { class: "ara-bos" }, "Yazı kutularında, yapılacaklarda ve PDF metninde arayabilirsin. Sayfaya yer işareti takınca burada da listelenir."));
+      liste.replaceChildren(h("div", { class: "ara-bos" }, "Yazı kutularında, yapılacaklarda, ses kayıtlarının yazısında ve PDF metninde arayabilirsin. Sayfaya yer işareti takınca burada da listelenir."));
     }
     // İçindekiler paneli: sayfaya başlık verme ve bütün liste orada.
     liste.append(h("button", { class: "ara-satir ara-icindekiler", type: "button", onTap: () => {
@@ -111,6 +126,13 @@ export function openNotebookSearch({ notebook, sekmeTurleri, mevcutSayfa, onJump
       if (p.sekme) { const t = sekmeTurleri[(p.sekme.tur | 0)]; const ad = p.sekme.ad || (t && t.ad); if (ad) ekle(p, ad, "Yer işareti"); }
       const nm = nesneMetni(p);
       if (nm) ekle(p, nm, "Yazı");
+      // Ses kaydının yazısı: her eşleşen bölüm ayrı satır; dokununca sayfaya gidip o andan çalar.
+      for (const tp of transkriptParcalari(p)) {
+        const katli = katla(tp.metin);
+        if (!katli.includes(igne)) continue;
+        bulunan++;
+        sonuclar.append(satir(p.id, parcaGoster(tp.metin, katli, igne), "Ses kaydı · " + anYazisi(tp.t), null, onSes ? () => onSes(tp.sesId, tp.t / 1000) : null));
+      }
     }
     // 2) PDF metni: sayfa sayfa, arada ekranı bırakarak
     const pdfSayfalar = sayfalar.filter((p) => p.pdf);

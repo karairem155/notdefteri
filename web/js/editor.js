@@ -21,6 +21,7 @@ import { openNotebookSearch } from "./arama.js";
 import { navigate, adresYaz } from "./app.js";
 import { kilitAcikMi, kilitAc } from "./kilit.js";
 import { koyuKagit } from "./gorunum.js";
+import { sesKur, tanimaVar } from "./ses.js";
 import { tabloOlustur, tabloDuzelt, tabloIzgarasi, izgaraOlcule, hucreBul, satirEkle, satirSil, sutunEkle, sutunSil, satiriUzat, sonrakiHucre, satirSayisi, sutunSayisi, satirYuksekligi } from "./tablo.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -295,9 +296,19 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
   let geriYuklemeNesli = 0;
   // Önceki/sonraki sayfa düğmesi: çevirme animasyonu sürerken gelen ikinci basışın hedefi.
   let bekleyenHedef = null;
-  // Sesle eşli not oynatıcısı (aşağıda "sesle eşli not" bölümü); mürekkep çizimi erken eriştiği için burada.
-  const oynatici = { audio: new Audio(), id: null, zamanlayici: 0, cubuk: null };
-  oynatici.audio.preload = "auto";
+  // Sesle eşli not oynatıcısı (ses.js; aşağıda "sesle eşli not" bölümü); mürekkep çizimi erken eriştiği için burada.
+  // Bağlam tembel: sahne ve işlevler çağrıldıkları anda okunuyor.
+  const ses = sesKur({
+    store, notebookId, inks, yaziTipi: VARSAYILAN_YAZI_TIPI,
+    nb: () => nb(), stage: () => stage, editorBody: () => editorBody, selectedPage: () => selectedPage(),
+    centeredRect: (p, w, hh) => centeredRect(p, w, hh), maxZ: (p) => maxZ(p), formatDuration: (sn) => formatDuration(sn),
+    nesneAdimi: (id) => nesneAdimi(id), adimiGeriCek: (id, adim) => adimiGeriCek(id, adim), touchPage: (p) => touchPage(p),
+    renderStage: () => renderStage(), renderBench: () => renderBench(), renderBanner: () => renderBanner(),
+    addText: (todo) => addText(todo), yaziRengi: () => (isInking() ? tool.color : "#1C1C1E"),
+    kayit: () => recording, kayitAyarla: (rec) => { recording = rec; },
+    dinleyici: () => dinleyici, dinleyiciAyarla: (t) => { dinleyici = t; }
+  });
+  const oynatici = ses.oynatici;
   let popover = null;
   let lastPen = { ...tool };     // silgiden sonra dönülecek kalem
   let fitScale = 1;
@@ -1530,8 +1541,8 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       kursunEgim: () => store.settings.kursunEgim !== false,
       lazer: () => store.settings.lazer,
       onKaralamaSildi: (sayi) => toast(`Karalama ${sayi} çizgiyi sildi · Geri almak için ⟲`),
-      strokeEtiketi: () => (recording && recording.state === "recording" ? { ses: recording._kimlik, t: Date.now() - recording._baslangic } : null),
-      soluk: (stroke) => !!(oynatici.id && stroke.ses === oynatici.id && stroke.t > oynatici.audio.currentTime * 1000),
+      strokeEtiketi: () => ses.strokeEtiketi(),
+      soluk: (stroke) => ses.soluk(stroke),
       onSelection: (bounds) => { const kement = ink.sonKement; ink.sonKement = null; renderSelection(stack, page, bounds, kement); },
       onEraseEnd: () => { if (tool.tool === "eraser" && lastPen) { tool = { ...lastPen }; renderBench(); renderTopbar(); applyModes(); } },
       toPageCoords: (e) => toPageCoords(e, stack, page),
@@ -2802,6 +2813,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       banner.replaceChildren(h("span", {}, "Basılı tutup metni seç, sonra:"),
         h("button", { class: "btn small banner-ikincil", type: "button", onTap: () => { const t = getSelectionText(); if (!t) { toast("Önce metni seç."); return; } navigator.clipboard.writeText(t).then(() => toast("Kopyalandı")).catch(() => toast("Kopyalanamadı")); } }, "Kopyala"),
         h("button", { class: "btn small banner-ikincil", type: "button", onTap: () => { const t = getSelectionText(); if (!t) { openTranslateDialog(""); return; } ceviriGoster(t, secimKutusu()); } }, "Çevir"),
+        h("button", { class: "btn small banner-ikincil", type: "button", onTap: () => { const t = getSelectionText(); if (!t) { toast("Önce metni seç."); return; } ses.sesliOku(t); } }, "Sesli Oku"),
         h("button", { class: "btn small primary", type: "button", onTap: () => { textSelectMode = false; isaretCubugu.gizle(); applyModes(); renderTopbar(); } }, "Bitti"));
     } else if (isFrosted()) {
       banner.hidden = false;
@@ -3132,6 +3144,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
               : null,
             font: object.kind === "text" ? () => textStyleMenu(object, page) : null,
             translate: object.kind === "text" ? () => openTranslate(object.text, stack.querySelector(`[data-id="${object.id}"]`)?.getBoundingClientRect() || null) : null,
+            oku: object.kind === "text" ? () => ses.sesliOku(object.text) : null,
             rotate: () => { nesneAdimi(page.id); store.updatePage(notebookId, page.id, (p) => { const o = p.objects.find((x) => x.id === object.id); if (o) o.rotation = (o.rotation + 90) % 360; }); },
             duplicate: () => { clipboard.objects = [structuredClone(object)]; clipboard.strokes = []; toast("Kopyalandı: sayfada parmağını basılı tut, Yapıştır çıkar"); renderBench(); },
             front: () => { nesneAdimi(page.id); store.updatePage(notebookId, page.id, (p) => { const o = p.objects.find((x) => x.id === object.id); if (o) o.z = maxZ(p) + 1; }); },
@@ -3408,6 +3421,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       actions.spread && btn("İki sayfayı kapla", "books", actions.spread), actions.spread && h("div", { class: "sep" }),
       actions.font && btn("Yazı tipi", "note", actions.font), actions.font && h("div", { class: "sep" }),
       actions.translate && btn("Çevir", "share", actions.translate), actions.translate && h("div", { class: "sep" }),
+      actions.oku && btn("Sesli Oku", "wave", actions.oku, "", false), actions.oku && h("div", { class: "sep" }),
       btn("Döndür", "rotate", actions.rotate), h("div", { class: "sep" }),
       btn("Kopyala", "copy", actions.duplicate), h("div", { class: "sep" }),
       btn("Öne al", "front", actions.front), h("div", { class: "sep" }),
@@ -3652,7 +3666,11 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       addTable: () => { closePopover(); tabloEkleSecici(); },
       openTranslate: () => { closePopover(); openTranslateDialog(getSelectionText()); },
       isRecording: () => !!recording,
-      toggleAudio: () => { closePopover(); toggleAudioNote(); }
+      toggleAudio: () => { closePopover(); toggleAudioNote(); },
+      sesDosyasi: () => { closePopover(); ses.sesDosyasiEkle(); },
+      tanimaVar: () => tanimaVar(),
+      transkriptAcik: () => !!store.settings.sesTranskript,
+      transkriptAyarla: (on) => store.setSetting("sesTranskript", !!on)
     }), "text");
     renderBench();
   }
@@ -3979,69 +3997,8 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     tabloYaz(tablo.nesne.id, tablo.sayfa.id, tablo.r, tablo.c);
   }, true);
 
-  /**
-   * Sesle yaz: konuştukça yeni bir yazı kutusuna yazılıyor (Safari'nin konuşma tanıması, Türkçe).
-   * Desteklenmiyorsa klavyedeki mikrofon düğmesine yönlendiriyor.
-   */
-  function sesleYaz() {
-    const Tanima = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (dinleyici) { dinleyici.stop(); return; }
-    if (!Tanima) {
-      toast("Bu cihazda doğrudan dikte yok: yazı kutusu açtım, klavyedeki mikrofon düğmesiyle konuşabilirsin");
-      addText(false);
-      return;
-    }
-    const page = selectedPage();
-    const object = { id: uid(), kind: "text", todo: false, text: "", font: VARSAYILAN_YAZI_TIPI, size: 24, color: isInking() ? tool.color : "#1C1C1E", rect: centeredRect(page, 320, 120), rotation: 0, z: maxZ(page) + 1 };
-    // Dikte oturumu tek geri-al adımı: kutunun eklenmesi; ara sonuçlar adım değil.
-    const adim = nesneAdimi(page.id);
-    store.updatePage(notebookId, page.id, (p) => { p.objects.push(object); });
-    renderStage();
-    const tanima = new Tanima();
-    tanima.lang = "tr-TR";
-    tanima.continuous = true;
-    tanima.interimResults = true;
-    let kesin = "";
-    const yaz = (metin) => {
-      store.updatePage(notebookId, page.id, (p) => { const o = p.objects.find((x) => x.id === object.id); if (o) o.text = metin; });
-      object.text = metin;
-      touchPage(page);
-      renderStage();
-    };
-    tanima.onresult = (e) => {
-      let gecici = "";
-      for (let i = e.resultIndex; i < e.results.length; i++) {
-        const parca = e.results[i][0].transcript;
-        if (e.results[i].isFinal) kesin += (kesin && !kesin.endsWith(" ") ? " " : "") + parca.trim();
-        else gecici += parca;
-      }
-      yaz((kesin + (gecici ? " " + gecici : "")).trim());
-    };
-    const bitir = () => {
-      dinleyici = null;
-      renderBanner();
-      renderBench();
-      if (!object.text.trim()) {
-        // Boş kutu kalkıyor; adım hâlâ en üstteyse o da gider (yoksa Geri Al hiçbir şey yapmayan bir adım bulurdu).
-        store.updatePage(notebookId, page.id, (p) => { p.objects = p.objects.filter((x) => x.id !== object.id); });
-        adimiGeriCek(page.id, adim);
-        renderStage();
-        toast("Ses duyulmadı");
-      }
-    };
-    tanima.onend = bitir;
-    tanima.onerror = (e) => { toast(e.error === "not-allowed" ? "Mikrofon izni verilmedi" : "Dikte durdu: " + e.error); };
-    try { tanima.start(); } catch (e) {
-      store.updatePage(notebookId, page.id, (p) => { p.objects = p.objects.filter((x) => x.id !== object.id); });
-      adimiGeriCek(page.id, adim);
-      renderStage();
-      toast("Dikte başlatılamadı");
-      return;
-    }
-    dinleyici = tanima;
-    renderBanner();
-    renderBench();
-  }
+  /** Sesle yaz (ses.js): konuştukça yeni bir yazı kutusuna yazılıyor. */
+  function sesleYaz() { ses.sesleYaz(); }
 
   function addText(todo = false) {
     const page = selectedPage();
@@ -4597,87 +4554,16 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
   // ilerledikçe koyulaşıyor; böylece "o sırada ne yazmışım" görülüyor. Kayıt
   // sırasında yazılmış bir çizgiye parmakla dokununca ses o andan çalıyor.
 
-  function sesNesnesi(id) {
-    for (const p of nb().pages) { const o = (p.objects || []).find((x) => x.id === id && x.kind === "audio"); if (o) return o; }
-    return null;
-  }
-
-  function inkleriCiz() { for (const ink of inks.values()) ink.redraw(); }
+  // Kayıt, oynatıcı, hız ve Sesle yaz ses.js'te (sesKur); burada editörün kullandığı ince bağlar.
+  function sesNesnesi(id) { return ses.sesNesnesi(id); }
+  function inkleriCiz() { ses.inkleriCiz(); }
   desenYenilemeBagla(inkleriCiz);
-
-  // Oynatma hızı: 0,5× / 1× / 1,5× / 2×, dokundukça döner; son seçilen ayarda (sesHizi) hatırlanır.
-  const HIZLAR = [0.5, 1, 1.5, 2];
-  function sesHizi() { const v = Number(store.settings.sesHizi); return HIZLAR.includes(v) ? v : 1; }
-  function hizYazisi(v) { return String(v).replace(".", ",") + "×"; }
-  function hiziUygula() {
-    const v = sesHizi();
-    oynatici.audio.defaultPlaybackRate = v;
-    oynatici.audio.playbackRate = v;
-    for (const el of stage.querySelectorAll(".ses-hiz")) el.textContent = hizYazisi(v);
-    if (oynatici.cubuk) oynatici.cubuk._ogeler.hiz.textContent = hizYazisi(v);
-  }
-  function sesHiziDegistir() {
-    store.setSetting("sesHizi", HIZLAR[(HIZLAR.indexOf(sesHizi()) + 1) % HIZLAR.length]);
-    hiziUygula();
-  }
-  try { oynatici.audio.preservesPitch = true; } catch (_) { /* eski tarayıcı */ }
-  hiziUygula();
-
-  async function sesiCal(id, saniye = 0) {
-    const nesne = sesNesnesi(id);
-    if (!nesne) { toast("Bu çizginin ses kaydı silinmiş"); return; }
-    if (oynatici.id !== id) {
-      const url = await store.assetURL(nesne.asset);
-      if (!url) { toast("Ses dosyası bulunamadı"); return; }
-      oynatici.audio.src = url;
-      oynatici.id = id;
-    }
-    const baslat = () => {
-      try { oynatici.audio.currentTime = Math.max(0, saniye); } catch (_) { /* meta gelmediyse baştan */ }
-      hiziUygula();   // yeni kaynak yüklenince hız 1'e dönüyor
-      oynatici.audio.play().catch(() => toast("Ses çalınamadı"));
-    };
-    if (oynatici.audio.readyState >= 1) baslat(); else oynatici.audio.addEventListener("loadedmetadata", baslat, { once: true });
-    oynaticiCubugu();
-  }
-
-  function sesiKapat() {
-    oynatici.audio.pause();
-    oynatici.id = null;
-    clearInterval(oynatici.zamanlayici);
-    if (oynatici.cubuk) { oynatici.cubuk.remove(); oynatici.cubuk = null; }
-    stage.querySelectorAll(".placed.audio.playing").forEach((el) => el.classList.remove("playing"));
-    inkleriCiz();
-  }
-
-  function oynaticiCubugu() {
-    const a = oynatici.audio;
-    if (!oynatici.cubuk) {
-      const dugme = h("button", { class: "ses-cal", type: "button", "aria-label": "Çal / durdur", onTap: () => { if (a.paused) a.play().catch(() => {}); else a.pause(); } }, svgIcon("play", 18));
-      const sure = h("span", { class: "ses-sure" }, "0:00");
-      const cizgi = h("input", { type: "range", class: "ses-cizgi", min: "0", max: "1000", value: "0", "aria-label": "Kayıtta ilerle" });
-      cizgi.addEventListener("input", () => { if (a.duration && isFinite(a.duration)) a.currentTime = (cizgi.value / 1000) * a.duration; inkleriCiz(); });
-      const kapat = h("button", { class: "ses-kapat", type: "button", "aria-label": "Oynatıcıyı kapat", onTap: sesiKapat }, svgIcon("close", 16));
-      const hiz = h("button", { class: "ses-hiz-cubuk", type: "button", "aria-label": "Oynatma hızı (dokununca değişir)", onTap: sesHiziDegistir }, hizYazisi(sesHizi()));
-      oynatici.cubuk = h("div", { class: "ses-cubuk", role: "group", "aria-label": "Sesli not oynatıcısı" }, dugme, cizgi, sure, hiz, kapat);
-      oynatici.cubuk._ogeler = { dugme, sure, cizgi, hiz };
-      editorBody.append(oynatici.cubuk);
-    }
-    clearInterval(oynatici.zamanlayici);
-    const guncelle = () => {
-      if (!oynatici.cubuk) return;
-      const { dugme, sure, cizgi } = oynatici.cubuk._ogeler;
-      const toplam = isFinite(a.duration) ? a.duration : ((sesNesnesi(oynatici.id) || {}).duration || 0);
-      sure.textContent = `${formatDuration(Math.floor(a.currentTime))} / ${formatDuration(Math.round(toplam))}`;
-      if (toplam && document.activeElement !== cizgi) cizgi.value = String(Math.round((a.currentTime / toplam) * 1000));
-      dugme.classList.toggle("caliyor", !a.paused);
-      stage.querySelectorAll(".placed[data-ses]").forEach((el) => el.classList.toggle("playing", el.dataset.ses === oynatici.id && !a.paused));
-      inkleriCiz();
-    };
-    guncelle();
-    oynatici.zamanlayici = setInterval(guncelle, 200);
-  }
-  oynatici.audio.addEventListener("ended", () => { stage.querySelectorAll(".placed.audio.playing").forEach((el) => el.classList.remove("playing")); inkleriCiz(); });
+  function sesHizi() { return ses.sesHizi(); }
+  function hizYazisi(v) { return ses.hizYazisi(v); }
+  function sesHiziDegistir() { ses.sesHiziDegistir(); }
+  function sesiCal(id, saniye = 0) { return ses.sesiCal(id, saniye); }
+  function sesiKapat() { ses.sesiKapat(); }
+  ses.baslat();
 
   // Parmakla kısa dokunuş: kayıt sırasında yazılmış çizgiye denk gelirse ses o andan çalar.
   let sesDokunus = null;
@@ -4795,43 +4681,8 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
   stage.addEventListener("pointercancel", yapistirIptal, true);
   stage.addEventListener("pointerup", sesDokunusBit, true);
 
-  /** Sesli not: mikrofona dokun → kayıt; tekrar dokun → sayfaya oynatılabilir bir not düşer. */
-  async function toggleAudioNote() {
-    if (recording) { recording.stop(); return; }
-    if (!navigator.mediaDevices || !window.MediaRecorder) { toast("Bu tarayıcıda ses kaydı desteklenmiyor"); return; }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const rec = new MediaRecorder(stream);
-      const chunks = [];
-      const startedAt = Date.now();
-      // Kayıt sürerken yazılan her çizgi bu kimlik ve kaydın o anki saniyesiyle işaretleniyor.
-      rec._kimlik = uid();
-      rec._baslangic = startedAt;
-      rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
-      rec.onstop = async () => {
-        stream.getTracks().forEach((t) => t.stop());
-        recording = null;
-        renderBench();
-        const blob = new Blob(chunks, { type: rec.mimeType || "audio/webm" });
-        if (!blob.size) { toast("Kayıt boş kaldı"); return; }
-        const asset = await store.importAsset(blob, "sesli-not." + (blob.type.includes("mp4") ? "m4a" : "webm"));
-        const page = selectedPage();
-        const object = { id: rec._kimlik, kind: "audio", asset, rect: centeredRect(page, 190, 48), rotation: 0, z: maxZ(page) + 1, duration: Math.round((Date.now() - startedAt) / 1000) };
-        nesneAdimi(page.id);
-        store.updatePage(notebookId, page.id, (p) => { p.objects.push(object); });
-        touchPage(page);
-        renderStage();
-        const esli = nb().pages.some((p) => (p.strokes || []).some((st) => st.ses === object.id));
-        toast(esli ? "Sesli not eklendi: kayıt sırasında yazdığın bir çizgiye parmakla dokun, o an çalsın" : "Sesli not sayfaya eklendi");
-      };
-      rec.start();
-      recording = rec;
-      renderBench();
-      toast("Kayıt başladı; durdurmak için mikrofona tekrar dokun");
-    } catch (error) {
-      toast("Mikrofon açılamadı: " + error.message);
-    }
-  }
+  /** Sesli not (ses.js): mikrofona dokun → kayıt; tekrar dokun → sayfaya oynatılabilir bir not düşer. */
+  function toggleAudioNote() { return ses.toggleAudioNote(); }
 
   // ---------- paneller (tasarım: sol kenar kartları) ----------
 
@@ -5187,7 +5038,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
   function aramaAc() {
     flushInk();
     closePopover();
-    openNotebookSearch({ notebook: nb(), sekmeTurleri: sekmeTurleri(), mevcutSayfa: selectedPageId, onJump: (id) => { if (id !== selectedPageId || kaydirmaModu()) selectPage(id); } });
+    openNotebookSearch({ notebook: nb(), sekmeTurleri: sekmeTurleri(), mevcutSayfa: selectedPageId, onJump: (id) => { if (id !== selectedPageId || kaydirmaModu()) selectPage(id); }, onSes: (sesId, sn) => sesiCal(sesId, Math.max(0, sn - 0.3)) });
   }
 
   // Klavye kısayolları (iPad klavyesi ya da Magic Keyboard ile):
@@ -5255,13 +5106,11 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       document.removeEventListener("keydown", odakTusu);
       document.removeEventListener("selectionchange", onSecimDegisti);
       isaretCubugu.kaldir();
-      clearInterval(oynatici.zamanlayici);
-      oynatici.audio.pause();
+      ses.kapat();
       clearTimeout(secimZamanlayici);
       ceviriKartiKapat();
       document.removeEventListener("pointerdown", onOutsidePointer, true);
       closePopover();
-      if (recording) { try { recording.stop(); } catch (_) { /* yok sayılır */ } }
       flip.cancel();
       coverAnim.cancel();
       flushInk();

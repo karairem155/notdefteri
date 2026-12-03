@@ -207,7 +207,10 @@ const DEFAULT_SETTINGS = {
   openMode: "page",         // defter açılınca: "page" doğrudan sayfa (kapak tuvalde açılır), "fan" yelpaze ekranı
   frosted: { blur: 6, thickness: 28, revealOnTap: true, desen: "buzlu", bantRengi: "#F4A7C0" },   // desen: "buzlu" | "duz" | "cizgili" | "puantiye" | "kareli"
   defterSekmeleri: true,     // defter ekranında Chrome sekmesi gibi açık defterler şeridi
-  sesHizi: 1                 // sesli not oynatma hızı: 0.5, 1, 1.5, 2 (son seçilen hatırlanır)
+  sesHizi: 1,                // sesli not oynatma hızı: 0.5, 1, 1.5, 2 (son seçilen hatırlanır)
+  sesTranskript: false,      // sesli not kaydında konuşulanları canlı yazıya dök (konuşma tanıma varsa)
+  okumaHizi: 1,              // Sesli Oku hızı: 0.75, 1, 1.25, 1.5, 2
+  okumaSesi: ""              // Sesli Oku sesi (voiceURI); boşsa cihazın Türkçe sesi
 };
 
 export function uid() {
