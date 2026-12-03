@@ -21,6 +21,7 @@ import { openNotebookSearch } from "./arama.js";
 import { navigate, adresYaz } from "./app.js";
 import { kilitAcikMi, kilitAc } from "./kilit.js";
 import { koyuKagit } from "./gorunum.js";
+import { cizgiAyari } from "./sayfaislem.js";
 import { tabloOlustur, tabloDuzelt, tabloIzgarasi, izgaraOlcule, hucreBul, satirEkle, satirSil, sutunEkle, sutunSil, satiriUzat, sonrakiHucre, satirSayisi, sutunSayisi, satirYuksekligi } from "./tablo.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -132,7 +133,7 @@ function rememberOpen(notebookId, pageId) {
  */
 let cubukSayac = 0;
 /** Uç tipi → kalem çizimi. */
-export const CUBUK_TURU = { pen: "kalem", fineliner: "fineliner", dolma: "dolma", kaligrafi: "kaligrafi", firca: "firca", pencil: "kursun", highlighter: "fosforlu", desen: "desen", frosted: "buzlu" };
+export const CUBUK_TURU = { pen: "kalem", fineliner: "fineliner", dolma: "dolma", kaligrafi: "kaligrafi", firca: "firca", sulu: "sulu", yagli: "yagli", sim: "sim", pencil: "kursun", highlighter: "fosforlu", desen: "desen", frosted: "buzlu" };
 export function kalemCubugu(tur, renk = "#172A45") {
   const id = "kc" + (++cubukSayac);
   const svg = document.createElementNS(SVG_NS, "svg");
@@ -182,6 +183,22 @@ export function kalemCubugu(tur, renk = "#172A45") {
     // Fırça: metal bilezik, sivrilen kıl.
     firca: () => govde(40) + `<path d="M7 40 L9 28 H23 L25 40 Z" fill="url(#${id}m)"/>`
       + `<path d="M9 28.5 C7.4 19 13.5 13 16 3 C18.5 13 24.6 19 23 28.5 Z" fill="${renk}"/><path d="M13 26 C12.4 20 14.6 15 16 9" fill="none" stroke="rgba(255,255,255,0.3)" stroke-width="1.1" stroke-linecap="round"/>` + bant(54),
+    // Sulu boya: dolgun yuvarlak fırça, saydam ıslak kıl, ucunda koyu boya; yanında su damlası.
+    sulu: () => govde(42) + `<path d="M7 42 L8.4 30 H23.6 L25 42 Z" fill="url(#${id}m)"/>`
+      + `<path d="M8.6 30.5 C5.6 22 10.6 15 16 3.5 C21.4 15 26.4 22 23.4 30.5 Z" fill="${renk}" opacity="0.45"/>`
+      + `<path d="M12.2 20 C12.6 14 14.6 9.5 16 3.5 C17.4 9.5 19.4 14 19.8 20 C17.6 21.8 14.4 21.8 12.2 20 Z" fill="${renk}" opacity="0.85"/>`
+      + `<path d="M26.6 11 c1.5 2.1 2.1 3.3 2.1 4.2 a2.1 2.1 0 0 1 -4.2 0 c0 -0.9 0.6 -2.1 2.1 -4.2 Z" fill="${renk}" opacity="0.5"/>` + bant(56, 0.55),
+    // Yağlı boya: ahşap sap, metal bilezik, yassı doğal kıl; ucunda kalın boya.
+    yagli: () => `<rect x="5" y="40" width="22" height="70" rx="3.5" fill="#8a5a3c"/><rect x="8" y="41" width="3" height="66" rx="1.5" fill="rgba(255,255,255,0.2)"/>`
+      + `<path d="M6 41 L7 27 H25 L26 41 Z" fill="url(#${id}m)" ${cizgi}/>`
+      + `<path d="M7.6 27.5 L8.4 8.5 Q16 5.6 23.6 8.5 L24.4 27.5 Z" fill="#eadfca"/>`
+      + `<path d="M8.3 15 L8.4 8.5 Q16 5.6 23.6 8.5 L23.7 15 Q19 17.6 15 15.6 Q11 17.4 8.3 15 Z" fill="${renk}"/>`
+      + `<path d="M11.5 17 V27M14.5 16.5 V27M17.5 16.8 V27M20.5 17 V27" stroke="rgba(90,70,40,0.25)" stroke-width="0.6"/><rect x="5" y="52" width="22" height="4.5" fill="${renk}"/>`,
+    // Sim kalem: konik uç, renkli uç ve bant üstünde parıltılar, ucun yanında yıldız.
+    sim: () => govde() + `<path d="M5 38 L12.8 13 H19.2 L27 38 Z" fill="url(#${id}g)" ${cizgi}/>`
+      + `<path d="M12.8 13 L16 3.5 L19.2 13 Z" fill="${renk}"/><rect x="5.3" y="50" width="21.4" height="7" fill="${renk}"/>`
+      + `<g fill="#fff"><circle cx="9" cy="52" r="0.8"/><circle cx="14" cy="55" r="0.6"/><circle cx="18.5" cy="51.6" r="0.9"/><circle cx="23" cy="54.6" r="0.7"/><circle cx="15.6" cy="9.5" r="0.6"/></g>`
+      + `<path d="M25 4 L25.8 7.2 L29 8 L25.8 8.8 L25 12 L24.2 8.8 L21 8 L24.2 7.2 Z" fill="${renk}" opacity="0.85"/>`,
     // Desen: damga başlıklı kalem, kalp.
     desen: () => govde(40) + `<rect x="7" y="31" width="18" height="10" rx="2" fill="url(#${id}m)"/>`
       + `<path d="M16 29 C5 21.5 7.5 11.5 12.4 12.2 C14.5 12.5 15.6 14.2 16 15.6 C16.4 14.2 17.5 12.5 19.6 12.2 C24.5 11.5 27 21.5 16 29 Z" fill="${renk}"/>` + bant(54),
@@ -1821,6 +1838,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       front: () => { ink.bringSelectionFront(); toast("Öne alındı"); },
       back: () => { ink.sendSelectionBack(); toast("Arkaya gönderildi"); },
       duzenle: () => openYaziPanel(ink),
+      yenidenDiz: () => openYaziPanel(ink, false, "diz"),
       cevirX: () => secimiCevir(ink, "x"),
       cevirY: () => secimiCevir(ink, "y"),
       remove: () => secimiSil(ink)
@@ -2343,9 +2361,9 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
    * önizlemeyi bırakır. Panel, yazıyı örtmeyecek köşede açılır (panel dışına dokunmak Vazgeç sayılıyor,
    * yazı panelin altında kalırsa kullanıcı sonucu göremiyordu).
    */
-  function openYaziPanel(ink, ertelendi = false) {
+  function openYaziPanel(ink, ertelendi = false, kip = "duzenle") {
     // Büyük seçimde çözümleme iPad'de belirgin sürebilir (1200 çizgi masaüstünde ~0.2 sn): önce haber ver.
-    if (!ertelendi && ink.selectedStrokes().length > 400) { toast("Yazı hazırlanıyor…"); setTimeout(() => openYaziPanel(ink, true), 30); return; }
+    if (!ertelendi && ink.selectedStrokes().length > 400) { toast("Yazı hazırlanıyor…"); setTimeout(() => openYaziPanel(ink, true, kip), 30); return; }
     const stack = ink.canvas.closest(".page-stack");
     const page = ink.page;
     const cozum = ink.yaziDuzenleBaslat();
@@ -2361,6 +2379,8 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       varsayilan: cozum.varsayilan,
       satirSayisi: cozum.satirlar.length,
       cizgi: sayfaCizgisi(page),
+      // Yeniden Diz (aynı panelde ikinci kip): genişlik aralığı ve PDF metin satırlarının ızgarası.
+      kip, diz: cozum.diz, pdfCizgi: cozum.pdfCizgi,
       onizle: (ayar) => ink.yaziDuzenleOnizle(ayar),
       uygula: () => {
         bitti = true;
@@ -2416,9 +2436,11 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
   /** Yerleşik çizgili/kareli kâğıdın yatay çizgileri (paper.js: çizgi y = aralık·n − 0.5). Şablon/PDF: yok. */
   function sayfaCizgisi(page) {
     if (page.pdf || page.templateAsset) return null;
-    if (page.paper === "ruled") return { aralik: 32, ofset: -0.5 };
-    if (page.paper === "narrow") return { aralik: 24, ofset: -0.5 };
-    if (page.paper === "grid") return { aralik: 24, ofset: -0.5 };
+    // Sayfanın çizgi aralığı ayarı (Sayfa > Çizgi, aralık çarpanı) da sayılır: paper.js çizgileri 32·s'de çiziyor.
+    const s = (cizgiAyari(page.cizgi) || {}).aralik || 1;
+    if (page.paper === "ruled") return { aralik: 32 * s, ofset: -0.5 };
+    if (page.paper === "narrow") return { aralik: 24 * s, ofset: s === 1 ? -0.5 : 0 };
+    if (page.paper === "grid") return { aralik: 24 * s, ofset: -0.5 };
     return null;
   }
 
@@ -4359,7 +4381,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     return t.cizgiTuru && t.cizgiTuru !== "duz" && CIZGILI_UCLAR.has(t.tool) ? t.cizgiTuru : "duz";
   }
 
-  const YAZAN_UCLAR = new Set(["pen", "pencil", "fineliner", "dolma", "kaligrafi", "firca", "desen"]);
+  const YAZAN_UCLAR = new Set(["pen", "pencil", "fineliner", "dolma", "kaligrafi", "firca", "sulu", "yagli", "sim", "desen"]);
   function isInking() {
     return YAZAN_UCLAR.has(tool.tool) || tool.tool === "highlighter";
   }

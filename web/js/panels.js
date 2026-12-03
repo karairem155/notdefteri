@@ -6,6 +6,9 @@ import { EZBER_STILLERI, BANT_RENKLERI } from "./ortu.js";
 
 export const WIDTH_PRESETS = [1.2, 2, 3.2, 4.8, 8];          // mm karşılığı: 0.3 0.5 0.8 1.2 2.0
 export const HL_PRESETS = [6, 8, 10, 14, 20];
+/** Sulu ve yağlı boya geniş fırça: hazır kalınlıklar ve kaydırıcı aralığı. */
+const BOYA_PRESETS = [6, 10, 16, 24, 32];
+const BOYA_ARALIK = { sulu: [3, 40], yagli: [3, 30] };
 
 /** Fosforlunun hazır vurgu renkleri: kalem panelinde fosforlu seçiliyken ilk sırada. */
 export const VURGU_RENKLERI = [["Sarı", "#FFD60A"], ["Yeşil", "#7CE35A"], ["Pembe", "#FF7EB6"], ["Mavi", "#5AC8FA"], ["Turuncu", "#FF9F3A"]];
@@ -138,7 +141,13 @@ function colorRow(label, color, onOpen) {
 
 // ---------- Kalem Ayarları ----------
 
-const UCLAR = [["pen", "Jel"], ["fineliner", "Fineliner"], ["dolma", "Dolma"], ["kaligrafi", "Kaligrafi"], ["firca", "Fırça"], ["pencil", "Kurşun"], ["highlighter", "Fosforlu"], ["desen", "Desen"], ["frosted", "Buzlu"]];
+const UCLAR = [["pen", "Jel"], ["fineliner", "Fineliner"], ["dolma", "Dolma"], ["kaligrafi", "Kaligrafi"], ["firca", "Fırça"], ["sulu", "Sulu boya"], ["yagli", "Yağlı boya"], ["sim", "Sim"], ["pencil", "Kurşun"], ["highlighter", "Fosforlu"], ["desen", "Desen"], ["frosted", "Buzlu"]];
+/** Yeni uçların kısa anlatımı (uç seçiliyken renklerin altında). */
+const UC_ACIKLAMASI = {
+  sulu: "Saydam boya: kenarı koyulaşır, katlar üst üste binince koyulaşır. Üstünden gidip gelmek yazıyı silmez, kalem durunca şekle dönmez.",
+  yagli: "Opak, kenarı pürüzlü geniş fırça; kıl izi bırakır. Boyarken gidip gelmek yazıyı silmez.",
+  sim: "Renkli çizgide ince parıltılar; parıltılar her açılışta ve dışa aktarmada aynı yerde."
+};
 const HOLD_NAMES = ["Devre dışı", "Kısa", "Varsayılan", "Uzun"];
 const HOLD_VALUES = [0, 350, 600, 950];
 
@@ -224,7 +233,7 @@ export function penPanel(ctx) {
   /** PDF'te satıra hizalama ve fosforlunun kalınlık aralığı. */
   const pdfAyarlari = () => {
     const tool = ctx.tool();
-    if (["pencil", "desen", "firca"].includes(tool.tool)) return [];
+    if (["pencil", "desen", "firca", "sulu", "yagli"].includes(tool.tool)) return [];
     const acik = s.pdfHizala !== false;
     const satirlar = [toggleRow("PDF'te Satıra Hizala", tool.tool === "highlighter"
       ? "PDF metninin üstünden geçerken fosforlu satıra oturur, düz ve satır boyunda olur."
@@ -347,7 +356,10 @@ export function penPanel(ctx) {
         toggleRow("Basınç Hassasiyeti", "Kalem baskısına göre kalınlık ayarla.", !!s.pressureWidth, (v) => { ctx.store.setSetting("pressureWidth", v); onizle(); }),
         ...pdfAyarlari(),
         toggleRow("Daireyle Seç", "Yazının çevresine halka çizip kalemi kaldırınca yanında Seç çıkar; dokunursan halka silinir, içindekiler seçilir.", s.daireSecim !== false, (v) => ctx.store.setSetting("daireSecim", v)),
-        toggleRow("Uç Önizlemesi", "Apple Pencil kâğıda değmeden üstünde gezerken ucun ineceği yeri, rengini ve boyunu gösterir (iPad Pro M2 ve sonrası). Dokununca kaybolur.", s.hoverOnizleme !== false, (v) => ctx.store.setSetting("hoverOnizleme", v))),
+        toggleRow("Uç Önizlemesi", "Apple Pencil kâğıda değmeden üstünde gezerken ucun ineceği yeri, rengini ve boyunu gösterir (iPad Pro M2 ve sonrası). Dokununca kaybolur.", s.hoverOnizleme !== false, (v) => ctx.store.setSetting("hoverOnizleme", v)),
+        // Yalnız tahmin veren tarayıcıda (Chromium); iPad Safari'de getPredictedEvents yok, satır hiç görünmez.
+        typeof PointerEvent !== "undefined" && "getPredictedEvents" in PointerEvent.prototype
+          ? toggleRow("Tahmini Uç", "Çizgi kalemin gideceği yere birkaç milisaniye önden uzanır, gecikme azalır. Tahmin yalnız ekranda; kaydedilen çizgi değişmez.", s.tahminiUc !== false, (v) => ctx.store.setSetting("tahminiUc", v)) : null),
       grup(
         h("div", { class: "sp-satir" },
           h("div", { class: "sp-label-row" }, h("span", {}, "Şekil için basılı tut"), h("span", { class: "sp-value" }, HOLD_NAMES[holdIndex])),
@@ -366,13 +378,18 @@ export function penPanel(ctx) {
       if (k === tool.tool) return;
       if (k === "frosted") { ctx.buzlu(); build(); return; }
       // Kaligrafi ucu geniş olunca anlamlı: ince jelden gelince kalınlık iki katına (5–12) çıkar.
+      // Sulu / yağlı boya geniş fırça: ince kalemden gelince kalınlık 3 katına (6–24) çıkar; boyadan ince
+      // uca dönünce (kalınlık 12'yi aşıyorsa) 3'e iner (fosforlu kendi kalınlığını hatırlıyor).
+      const boya = BOYA_ARALIK[k];
       ctx.setTool(k === "desen" ? { tool: k, desen: tool.desen || "kalp", width: Math.max(6, Math.min(30, tool.width * 3)) }
         : k === "kaligrafi" ? { tool: k, width: tool.width >= 5 && tool.width <= 12 ? tool.width : Math.max(5, Math.min(12, tool.width * 2)) }
+        : boya ? { tool: k, width: tool.width >= 6 && tool.width <= boya[1] ? tool.width : Math.max(6, Math.min(24, tool.width * 3)) }
+        : k !== "highlighter" && tool.width > 12 ? { tool: k, width: 3 }
         : { tool: k }); build();
     };
     // Uçlar gerçek kalem çizimleriyle, yan yana; seçili olan yukarı kalkar.
     const uclar = h("div", { class: "kp-uclar", role: "group", "aria-label": "Uç tipi" }, ...UCLAR.map(([k, ad]) =>
-      h("button", { type: "button", class: "kp-uc" + (k === tool.tool ? " secili" : ""), "aria-label": ad, "aria-pressed": String(k === tool.tool), onTap: () => ucSec(k) },
+      h("button", { type: "button", class: "kp-uc" + (ad.includes(" ") ? " iki-sozcuk" : "") + (k === tool.tool ? " secili" : ""), "aria-label": ad, "aria-pressed": String(k === tool.tool), onTap: () => ucSec(k) },
         h("span", { class: "kp-uc-cizim" }, ctx.kalemCubugu(k, k === "frosted" ? "#7fa3c7" : k === tool.tool ? tool.color : k === "highlighter" ? "#F6D74A" : "#3A3D44")), h("span", { class: "kp-uc-ad" }, ad))));
     const benim = buzlu ? null : ctx.favoriKalem();
     const favDugme = buzlu ? null : h("button", { class: "sp-fav-dugme" + (benim ? " dolu" : ""), type: "button", "aria-pressed": String(!!benim),
@@ -384,12 +401,14 @@ export function penPanel(ctx) {
         grup(h("div", { class: "sp-satir" }, renkSatiri(tool))),
         ...desenSecici(),
         ...kaligrafiAyarlari(onizle),
+        UC_ACIKLAMASI[tool.tool] ? h("p", { class: "sp-dipnot kp-uc-aciklama" }, UC_ACIKLAMASI[tool.tool]) : null,
         grup(
           h("div", { class: "sp-kaydir" },
             h("div", { class: "sp-label-row" }, h("span", {}, "Kalınlık"), widthValue),
-            kalinlikSecici(hl ? HL_PRESETS : WIDTH_PRESETS, tool.width, (v) => { ctx.setTool({ width: v }); build(); }),
+            kalinlikSecici(hl ? HL_PRESETS : BOYA_ARALIK[tool.tool] ? BOYA_PRESETS : WIDTH_PRESETS, tool.width, (v) => { ctx.setTool({ width: v }); build(); }),
             // Sürüklerken panel yeniden kurulmaz: kaydırıcı parmağın altından kaçıyordu.
-            slider({ min: hl ? 4 : tool.tool === "desen" ? 3 : 0.8, max: hl ? 24 : tool.tool === "desen" ? 40 : 12, step: 0.2, value: tool.width, label: "Kalınlık",
+            slider({ min: hl ? 4 : tool.tool === "desen" ? 3 : BOYA_ARALIK[tool.tool] ? BOYA_ARALIK[tool.tool][0] : 0.8,
+              max: hl ? 24 : tool.tool === "desen" ? 40 : BOYA_ARALIK[tool.tool] ? BOYA_ARALIK[tool.tool][1] : 12, step: 0.2, value: tool.width, label: "Kalınlık",
               onInput: (v) => { ctx.setTool({ width: v }, true); widthValue.textContent = mm(v); onizle(); }, onBitti: build })),
           kaydirSatiri("Opaklık", opacityValue, slider({ min: 10, max: 100, step: 5, value: Math.round(a * 100), label: "Opaklık",
             onInput: (v) => { ctx.setTool({ alpha: v / 100 }, true); opacityValue.textContent = "%" + v; onizle(); }, onBitti: build })),
@@ -528,7 +547,8 @@ export function selectionPanel(ctx) {
     row("layerDown", "Arkaya Gönder", "Bir katman arkaya gönder", sel.back),
     sel.cevirX ? row("rotate", "Yatay Çevir", "Sağı sola aynala", sel.cevirX) : null,
     sel.cevirY ? row("rotate", "Dikey Çevir", "Altı üste aynala", sel.cevirY) : null,
-    sel.duzenle ? row("text", "Yazıyı Düzenle", "Boyu, satırı ve aralığı eşitle", sel.duzenle) : null),
+    sel.duzenle ? row("text", "Yazıyı Düzenle", "Boyu, satırı ve aralığı eşitle", sel.duzenle) : null,
+    sel.yenidenDiz ? row("text", "Yeniden Diz", "Kelimeleri genişliğe göre satırlara akıt", sel.yenidenDiz) : null),
     grup(row("trash", "Seçimi Sil", null, sel.remove, "danger")));
 }
 
@@ -542,7 +562,7 @@ export function selectionPanel(ctx) {
  */
 export function kementPanel(ctx) {
   const body = h("div");
-  const ACIKLAMA = { murekkep: "Kalem, kurşun, fırça, kaligrafi", fosforlu: "Vurgular", sekil: "Şekil aracı ve basılı tutunca düzelen çizgiler", nesne: "Fotoğraf, çıkartma, yazı kutusu (Grupla)" };
+  const ACIKLAMA = { murekkep: "Kalem, kurşun, fırça, kaligrafi, boya, sim", fosforlu: "Vurgular", sekil: "Şekil aracı ve basılı tutunca düzelen çizgiler", nesne: "Fotoğraf, çıkartma, yazı kutusu (Grupla)" };
   const build = () => {
     const suz = kementSuzgeci(ctx.store.settings.kementSuzgec);
     const hepsi = KEMENT_TURLERI.every(([k]) => suz[k]);
@@ -570,37 +590,63 @@ export function kementPanel(ctx) {
 
 /**
  * Seçilen el yazısını aynı boya, düz satıra, eşit aralığa getirir (tanıma yok; bkz. duzenle.js).
- * ctx: { close, varsayilan: { boy, aralik }, satirSayisi, cizgi: null | { aralik, ofset }, onizle(ayar), uygula() }
- * Kaydırırken sayfada canlı önizlenir; Vazgeç ya da paneli kapatmak her şeyi geri koyar.
+ * İkinci kip "Yeniden Diz": kelimeler verilen genişliğe göre satırlara yeniden akar (okuma sırası korunur).
+ * ctx: { close, varsayilan: { boy, aralik }, satirSayisi, cizgi: null | { aralik, ofset }, onizle(ayar), uygula(),
+ *        kip?: "duzenle" | "diz", diz?: { sol, alt, ust, varsayilan } (sayfa biriminde), pdfCizgi?: { aralik, ofset } }
+ * Kaydırırken sayfada canlı önizlenir; Vazgeç ya da paneli kapatmak her şeyi geri koyar. Uygula tek geri-al adımı.
  */
 export function yaziPanel(ctx) {
   const v = ctx.varsayilan;
   const ayar = { boy: v.boy, aralik: v.aralik, siddet: 1 };
-  let otur = !!ctx.cizgi;
+  const dz = ctx.diz || null;
+  let kip = ctx.kip === "diz" && dz ? "diz" : "duzenle";
+  let genislik = dz ? dz.varsayilan : 0;
+  // Yeniden dizmede PDF'in düzenli metin satırları da çizgi sayılır (Düzenle'de yalnız şablon çizgisi, eskisi gibi).
+  const cizgiFor = () => (kip === "diz" ? ctx.cizgi || ctx.pdfCizgi || null : ctx.cizgi || null);
+  let otur = !!cizgiFor();
   const sigdi = h("div", { class: "sp-row-sub", style: { minHeight: "1em" } });
   const gonder = () => {
     // Önizleme kullanılan boyu döndürür: sayfaya sığmak için küçüldüyse söylenir.
-    const kullanilan = ctx.onizle({ ...ayar, cizgi: otur ? ctx.cizgi : null });
+    const kullanilan = ctx.onizle({ ...ayar, cizgi: otur ? cizgiFor() : null, diz: kip === "diz" ? { genislik } : null });
     sigdi.textContent = kullanilan && kullanilan < ayar.boy * 0.99 ? `Sayfaya sığsın diye %${Math.round((kullanilan / v.boy) * 100)} oldu` : "";
   };
-  const boyDeger = h("span", { class: "sp-value" }, "%100");
-  const aralikDeger = h("span", { class: "sp-value" }, ayar.aralik.toFixed(1) + "×");
-  const siddetDeger = h("span", { class: "sp-value" }, "%100");
+  // Sayfa birimi (1/72 inç) → cm.
+  const cm = (u) => ((u * 2.54) / 72).toFixed(1).replace(".", ",") + " cm";
   // Adım "any": %1'lik adım değeri yuvarlıyordu (%250 yerine %248, başlangıç 7.18 → 7.25).
   const boyMin = v.boy * 0.4, boyMax = v.boy * 2.5;
-  const panel = shell({ title: "Yazıyı Düzenle", icon: "text" }, ctx.close,
-    h("div", { class: "sp-row-sub" }, "Kelimeler aynı boya, düz satıra ve eşit aralığa gelir; harflerin şekli değişmez."),
-    h("div", { class: "sp-label-row", style: { marginTop: "16px" } }, h("span", {}, "Yazı boyu"), boyDeger),
-    slider({ min: boyMin, max: boyMax, step: "any", value: v.boy, label: "Yazı boyu",
-      onInput: (x) => { ayar.boy = x; boyDeger.textContent = "%" + Math.round((x / v.boy) * 100); gonder(); } }),
-    sigdi,
-    ctx.satirSayisi > 1 ? h("div", { class: "sp-label-row", style: { marginTop: "16px" } }, h("span", {}, "Satır aralığı"), aralikDeger) : null,
-    ctx.satirSayisi > 1 ? slider({ min: 1.2, max: 8, step: 0.1, value: ayar.aralik, label: "Satır aralığı",
-      onInput: (x) => { ayar.aralik = x; aralikDeger.textContent = x.toFixed(1) + "×"; gonder(); } }) : null,
-    ctx.cizgi ? toggleRow("Çizgiye otur", "Satırlar sayfa çizgisinin üstüne oturur.", otur, (x) => { otur = x; gonder(); }) : null,
-    h("div", { class: "sp-label-row", style: { marginTop: "16px" } }, h("span", {}, "Düzeltme şiddeti"), siddetDeger),
-    slider({ min: 0, max: 100, step: 5, value: 100, label: "Düzeltme şiddeti",
-      onInput: (x) => { ayar.siddet = x / 100; siddetDeger.textContent = "%" + x; gonder(); } }),
+  const govde = h("div");
+  const build = () => {
+    const boyDeger = h("span", { class: "sp-value" }, "%" + Math.round((ayar.boy / v.boy) * 100));
+    const aralikDeger = h("span", { class: "sp-value" }, ayar.aralik.toFixed(1) + "×");
+    const siddetDeger = h("span", { class: "sp-value" }, "%" + Math.round(ayar.siddet * 100));
+    const genDeger = h("span", { class: "sp-value" }, cm(genislik));
+    const diz = kip === "diz";
+    const cizgi = cizgiFor();
+    const kipSec = (k) => { if (k === kip) return; kip = k; otur = !!cizgiFor(); build(); gonder(); };
+    govde.replaceChildren(...[
+      dz ? h("div", { class: "sp-seg yazi-kip", role: "group", "aria-label": "Kip" },
+        ...[["duzenle", "Düzenle"], ["diz", "Yeniden Diz"]].map(([k, ad]) => h("button", { type: "button", class: k === kip ? "active" : "", "aria-pressed": String(k === kip), onTap: () => kipSec(k) }, ad))) : null,
+      h("div", { class: "sp-row-sub", style: { marginTop: dz ? "10px" : "0" } }, diz
+        ? "Kelimeler verilen genişliğe göre satırlara yeniden akar; sıraları ve harflerin şekli değişmez. Boş satır bırakılan yer paragraf olarak kalır."
+        : "Kelimeler aynı boya, düz satıra ve eşit aralığa gelir; harflerin şekli değişmez."),
+      diz ? h("div", { class: "sp-label-row", style: { marginTop: "16px" } }, h("span", {}, "Satır genişliği"), genDeger) : null,
+      diz ? slider({ min: dz.alt, max: dz.ust, step: "any", value: genislik, label: "Satır genişliği",
+        onInput: (x) => { genislik = x; genDeger.textContent = cm(x); gonder(); } }) : null,
+      h("div", { class: "sp-label-row", style: { marginTop: "16px" } }, h("span", {}, "Yazı boyu"), boyDeger),
+      slider({ min: boyMin, max: boyMax, step: "any", value: ayar.boy, label: "Yazı boyu",
+        onInput: (x) => { ayar.boy = x; boyDeger.textContent = "%" + Math.round((x / v.boy) * 100); gonder(); } }),
+      sigdi,
+      ctx.satirSayisi > 1 || diz ? h("div", { class: "sp-label-row", style: { marginTop: "16px" } }, h("span", {}, "Satır aralığı"), aralikDeger) : null,
+      ctx.satirSayisi > 1 || diz ? slider({ min: 1.2, max: 8, step: 0.1, value: ayar.aralik, label: "Satır aralığı",
+        onInput: (x) => { ayar.aralik = x; aralikDeger.textContent = x.toFixed(1) + "×"; gonder(); } }) : null,
+      cizgi ? toggleRow("Çizgiye otur", diz && !ctx.cizgi ? "Satırlar PDF'in metin satırlarına oturur." : "Satırlar sayfa çizgisinin üstüne oturur.", otur, (x) => { otur = x; gonder(); }) : null,
+      diz ? null : h("div", { class: "sp-label-row", style: { marginTop: "16px" } }, h("span", {}, "Düzeltme şiddeti"), siddetDeger),
+      diz ? null : slider({ min: 0, max: 100, step: 5, value: Math.round(ayar.siddet * 100), label: "Düzeltme şiddeti",
+        onInput: (x) => { ayar.siddet = x / 100; siddetDeger.textContent = "%" + x; gonder(); } })
+    ].filter(Boolean));
+  };
+  build();
+  const panel = shell({ title: "Yazıyı Düzenle", icon: "text" }, ctx.close, govde,
     h("div", { class: "yazi-dugmeler", style: { display: "flex", gap: "10px", marginTop: "20px" } },
       h("button", { type: "button", class: "btn", style: { flex: "1" }, onTap: ctx.close }, "Vazgeç"),
       h("button", { type: "button", class: "btn primary", style: { flex: "1" }, onTap: ctx.uygula }, "Uygula")));

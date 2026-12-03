@@ -6,7 +6,8 @@
 //       yaziDonusumleri(çözüm, ayar) her kaydırmada → çizgi kimliği başına { ax, ay, bx, by, s }.
 //       noktalariDonustur(noktalar, dönüşüm) → yeni noktalar (p' = B + s·(p − A)).
 
-export const YAZAN_UCLAR = new Set(["pen", "fineliner", "dolma", "firca", "pencil", "kaligrafi"]);
+// Sim kalem yazı kalemi; sulu / yağlı boya boyama (yazı sayılmaz, yerinde kalır).
+export const YAZAN_UCLAR = new Set(["pen", "fineliner", "dolma", "firca", "pencil", "kaligrafi", "sim"]);
 
 // Gövde ölçüsü: noktaların y değerlerinin %80 − %20 aralığı. Dik bir sapta bu, sapın 0.6'sı;
 // 0.6'ya bölünce yaklaşık x-yüksekliği çıkar (ekranda gösterilen "yazı boyu" bu).
@@ -410,8 +411,32 @@ export function yaziyiCozumle(strokes) {
 }
 
 /**
+ * Yeniden dizme için genişlik aralığı (sayfa biriminde): en dar = en geniş kelime (her satıra en az bir
+ * kelime sığsın), en geniş = yazının sol kenarından sayfanın sağ kenar payına, varsayılan = satırlar
+ * Düzenle'deki gibi (aynı boy, eşit boşluk) dizildiğinde en uzun satır: varsayılanda satırlar aynı kalır.
+ * sol: yazının sol kenarı (satırların ilk kelimelerinin en solu).
+ */
+export function dizGenislikAraligi(cozum, sayfaGenisligi) {
+  if (!cozum || !cozum.satirlar || !cozum.satirlar.length) return null;
+  const sol = Math.min(...cozum.satirlar.map((s) => s.kelimeler[0].x0));
+  const v = cozum.varsayilan;
+  const genisligi = (kel) => (kel.uyumsuz ? kel.x1 - kel.x0 : Math.min(OLCEK_UST, Math.max(OLCEK_ALT, v.boy / kel.govde)) * (kel.rx1 - kel.rx0));
+  const enGenisKelime = Math.max(...cozum.kelimeler.map(genisligi));
+  const enUzunSatir = Math.max(...cozum.satirlar.map((s) => s.kelimeler.reduce((t, k, i) => t + genisligi(k) + (i ? v.bosluk * v.boy : 0), 0)));
+  const ust = Math.max(enGenisKelime, (sayfaGenisligi > 0 ? sayfaGenisligi : sol + enUzunSatir + KENAR_PAYI) - KENAR_PAYI - sol);
+  const alt = Math.min(ust, Math.max(1, enGenisKelime));
+  // Yuvarlama payı (+%0.5): tam sınırda son kelime alt satıra düşmesin.
+  return { sol, alt, ust, varsayilan: Math.min(ust, Math.max(alt, enUzunSatir * 1.005)) };
+}
+
+/**
  * Hedef dönüşümler. ayar: { boy, aralik (gövdenin katı), bosluk (gövdenin katı), siddet 0..1,
- * cizgi: { aralik, ofset } | null (sayfa çizgileri y = ofset + aralik·n), sayfa: { w, h } | null }.
+ * cizgi: { aralik, ofset } | null (sayfa çizgileri y = ofset + aralik·n), sayfa: { w, h } | null,
+ * diz: { genislik } | null }.
+ * diz verilirse YENİDEN DİZME: kelimeler okuma sırasıyla (satır satır, soldan sağa) yazının sol
+ * kenarından başlayıp `genislik`e sığdığı kadar satıra akar, sığmayan alt satıra geçer. Boş satır
+ * bırakılmış yer (paragraf) yeni paragraf olarak korunur. Çizgili sayfada satır aralığı çizgi
+ * aralığının katına yuvarlanır ve satırlar çizgiye oturur. Şiddet kullanılmaz (hep tam).
  * Şiddet k: ölçek, açı ve öteleme orijinalle hedef arasında doğrusal karışım; k = 0 hiçbir şeyi değiştirmez.
  * Sayfa verilirse sonuç sayfaya sığdırılır: önce blok yukarı/aşağı kaydırılır (çizgili sayfada çizgi
  * aralığının katı kadar), yetmezse yazı boyu küçültülür. Kullanılan boy sonuc.boy'da.
@@ -421,7 +446,8 @@ export function yaziDonusumleri(cozum, ayar = {}) {
   let T = ayar.boy > 0 ? ayar.boy : v.boy;
   const aralik = ayar.aralik > 0 ? ayar.aralik : v.aralik;
   const bosluk = ayar.bosluk != null ? ayar.bosluk : v.bosluk;
-  const k = Math.min(1, Math.max(0, ayar.siddet == null ? 1 : ayar.siddet));
+  const diz = ayar.diz && ayar.diz.genislik > 0 && cozum.satirlar.length ? ayar.diz : null;
+  const k = diz ? 1 : Math.min(1, Math.max(0, ayar.siddet == null ? 1 : ayar.siddet));
   const cizgi = ayar.cizgi && ayar.cizgi.aralik > 0 ? ayar.cizgi : null;
   const sayfa = ayar.sayfa && ayar.sayfa.w > 0 && ayar.sayfa.h > 0 ? ayar.sayfa : null;
   const yaslan = (y) => cizgi.ofset + cizgi.aralik * Math.round((y - cizgi.ofset) / cizgi.aralik);
@@ -460,11 +486,58 @@ export function yaziDonusumleri(cozum, ayar = {}) {
     return out;
   };
 
+  // Kelimenin hedefteki ölçeği, açısı ve döndürülmüş kapsamı (kur ve kurDiz ortak).
+  const yerlesim = (kel, T) => ({
+    s: kel.uyumsuz ? 1 : Math.min(OLCEK_UST, Math.max(OLCEK_ALT, T / kel.govde)),
+    aci: kel.uyumsuz ? 0 : Math.atan2(kel.sin, kel.cos),
+    rx0: kel.uyumsuz ? kel.x0 - kel.ax : kel.rx0,
+    rx1: kel.uyumsuz ? kel.x1 - kel.ax : kel.rx1
+  });
+
+  // Yeniden dizme: okuma sırası korunur, satır sonu genişlikten gelir.
+  const kurDiz = (T, dy) => {
+    const out = [];
+    const sol = Math.min(...cozum.satirlar.map((s) => s.kelimeler[0].x0));
+    let genislik = diz.genislik;
+    if (sayfa) genislik = Math.min(genislik, Math.max(1, sayfa.w - KENAR_PAYI - sol));
+    const sag = sol + genislik;
+    // Çizgili sayfada satır aralığı çizgi aralığının katı (en az bir çizgi).
+    const adim = cizgi ? Math.max(1, Math.round((aralik * T) / cizgi.aralik)) * cizgi.aralik : aralik * T;
+    let hedef = cozum.satirlar[0].taban + dy;
+    if (cizgi) hedef = yaslan(hedef);
+    // Paragraf ölçüsü en dar satır aralığı (ortanca değil): üç satırda bir boşluk ortancayı şişirip
+    // boş satırı görünmez yapıyordu (30 ve 60 → ortanca 45, 60/45 → 1 satır).
+    const aralar = cozum.satirlar.slice(1).map((s, i) => s.taban - cozum.satirlar[i].taban).filter((a) => a > 0);
+    const temelAra = aralar.length ? Math.min(...aralar) : 0;
+    let x = null, oncekiTaban = null;
+    for (const satir of cozum.satirlar) {
+      // Boş satır (paragraf): yeni satırdan, arada bir boş satırla başlar.
+      const n = oncekiTaban != null && temelAra > 0 ? Math.max(1, Math.round((satir.taban - oncekiTaban) / temelAra)) : 1;
+      if (n >= 2 && x != null) { hedef += adim * n; x = null; }
+      oncekiTaban = satir.taban;
+      for (const kel of satir.kelimeler) {
+        const { s, aci, rx0, rx1 } = yerlesim(kel, T);
+        const gen = s * (rx1 - rx0);
+        if (x != null && x + gen > sag + 1e-6) { hedef += adim; x = null; }
+        const solX = x == null ? sol : x;
+        const bx = solX - s * rx0;
+        out.push({ kel, s, aci, bx, by: hedef, x0: solX, x1: bx + s * rx1, y0: hedef + s * kel.ry0, y1: hedef + s * kel.ry1 });
+        x = bx + s * rx1 + bosluk * T;
+      }
+    }
+    return out;
+  };
+  const kurulum = diz ? kurDiz : kur;
+
   let dy = 0;
-  let hedefler = kur(T, dy);
+  let hedefler = kurulum(T, dy);
   if (sayfa && hedefler.length) {
     const m = KENAR_PAYI;
     const kat = (d) => (cizgi ? Math.ceil(d / cizgi.aralik - 1e-9) * cizgi.aralik : d);
+    // Yeniden dizmede boy en çok yarıya iner: dar genişlikte satır sayısı boyla azalmıyor (her satır en az
+    // bir kelime, çizgili sayfada en az bir çizgi), sınırsız küçültme yazıyı noktaya indiriyordu.
+    // Sığmazsa yazı sayfanın altına taşar; kullanıcı genişliği artırır.
+    const Tmin = diz ? T * 0.5 : 0;
     for (let deneme = 0; deneme < 12; deneme++) {
       const x0 = Math.min(...hedefler.map((h) => h.x0)), x1 = Math.max(...hedefler.map((h) => h.x1));
       const y0 = Math.min(...hedefler.map((h) => h.y0)), y1 = Math.max(...hedefler.map((h) => h.y1));
@@ -480,7 +553,8 @@ export function yaziDonusumleri(cozum, ayar = {}) {
         if (y1 + kay <= sayfa.h - m) dy += kay;
         else T *= Math.max(0.5, Math.min(0.99, (sayfa.h - 2 * m) / (y1 - y0)));
       } else break;
-      hedefler = kur(T, dy);
+      if (T < Tmin) { T = Tmin; hedefler = kurulum(T, dy); break; }
+      hedefler = kurulum(T, dy);
     }
   }
 

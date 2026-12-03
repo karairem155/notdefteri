@@ -83,6 +83,9 @@ export const TOOLS = {
   dolma: { title: "Dolma Kalem" },
   kaligrafi: { title: "Kaligrafi Kalemi" },
   firca: { title: "Fırça Kalem" },
+  sulu: { title: "Sulu Boya" },
+  yagli: { title: "Yağlı Boya" },
+  sim: { title: "Sim Kalem" },
   desen: { title: "Desen Kalemi" },
   shape: { title: "Şekil" },
   eraser: { title: "Silgi" },
@@ -191,6 +194,7 @@ const DEFAULT_SETTINGS = {
   kementSuzgec: null,        // kement türe göre süzgeci: { murekkep, fosforlu, sekil, nesne } (yoksa hepsi seçili)
   kaligrafi: null,           // kaligrafi ucu: { aci, kontrast }
   hoverOnizleme: true,       // havadaki Pencil'da uç önizlemesi
+  tahminiUc: true,           // düşük gecikme: canlı çizgide tarayıcının tahmini uç noktaları (getPredictedEvents; Safari'de yok)
   paletteSeeded: false,      // alt bar paleti favori kalem renkleriyle bir kez dolduruldu mu
   yazdirmaKagidi: "A4",      // yazdırma kâğıdı
   disaOrtuler: false,        // dışa aktarma/yazdırmada ezber örtüleri de basılsın mı

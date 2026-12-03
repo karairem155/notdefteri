@@ -21,3 +21,7 @@
 .kg-deger { display: inline-flex; align-items: center; gap: 8px; }
 .kg-uc-kutu { width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; }
 .kg-uc-ornek { display: block; width: 20px; height: 3px; border-radius: 1px; background: currentColor; opacity: 0.85; transition: transform 0.08s linear; }
+
+/* Kalem paneli > Uç tipi: iki sözcüklü adlar ("Sulu boya", "Yağlı boya") 56 px'e sığmıyor, komşu adın
+   üstüne biniyordu; yalnız bu uçların hücresi geniş. */
+.kp-uclar .kp-uc.iki-sozcuk { flex-basis: 80px; }
