@@ -381,11 +381,20 @@ export function penPanel(ctx) {
       // Kaligrafi ucu geniş olunca anlamlı: ince jelden gelince kalınlık iki katına (5–12) çıkar.
       // Sulu / yağlı boya geniş fırça: ince kalemden gelince kalınlık 3 katına (6–24) çıkar; boyadan ince
       // uca dönünce (kalınlık 12'yi aşıyorsa) 3'e iner (fosforlu kendi kalınlığını hatırlıyor).
+      // Fosforludan kalem grubuna geçerken önce kalem grubunun hafızası geri gelir (selectTool("pen")),
+      // kalınlık ondan hesaplanır: fosforlunun kalınlığı (14) kalem ucuna taşınıp Jel'in hatırladığı
+      // kalınlığı 3'e eziyordu. Fosforluya geçişte fosforlu kendi hafızasını zaten getiriyor.
+      let t = tool;
+      if (tool.tool === "highlighter" && k !== "highlighter") {
+        ctx.setTool({ tool: "pen" });
+        t = ctx.tool();
+        if (k === "pen" && t.width <= 12) { build(); return; }
+      }
       const boya = BOYA_ARALIK[k];
-      ctx.setTool(k === "desen" ? { tool: k, desen: tool.desen || "kalp", width: Math.max(6, Math.min(30, tool.width * 3)) }
-        : k === "kaligrafi" ? { tool: k, width: tool.width >= 5 && tool.width <= 12 ? tool.width : Math.max(5, Math.min(12, tool.width * 2)) }
-        : boya ? { tool: k, width: tool.width >= 6 && tool.width <= boya[1] ? tool.width : Math.max(6, Math.min(24, tool.width * 3)) }
-        : k !== "highlighter" && tool.width > 12 ? { tool: k, width: 3 }
+      ctx.setTool(k === "desen" ? { tool: k, desen: t.desen || "kalp", width: Math.max(6, Math.min(30, t.width * 3)) }
+        : k === "kaligrafi" ? { tool: k, width: t.width >= 5 && t.width <= 12 ? t.width : Math.max(5, Math.min(12, t.width * 2)) }
+        : boya ? { tool: k, width: t.width >= 6 && t.width <= boya[1] ? t.width : Math.max(6, Math.min(24, t.width * 3)) }
+        : k !== "highlighter" && t.width > 12 ? { tool: k, width: 3 }
         : { tool: k }); build();
     };
     // Uçlar gerçek kalem çizimleriyle, yan yana; seçili olan yukarı kalkar.
@@ -640,7 +649,9 @@ export function yaziPanel(ctx) {
   let genislik = dz ? dz.varsayilan : 0;
   // Yeniden dizmede PDF'in düzenli metin satırları da çizgi sayılır (Düzenle'de yalnız şablon çizgisi, eskisi gibi).
   const cizgiFor = () => (kip === "diz" ? ctx.cizgi || ctx.pdfCizgi || null : ctx.cizgi || null);
-  let otur = !!cizgiFor();
+  // Varsayılan: şablon çizgisinde açık; yalnız PDF metin ızgarası varsa kapalı (basılı satırların arasına
+  // yazılmış el yazısı ızgaraya oturtulunca basılı metnin üstüne binebiliyordu; kullanıcı açabilir).
+  let otur = !!ctx.cizgi;
   const sigdi = h("div", { class: "sp-row-sub", style: { minHeight: "1em" } });
   const gonder = () => {
     // Önizleme kullanılan boyu döndürür: sayfaya sığmak için küçüldüyse söylenir.
@@ -659,7 +670,7 @@ export function yaziPanel(ctx) {
     const genDeger = h("span", { class: "sp-value" }, cm(genislik));
     const diz = kip === "diz";
     const cizgi = cizgiFor();
-    const kipSec = (k) => { if (k === kip) return; kip = k; otur = !!cizgiFor(); build(); gonder(); };
+    const kipSec = (k) => { if (k === kip) return; kip = k; otur = !!ctx.cizgi; build(); gonder(); };
     govde.replaceChildren(...[
       dz ? h("div", { class: "sp-seg yazi-kip", role: "group", "aria-label": "Kip" },
         ...[["duzenle", "Düzenle"], ["diz", "Yeniden Diz"]].map(([k, ad]) => h("button", { type: "button", class: k === kip ? "active" : "", "aria-pressed": String(k === kip), onTap: () => kipSec(k) }, ad))) : null,
