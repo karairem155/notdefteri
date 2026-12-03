@@ -102,7 +102,10 @@ export class InkCanvas {
     const dprRaw = window.devicePixelRatio || 1;
     const cssW = w * view;
     const cssH = h * view;
-    const budget = Math.sqrt(PIXEL_BUDGET / Math.max(1, cssW * cssH));
+    // Aynı anda birden çok tam tuval (dört sayfa) varsa bütçe bölünür (options.butceBolen): yakınlaşınca
+    // dört tuval 4 × 14 MP olup iPad'in tuval belleğini aşmasın.
+    const bolen = Math.max(1, (this.options.butceBolen && this.options.butceBolen()) || 1);
+    const budget = Math.sqrt(PIXEL_BUDGET / bolen / Math.max(1, cssW * cssH));
     const side = Math.min(MAX_SIDE / cssW, MAX_SIDE / cssH);
     const dpr = Math.max(0.5, Math.min(dprRaw, budget, side));
     const width = Math.round(cssW * dpr);

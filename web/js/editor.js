@@ -7,7 +7,7 @@ import { h, svgIcon, iconButton, openModal, closeModal, actionSheet, promptDialo
 import { renderBackground, paintPaper, drawImageURL, pdfPageImage, pdfTextLines, pdfTextItems, pdfNotlari, PAPER_COLOR } from "./paper.js";
 import { metinKatmaniKur, metinSeciminiBirak, pdfBaglantilariniBagla, isaretCubuguBagla, secimParcalari, satirlaraBirlestir, isaretCizgileri, hedefSayfa, eylemSirasi, formKatmaniKur, formYaziKutusu, formIsaretKutusu, formAlanKimligi, formIlkMetni } from "./pdfbag.js";
 import { pomodoroBaslat, pomodoroAcik, pomodoroKapat, pomodoroHapi } from "./pomodoro.js";
-import { InkCanvas, drawStroke, renderStrokesToDataURL, orderForDrawing, strokeHits, desenYenilemeBagla, gecmiseEkle, gecmisVarliklari, CIZGILI_UCLAR } from "./ink.js";
+import { InkCanvas, drawStroke, renderStrokesToDataURL, orderForDrawing, strokeHits, desenYenilemeBagla, gecmiseEkle, gecmisVarliklari, sayfaAnligi, anligiYukle, CIZGILI_UCLAR } from "./ink.js";
 import { openAddPageSheet, openPageSizeSheet, shrinkImage } from "./addpage.js";
 import { createCurlFlip, createCoverAnim } from "./curl.js";
 import { coverBitmap, coverElement, sameCover, takeCoverOpening, openCoverFit } from "./covers.js";
@@ -28,7 +28,7 @@ import { tabloOlustur, tabloDuzelt, tabloIzgarasi, izgaraOlcule, hucreBul, satir
 import { kisayolBul, kisayolListesi, komutTutmaIzleyicisi } from "./kisayol.js";
 import { onAyarZoom, yuzdeYazisi, sonrakiYuzde, GERCEK_OLCEK, cetvelBirimi, cetvelNumaralari, cetveldekiUzunluk, uzunlukYazisi, kirpYerlesimi } from "./olcu.js";
 import { sembolBul, sembolKutusu, sembolCizgileri, imzaCizgileri } from "./semboller.js";
-import { hizala } from "./hizalama.js";
+import { hizala, esliGeriKarari, tekTarafliDuzeltme } from "./hizalama.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -595,8 +595,10 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     const list = pages();
     const atEnd = dortModu() ? dortSol() + 4 >= list.length : spreadMode() ? spreadLeft() + 2 >= list.length : selectedIndex() >= list.length - 1;
     if (!atEnd) return;
-    // Dört sayfada son dörtlüde ileri: yeni dörtlünün ilk sayfası eklenir (eksik dörtlü boş kalır).
-    if (dortModu() && dortSol() + 4 > list.length) { store.addPage(notebookId, list.length, store.initialTemplate()); selectPage(pages()[pages().length - 1].id); return; }
+    // Dört sayfada eksik son dörtlüde ileri hiçbir şey yapmaz: eklenen sayfa aynı dörtlüye düşer, görünüm
+    // kalır, her basış boş sayfa biriktirirdi (yeni sayfa için + düğmesi var). Dolu son dörtlüde ileri
+    // yeni dörtlünün ilk sayfasını ekler (aşağıda).
+    if (dortModu() && dortSol() + 4 > list.length) return;
     const template = store.initialTemplate();
     store.addPage(notebookId, list.length, template);
     if (spreadMode() && pages().length % 2 === 1) store.addPage(notebookId, pages().length, template);
@@ -1416,26 +1418,92 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       if (inks.get(id)) activeInk = inks.get(id);
     }
     if (!activeInk) return;
-    // Sayfalar arası taşıma (2.16) iki sayfanın yığınına birer adım koyar; eşli adım öbür sayfada da
-    // en üstteyse birlikte geri / ileri alınır (yoksa nesne bir an iki sayfada, aynı kimlikle dururdu).
-    const g0 = activeInk.gecmis;
+    const biz = activeInk;
+    // Yazı düzenlerken Geri Al yalnız düzenlemeden vazgeçer (ink.undo); eşli adıma dokunma.
+    if (biz.yaziOturum) { if (ileri) biz.redo(); else biz.undo(); return; }
+    // Sayfalar arası taşıma (2.16) iki sayfanın yığınına birer adım koyar; eşli adım iki sayfada BİRLİKTE
+    // geri / ileri alınır. Değişmez: taşınan nesne her an tam bir sayfada (yoksa ya iki sayfada aynı
+    // kimlikle durur ya da hiçbirinde durmaz, editör kapanınca dosyası kalıcı silinirdi).
+    const g0 = biz.gecmis;
     const ust = (ileri ? g0.redo : g0.undo).at(-1);
     const es = ust && esAdimlar.get(ust);
-    const bizSayfa = activeInk.page && activeInk.page.id;
-    if (ileri) activeInk.redo(); else activeInk.undo();
-    if (!es) return;
-    const esInk = inks.get(es.pageId);
-    const esYigin = esInk && (ileri ? esInk.gecmis.redo : esInk.gecmis.undo);
-    if (!esYigin || esYigin.at(-1) !== es.adim) return;
-    if (ileri) esInk.redo(); else esInk.undo();
-    const yeniBiz = (ileri ? g0.undo : g0.redo).at(-1);
-    const yeniEs = (ileri ? esInk.gecmis.undo : esInk.gecmis.redo).at(-1);
-    if (yeniBiz && yeniEs && bizSayfa) {
-      esAdimlar.set(yeniBiz, { pageId: es.pageId, adim: yeniEs });
-      esAdimlar.set(yeniEs, { pageId: bizSayfa, adim: yeniBiz });
+    const bizSayfa = biz.page && biz.page.id;
+    if (!es || !bizSayfa) { if (ileri) biz.redo(); else biz.undo(); return; }
+    const esSayfa = pages().find((p) => p.id === es.pageId);
+    // Öbür sayfanın yığını: tuvali sökülmüş olsa da (dikey kaydırma, sayfa çevirme) liste üzerinden.
+    const esG = esSayfa && (inks.get(es.pageId) ? inks.get(es.pageId).gecmis : gecmisler.get(es.pageId));
+    const esYigin = esG && (ileri ? esG.redo : esG.undo);
+    const sira = (s) => pages().findIndex((p) => p.id === s) + 1;
+    const karar = esliGeriKarari(esYigin, es.adim);
+    if (karar === "bekle") {
+      // Eşi öbür sayfada daha derinde: yalnız bir tarafı almak nesneyi ikilerdi / yok ederdi.
+      toast(ileri ? `Önce ${sira(es.pageId)}. sayfadaki değişikliği ileri al` : `Önce ${sira(es.pageId)}. sayfadaki değişikliği geri al`);
+      return;
     }
+    if (karar === "kayip") {
+      // Eşi artık yok (öbür sayfa silindi, geçmişi sınırdan düştü ya da yeni değişiklik ileri al'ı sildi).
+      if (ileri) {
+        // Taşımayı tek tarafta yinelemek nesneyi yok ederdi: bu dal artık yinelenemez.
+        g0.redo.length = 0;
+        renderTopbar();
+        toast("Taşıma yinelenemez: öbür sayfa değişti");
+        return;
+      }
+      biz.undo();
+      tekTarafliDuzelt(es, bizSayfa);
+      // Bu geri almanın ileri al adımı eşsiz: tek başına yinelenirse nesne yine yok olurdu.
+      g0.redo.pop();
+      activeInk = biz; geriSayfa = bizSayfa;
+      renderTopbar();
+      return;
+    }
+    if (ileri) biz.redo(); else biz.undo();
+    yiginGeriIleri(es.pageId, ileri);
+    // Öbür tuvalin onChange'i Geri Al'ı ona bağladı; bu sayfada kalsın.
+    activeInk = biz; geriSayfa = bizSayfa;
+    const yeniBiz = (ileri ? g0.undo : g0.redo).at(-1);
+    const yeniEs = (ileri ? esG.undo : esG.redo).at(-1);
+    if (yeniBiz && yeniEs) {
+      esAdimlar.set(yeniBiz, { ...es, adim: yeniEs });
+      esAdimlar.set(yeniEs, { ...es, pageId: bizSayfa, adim: yeniBiz });
+    }
+    renderTopbar();
   }
-  /** Eşli geri-al adımları (sayfalar arası taşıma): adım → { pageId, adim } (öbür sayfadaki eşi). */
+  /** Bir sayfada tek adım geri / ileri: tuvali varsa onunla, yoksa yalnız yığın + store üzerinden. */
+  function yiginGeriIleri(pageId, ileri) {
+    const ink = inks.get(pageId);
+    if (ink) {
+      // Öbür sayfada yazı düzenleniyorsa ink.undo yalnız düzenlemeden vazgeçerdi: önce bitir.
+      if (ink.yaziOturum) ink.yaziDuzenleVazgec();
+      if (ileri) ink.redo(); else ink.undo();
+      return;
+    }
+    const g = gecmisler.get(pageId);
+    if (!g) return;
+    const kaynak = ileri ? g.redo : g.undo, hedef = ileri ? g.undo : g.redo;
+    if (!kaynak.length) return;
+    const anlik = kaynak.pop();
+    store.updatePage(notebookId, pageId, (p) => { hedef.push(sayfaAnligi(p)); anligiYukle(p, anlik); });
+    const page = pages().find((p) => p.id === pageId);
+    if (page) nesneKatmaniniYenile(page);
+  }
+  /**
+   * Eşi kaybolmuş taşıma adımı tek tarafta geri alındıktan sonra öbür sayfayı düzeltir (geçmişsiz):
+   * kaynak sayfa geri aldıysa nesne hedeften kalkar; hedef geri aldıysa nesne kaynağa eski hâliyle döner.
+   */
+  function tekTarafliDuzelt(es, bizSayfa) {
+    const t = es.tasima;
+    if (!t) return;
+    const kaynakGeriAldi = bizSayfa === t.kaynakId;
+    const obur = pages().find((p) => p.id === (kaynakGeriAldi ? t.hedefId : t.kaynakId));
+    if (!obur) return;
+    store.updatePage(notebookId, obur.id, (p) => { p.objects = tekTarafliDuzeltme(p.objects, t, kaynakGeriAldi); });
+    nesneKatmaniniYenile(obur);
+  }
+  /**
+   * Eşli geri-al adımları (sayfalar arası taşıma): adım → { pageId, adim, tasima } (öbür sayfadaki eşi;
+   * tasima: { kaynakId, hedefId, nesneler: [{ nesne (kaynaktaki asıl hâli), hedefId }] }).
+   */
   const esAdimlar = new WeakMap();
 
   /** Parmağı izle (ekran pikseli): içerik parmakla birlikte gider. */
@@ -1729,6 +1797,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
         return { ink, offset: dir === 1 ? -page.size.w : other.size.w };
       },
       onNesneGeriYuklendi: () => nesneleriYenidenKur(page, stack),
+      butceBolen: () => (dortModu() ? 4 : 1),
       onChange: () => { activeInk = ink; geriSayfa = page.id; gecmisAl(page.id, ink.gecmis); if (isInking()) store.noteColorUsed(tool.color); store.mutate(notebookId, () => {}); renderTopbar(); invalidateSnapshot(page); refreshFrost(stack, page); }
     });
     inks.set(page.id, ink);
@@ -3730,28 +3799,44 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     if (!hedefStack) return false;
     const hedef = pages().find((p) => p.id === hedefStack.dataset.pageId);
     if (!hedef) return false;
-    const m = toPageCoords({ clientX: ekranX, clientY: ekranY }, hedefStack, hedef);
-    const kopya = structuredClone(pages().find((p) => p.id === owner.id).objects.find((o) => o.id === item.id) || item);
-    delete kopya.grup;
-    kopya.rect = { ...kopya.rect, x: m.x - kopya.rect.w / 2, y: m.y - kopya.rect.h / 2 };
-    kopya.z = maxZ(hedef) + 1;
     const kaynakYigin = gecmisYigini(owner.id);
     const kaynakAdim = kaynakYigin.undo.at(-1);
+    // Eşli Geri Al kurulamıyorsa taşıma yok (tek taraflı Geri Al nesneyi ikiler ya da yok eder).
+    if (!kaynakAdim || Array.isArray(kaynakAdim)) return false;
+    const m = toPageCoords({ clientX: ekranX, clientY: ekranY }, hedefStack, hedef);
+    const kaynakNesneler = pages().find((p) => p.id === owner.id).objects || [];
+    const tutulan = kaynakNesneler.find((o) => o.id === item.id) || item;
+    // Gruplu nesne: sürüklerken birlikte kayan üyeler (kilitsizler) de aynı farkla hedefe geçer, grup korunur.
+    const tasinan = tutulan.grup ? kaynakNesneler.filter((o) => o.id === tutulan.id || (o.grup === tutulan.grup && !o.kilitli)) : [tutulan];
+    const ddx = m.x - tutulan.rect.w / 2 - tutulan.rect.x, ddy = m.y - tutulan.rect.h / 2 - tutulan.rect.y;
+    const hedefIdler = new Set((hedef.objects || []).map((o) => o.id));
+    let z = maxZ(hedef);
+    const kopyalar = [...tasinan].sort((a, b) => (a.z || 0) - (b.z || 0)).map((o) => {
+      const k = structuredClone(o);
+      // Hedefte aynı kimlik zaten varsa (bozuk eski veri) yeni kimlik: kimliğe göre silme ikisini birden almasın.
+      if (hedefIdler.has(k.id)) k.id = uid();
+      k.rect = { ...k.rect, x: k.rect.x + ddx, y: k.rect.y + ddy };
+      k.z = ++z;
+      return { asil: o, k };
+    });
     const hedefAdim = nesneAdimi(hedef.id);
-    if (kaynakAdim && hedefAdim) {
-      esAdimlar.set(kaynakAdim, { pageId: hedef.id, adim: hedefAdim });
-      esAdimlar.set(hedefAdim, { pageId: owner.id, adim: kaynakAdim });
-    }
-    store.updatePage(notebookId, hedef.id, (p) => { p.objects.push(kopya); });
+    if (!hedefAdim) return false;
+    const asilHal = (id) => ((kaynakAdim.objects || []).find((o) => o.id === id));
+    const tasima = { kaynakId: owner.id, hedefId: hedef.id, nesneler: kopyalar.map(({ asil, k }) => ({ nesne: structuredClone(asilHal(asil.id) || asil), hedefId: k.id })) };
+    esAdimlar.set(kaynakAdim, { pageId: hedef.id, adim: hedefAdim, tasima });
+    esAdimlar.set(hedefAdim, { pageId: owner.id, adim: kaynakAdim, tasima });
+    store.updatePage(notebookId, hedef.id, (p) => { p.objects = p.objects || []; for (const { k } of kopyalar) p.objects.push(k); });
     // Kaynağın adımı sürükleme başında atıldı (onBaslangic): Geri Al önce oraya dönsün.
-    store.updatePage(notebookId, owner.id, (p) => { p.objects = p.objects.filter((o) => o.id !== item.id); });
+    const kalkan = new Set(tasinan.map((o) => o.id));
+    store.updatePage(notebookId, owner.id, (p) => { p.objects = p.objects.filter((o) => !kalkan.has(o.id)); });
     if (inks.get(owner.id)) { activeInk = inks.get(owner.id); geriSayfa = owner.id; }
-    selectedObjectId = kopya.id;
+    selectedObjectId = kopyalar.find(({ asil }) => asil.id === tutulan.id).k.id;
     selectedPageId = hedef.id;
     nesneKatmaniniYenile(owner);
     nesneKatmaniniYenile(hedef);
     renderTopbar();
-    toast(`Nesne ${pages().findIndex((p) => p.id === hedef.id) + 1}. sayfaya taşındı`);
+    const sira = pages().findIndex((p) => p.id === hedef.id) + 1;
+    toast(kopyalar.length > 1 ? `Grup (${kopyalar.length} nesne) ${sira}. sayfaya taşındı` : `Nesne ${sira}. sayfaya taşındı`);
     return true;
   }
 
@@ -5648,7 +5733,11 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
 
   // Yazarken de çalışanlar: geri al (düzenlemeyi bırakır), ara, odak.
   const YAZARKEN = new Set(["ara", "odak"]);
+  // Basılı tutunca (otomatik tekrar) sürmesi anlamlı olanlar; öbürleri (yeni sayfa, yazı kutusu, cetvel,
+  // nesne kipi, görünüm, yapıştır...) tek basışta bir kez çalışır.
+  const TEKRARLI = new Set(["geriAl", "ileriAl", "yakinlastir", "uzaklastir", "sil", "birak", "sonraki", "onceki"]);
   const onKey = (e) => {
+    // Önce: ⌘ basılı tutulup açılan liste başka tuşla kapanır, o tuş aşağıda kısayol olarak işlenir.
     komutTutma.keydown(e);
     // Yan yanada klavye yalnız son dokunulan bölmeye gidiyor.
     if (bolme && !screen.parentElement?.classList.contains("aktif")) return;
@@ -5661,6 +5750,10 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     }
     // Açık pencere (modal) varken yalnız ⌘ kısayolları değil, hiçbiri: pencere kendi tuşlarını alır.
     if (document.querySelector(".modal-backdrop")) return;
+    // Sunum ya da levha (modül paneli) açıkken değiştiricisiz tuşlar (araç harfleri, ⌫, oklar) alttaki
+    // editöre gitmesin; sunum okları kendi dinleyicisinde.
+    if (!komut && (screen.classList.contains("sunum") || document.querySelector(".mdl-perde:not(.cikis)"))) return;
+    if (k && e.repeat && !TEKRARLI.has(k.eylem)) { e.preventDefault(); return; }
     // Dikey kaydırmada ↑ ↓ kaydırır (basılı tutunca sürer); seçili nesne / kement seçimi varsa okla kayar.
     if (!komut && !e.altKey && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
       const adim = e.shiftKey ? 10 : 1;

@@ -139,7 +139,9 @@ function okumaParcasi() {
   soz.rate = okumaHizi(o.store);
   const benim = (o.nesil = (o.nesil || 0) + 1);
   soz.onend = () => { if (okuma !== o || o.nesil !== benim || o.bitti) return; o.sira++; okumaCubuguGuncelle(); okumaParcasi(); };
-  soz.onerror = (e) => { if (okuma !== o || o.nesil !== benim || o.bitti) return; if (e.error === "interrupted" || e.error === "canceled") return; toast("Sesli okuma durdu"); okumayiDurdur(); };
+  // Kendi kesmelerimiz (durdur, hız/ses değişimi) yukarıdaki denetimde eleniyor: buraya gelen
+  // interrupted/canceled dışarıdan (sistem, başka ses) — çubuk takılı kalmasın, sessizce kapanır.
+  soz.onerror = (e) => { if (okuma !== o || o.nesil !== benim || o.bitti) return; if (e.error !== "interrupted" && e.error !== "canceled") toast("Sesli okuma durdu"); okumayiDurdur(); };
   window.speechSynthesis.speak(soz);
   okumaCubuguGuncelle();
 }
@@ -443,9 +445,13 @@ export function sesKur(c) {
         canliKart();
       };
       t.onerror = (e) => {
-        if (e.error === "not-allowed" || e.error === "service-not-allowed" || e.error === "audio-capture") {
+        if (e.error === "not-allowed" || e.error === "service-not-allowed") {
           o.durdu = true;
           toast("Canlı yazı kullanılamıyor; ses kaydı sürüyor");
+        } else if (e.error === "audio-capture") {
+          // Mikrofonu alamadı: kayıt da aynı mikrofondan, sürdüğünü söylemek yanlış olabilir.
+          o.durdu = true;
+          toast("Canlı yazı mikrofona ulaşamadı; ses kaydı da sessiz kalmış olabilir");
         }
       };
       // Tanıma sessizlikte kendiliğinden bitiyor: kayıt sürdükçe yeniden başlatılır.
@@ -463,6 +469,20 @@ export function sesKur(c) {
       t.start();
     };
     try { kur(); } catch (_) { canli = null; return; }
+    // Tanıma mikrofonu kayıttan alırsa (iOS) kaydın ses izi susar ya da biter: canlı yazı durur,
+    // kullanıcıya dürüstçe söylenir (kayıt sürüyor gibi görünüp sessiz kalmasın).
+    const iz = rec.stream && rec.stream.getAudioTracks ? rec.stream.getAudioTracks()[0] : null;
+    if (iz && iz.addEventListener) {
+      const kesildi = (tur) => {
+        if (canli !== o || o.durdu) return;
+        o.durdu = true;
+        try { o.tanima.abort(); } catch (_) { /* yok */ }
+        if (o.metin) { o.metin.textContent = "Canlı yazı durdu"; o.metin.classList.add("bos"); }
+        toast(tur === "ended" ? "Mikrofon kesildi: ses kaydı durdu; kaydı bitirmek için mikrofona dokun" : "Mikrofon sustu: canlı yazı durdu, ses kaydı sessiz kalabilir");
+      };
+      iz.addEventListener("mute", () => kesildi("mute"));
+      iz.addEventListener("ended", () => kesildi("ended"));
+    }
     canliKart();
     o.zamanlayici = setInterval(canliKart, 500);
   }
