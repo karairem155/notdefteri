@@ -53,7 +53,7 @@ Sıra:
 - [?] **Akıcı mı İpek mi?** — düşük öncelik: 19 Kas yazı hissi denemesinde sorun bildirmedi ("her şey yolunda gibi"); karşılaştırma istenirse sorulacak. Ayrıntı aşağıda "Yazıda gariplik hissi" altında.
 - [x] **El yazısını Google'ın tanıma servisine göndermek** (stil dönüşümü için) mi, App Store sürümünü beklemek mi? — 18 Kas. 19 Kas: "sorun ne, neden el yazısı olmuyor" → 19 Kas açıklandı. **Karar 19 Kas (kabuk kararıyla)**: Google'a gönderme yok; App Store kabuğunda Apple'ın cihazdaki tanıma özelliğiyle yapılacak. İş aşağıda Freenotes altında [ ], kabuğa bağlı.
 - [x] **Sesle yazılan metin için el yazısı tarzı font** (19 Kas, "fontu çok beğenmedim, daha el yazısı tarzı font lazım") — seçenekler gösterildi; **karar 19 Kas**: "5 Playpen Sans ve 3 ve 2 opsiyonel olsun, default 5" → varsayılan Playpen Sans, seçenek Patrick Hand ve Kalam. Uygulama işi aşağıda "Yapılıyor".
-- [?] **Kement > Düzenle anlaşılmadı** (19 Kas, "kement anlamadım bunu") — 19 Kas anlatıldı; ardından 19 Kas: "kementi yine anlamadım ya" → **önce/sonra görseli ve adım adım yeniden anlatıldı** (19 Kas). Bekleniyor: anladı mı, iPad'de deneyecek mi. Keşfedilebilirlik sorunu güçlü (Düzenle kementin içinde gizli). Ayrıntı aşağıda Freenotes altında (v109).
+- [?] **Kement > Düzenle anlaşılmadı** (19 Kas, "kement anlamadım bunu") — 19 Kas anlatıldı; ardından 19 Kas: "kementi yine anlamadım ya" → **önce/sonra görseli ve adım adım yeniden anlatıldı** (19 Kas). Bekleniyor: anladı mı, iPad'de deneyecek mi. Keşfedilebilirlik sorunu güçlü (Düzenle kementin içinde gizli). Ayrıntı aşağıda Freenotes altında (v109). 2 Ara: v123 ilk kullanım ipuçlarına Kement › Düzenle baloncuğu eklendi (cccec25) — iPad denemesi (63).
 
 ## Yapılıyor
 
@@ -168,6 +168,14 @@ Tam metin: "tasarımı değiştirirken bazı özellikler mi gitmiş, basılı tu
 - [i] (55) Uzun kaydırmadan sonra yeni gelen sayfalar boş/eksik görünüyor mu (tuval belleği) — v122
 - [i] (56) Kaydır modunda yazı kutusu ve tablo düzenleme — v122
 - [i] (57) Kaydırıp Geri Al: son yazılan sayfaya dönüp oradan geri alıyor mu — v122
+- [i] (58) Uç önizlemesi **gerçek Pencil'da**: havadaki halka ucun tam altında mı (konum), kalem kalkınca/hızlı gezerken iz ya da hayalet (ghosting) kalıyor mu — v123 (cccec25, 2 Ara)
+- [i] (59) Kaligrafi ucu 240 Hz'de akıcı mı (takılma, gecikme); uç açısı/kontrast değişince eski yazı aynı kalıyor mu; kement türe göre süzgeci ve kement çevirme — v123
+- [i] (60) PDF içi bağlantı **parmakla**: dokununca gidiyor mu (~340 ms gecikme normal); avuç koyunca yanlışlıkla açılmıyor mu; kalemle dokununca açılmaması bilinçli — v123
+- [i] (61) PDF metin seçimi + işaret çubuğu (Vurgula / Altını Çiz / Üstünü Çiz) iOS'un kendi Kopyala balonuyla çakışıyor mu — v123
+- [i] (62) PDF form doldurma: alana dokun, yaz; önceden dolu form okunuyor mu; değer sayfada kalıyor mu (PDF dosyasına alan olarak yazılmadığı biliniyor) — v123
+- [i] (63) İpucu baloncukları: ilk açılışta doğru yerde çıkıyor mu, bir kez çıkıp kayboluyor mu, Kement › Düzenle ipucu görünüyor mu; Ayarlar › İpuçları ile yeniden — v123
+- [i] (64) Hızlı not: raftaki düğme tek dokunuşla yeni not açıyor mu (ana ekran simgesine basılı tutma kısayolu iOS'ta çıkmaz); Favoriler / Son Açılanlar, akıllı klasör, çoklu seçim + toplu taşı/etiketle — v123
+- [i] (65) Uygulamayı kapat-aç: ayarlar (ipuçları, kement süzgeci, kaligrafi, uç önizlemesi, yazdırma kâğıdı, örtüler) ve alt bar paleti korunuyor mu; özel ölçü, şablon çizgi ayarı, planlayıcı bağlantıları, PDF yanına not alanı, İçindekiler, Bilgi Kartları — v123
 
 ## Yapılacaklar
 
@@ -210,6 +218,21 @@ Kaynak: https://claude.ai/artifact/4DXNBCSUMUHur7nEssLmfY (150 madde; "eksik de�
   - [i] **ESKİ HATA: klasöre konan görsel temizlikte siliniyordu** (2 Ara, v120 incelemesinde bulundu) — düzeldi — **v120** (8d9d129, 2 Ara). iPad denemesi (47).
 - [i] Akıllı karanlık mod — Ayarlar > Görünüm (Açık / Koyu / Sistem) + "Koyu sayfa" (açık kâğıt koyu, koyu mürekkep açık, yalnız ekranda); dışa aktarma ve yazdırma hep açık kâğıt — **v120** (8d9d129, 2 Ara). iPad denemesi (44).
   - [i] **HATA: iPad kendiliğinden koyuya geçince açık defter baştan kuruluyordu** (2 Ara, v120 incelemesinde bulundu; Geri Al geçmişi ve ses kaydı gidiyordu) — artık yalnız yeniden çiziliyor — **v120** (8d9d129, 2 Ara). iPad denemesi (44).
+
+### Rakip listesi — dalga 1 (2 Ara, v123)
+Ayrıntılı durum ve kalan dalga planı: `takip/rakip-denetimi.md` (v123'te VAR 52 · KISMEN 24 · YOK 74; web'de yapılabilir 41 madde kaldı). Numaralar o dosyadaki madde numaraları. Hepsi **v123** (cccec25, 2 Ara; paket commit'leri aşağıda).
+- [i] **P1 kalem** — 2.5 kement türe göre süzgeci, 2.4 kement seçimini yatay/dikey çevirme, 12.4 havadaki Pencil'da uç önizlemesi (ayardan kapatılır), 1.1+1.3 kaligrafi ucu (uç açısı + kontrast; ayar sonradan değişince eski yazı değişmez); çizgi yolu önbelleği (kaligrafi, dolma, basınçlı, kurşun hızlandı; kurşun greni aynalanıyor) — 4f677a1, 9618da7, 834708f; `test/kalem-p1-testi.mjs`. iPad denemesi (58), (59).
+- [ ] **P1 kalanları** — 1.14 düşük gecikmeli mürekkep (tahmini noktalar / `desynchronized`), sulu boya, sim, yağlı boya, 1.9 yeniden dizme — dalga 1'de yapılmadı → Dalga 2 (2 Ara).
+- [i] **P4 PDF** — 4.2+11.4 PDF içi bağlantılar (Etsy planlayıcıları; parmakla açılır, avuç korumalı; **kalem bağlantı açmaz — bilinçli**), 4.1 PDF metin seçiminden Vurgula / Altını Çiz / Üstünü Çiz, 4.11 kement görüntüsünü başka sayfaya gönder + kaynağa bağlantı, 4.9 PDF form doldurma (değer sayfada yazı nesnesi; **PDF dosyasına form alanı olarak yazılmıyor; imza alanı yok**) — e6f07a1, 923e938, 18925c2 (kenarlı sayfada bağlantı yeri, avuç koruması, önceden dolu formlar); `web/js/pdfbag.js`, `test/pdf-testi.mjs`. iPad denemesi (60), (61), (62).
+- [i] **P3 kütüphane** — 7.11 hızlı not (+ manifest kısayolları; **iOS'ta manifest kısayolu çalışmaz**), 7.4 Favoriler / Son Açılanlar (son açılanlar en çok 8, `web/js/editor.js` 108), 7.2 akıllı klasörler (etiket/tarih/favori kuralı), 7.9 çoklu seçim + toplu taşı/etiketle/favori/çöpe at + sıralama — 56a2571, 325888f; `web/js/kutuphane-kurallari.js`, `test/kutuphane-testi.mjs`. iPad denemesi (64).
+- [i] **P5 şablon/sayfa** — 3.7 özel sayfa ölçüsü (en × boy, mm/cm), 3.5 şablon çizgi aralığı/rengi/kalınlığı, 4.4 başka deftere kopyala/taşı, 3.4 Kanban + 4 yeni şablon (Günlük plan, Toplantı notu, Storyboard, Harcama tablosu; toplam 19), 3.6 otomatik tarihli köprülü planlayıcı, 3.8 PDF yanına not alanı (Kenar Boşluğu **yalnız PDF/şablon görselli sayfalarda**) — 227b15f, d317f61, e5b42a7; `web/js/sayfaislem.js`, `web/js/planlayici.js`, `test/sayfa-paketi-testi.mjs`. iPad denemesi (65).
+- [ ] **P5 kalanı** — 3.10 sayfa içinde alt sayfa → Dalga 2 (2 Ara).
+- [i] **P8 yeni modüller** — 7.5 içindekiler paneli (`web/js/icindekiler.js`), 11.7 ilk kullanım ipuçları (`web/js/ipucu.js`; Kement › Düzenle keşfedilebilirliği dahil, Ayarlar › İpuçları'ndan yeniden), 4.12 bilgi kartları + aralıklı tekrar (SM-2; `web/js/kartlar.js`, `web/js/tekrar.js`; ezber örtüleri kendiliğinden kart) — 2df2a66, b8b83ba, e5b42a7; `test/kartlar-testi.mjs`. iPad denemesi (63), (65).
+- [ ] **P8 kalanları** — 9.2 yerel sayfa yorumları, 7.8 kayıtlı görünümler; ayrıca 14.2 `privacy.html` (dalga 1 planındaydı, yapılmadı), 11.6 çıkartma paket altyapısı, 4.13 LaTeX, 4.7 video oynatıcı, 15.3 daktilo, 14.1 gerçek şifreleme → Dalga 2 (2 Ara).
+- [i] **HATA: bazı ayarlar ve alt bar paleti her açılışta sıfırlanıyordu** (2 Ara, dalga 1 incelemesinde bulundu) — ipuçları, kement süzgeci, kaligrafi, uç önizlemesi, yazdırma kâğıdı, örtüler ve palet `DEFAULT_SETTINGS`'te eksikti; eklendi. Kütüphane seçim düğmesi CSS'i kement kalemini bozuyordu, düzeldi — 7666a62 (v123). iPad denemesi (65).
+- [i] **İnceleyici bulguları** — kopyada sesli yazı eşleşmesi, kart puanı sessiz kaydediliyor — e5b42a7 (v123).
+- [ ] **Dalga 2** (sıra `takip/rakip-denetimi.md` "Önerilen sıra"): P2 (önce S'ler: 12.15 kısayollar, 3.3 zoom ön ayarı, 2.10 cetvel ölçeği, 2.11 saydamlık/kırpma, 2.12 sembol kitaplığı, 4.9 imza; sonra M'ler), P6 ses (5.5, 13.3, 5.2), P7 içe/dışa aktarma (4.6 Markdown, 8.4 vektör PDF/SVG, 8.9 zip, 8.10 Evernote), P5 3.10, P1 sulu boya/sim/yağlı boya + 1.9 + 1.14, P8 9.2/7.8 ve kalanları — 2 Ara.
+- [ ] **Dalga 3** — P9: 13.4 erişilebilirlik → 13.1 sağdan sola → 13.2 çok dilli arayüz → 2.9 katmanlar → 3.1+3.2 sonsuz tuval + mini harita — 2 Ara.
 
 ### Yalnız native (App Store) sürümde
 - [ ] Apple Pencil çift dokunma ve sıkma
@@ -274,6 +297,7 @@ Takip v86'dan (41ef65b, 29 Eki) başlar; öncesi (raf görünümü, sekmeler, ma
 - [i] Tablolar; Yazdır…; iç içe klasör; akıllı karanlık mod (Açık/Koyu/Sistem + Koyu sayfa); klasör görseli temizlikte silinmiyor; koyuya geçişte açık defter baştan kurulmuyor — v120 (8d9d129, 2 Ara; canlı doğrulandı)
 - [i] Desenli ezber bandı (5 desen + renk, Stili/Rengi Değiştir); tema renk paletleri; kement > Görüntü (Kopyala/Paylaş/Sayfaya Ekle, saydam); PDF'te temiz vurgu (hazır renkler, Düz Vurgu, çarpma karışımı); renkli masalarda Apple paneli; Dışa Aktar/Yazdır'da "Ezber Örtülerini Dahil Et"; eski hatalar: buzlu bant 2–4 kez kayıt, PDF satırında fosforlu ucu kayması — v121 (19ba41d, 2 Ara; canlı doğrulandı)
 - [i] Dikey sürekli kaydırma (Tek | Çift | Kaydır; yalnız görünen sayfalar kurulur, avuç koruması, Geri Al son yazılan sayfaya bağlı) — v122 (10bd7c3, 877d4fc, d157d1d, 2 Ara; canlı doğrulandı)
+- [i] Rakip dalga 1: kement süzgeci/çevirme, uç önizlemesi, kaligrafi + çizgi yolu önbelleği; PDF içi bağlantılar, seçimden vurgula/altını/üstünü çiz, görüntüyü başka sayfaya + kaynağa bağlantı, form doldurma; hızlı not, Favoriler/Son Açılanlar, akıllı klasörler, çoklu seçim + sıralama; özel ölçü, şablon çizgi ayarı, deftere kopyala/taşı, Kanban + 4 şablon (19), tarihli köprülü planlayıcı, PDF yanına not alanı; İçindekiler, ilk kullanım ipuçları, bilgi kartları (SM-2); ayarların sıfırlanması düzeldi — v123 (cccec25, 2 Ara; canlı doğrulandı)
 - [x] GitHub Pages yayını iki kez "No artifacts named github-pages" ile düştü (kod dışı, GitHub gecikmesi) → `pages.yml` ilk deneme düşerse 45 sn bekleyip yeniden deniyor — 9fa663c (23 Kas; v117 canlıda doğrulandı, yeniden deneme adımının gerçek bir düşüşte çalıştığı görülmedi)
 - [x] Pinterest sayfa tasarımları sorusu cevaplandı (kişisel kullanım: Şablonlarım; dağıtım: kendi/AI tasarımı)
 - [x] Pazar araştırması ve rakip açığı listesi (150 madde) — https://claude.ai/artifact/4DXNBCSUMUHur7nEssLmfY
