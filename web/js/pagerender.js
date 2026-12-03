@@ -7,6 +7,7 @@ import { drawStroke, orderForDrawing, koyuTuvalIsaretle, vurguCarpimIsaretle, ac
 import { tabloCiz } from "./tablo.js";
 import { koyuKagit, koyuMurekkep } from "./gorunum.js";
 import { BANT_SEKLI, bantDeseniCiz, ortuleriCiz } from "./ortu.js";
+import { yorumIgneleriniCiz } from "./moduller-veri.js";
 
 /**
  * Çift sayfada foldu geçen nesne: sahibi tek sayfa, ama komşuda da görünür.
@@ -237,6 +238,8 @@ export async function renderPageCanvas(page, scale, opts = {}) {
   // Ezber örtüleri (buzlu ve desenli bant): yalnız istenince (dışa aktarma, görüntü al).
   // Buzlu örtünün kendi önizlemesi bu çizimden üretildiği için varsayılan kapalı.
   if (opts.ortuler) ortuleriCiz(ctx, page, canvas, scale);
+  // Sayfa yorumları (yorumlar.js): yalnız PNG/JPG dışa aktarmada istenince, numaralı iğne olarak.
+  if (opts.yorumlar) yorumIgneleriniCiz(ctx, page, { cozulenler: store.settings.yorumCozulenler !== false });
   return canvas;
 }
 

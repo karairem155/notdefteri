@@ -798,6 +798,32 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
         page.sekme && h("button", { class: "btn primary", type: "button", onTap: () => tak(page.sekme.tur | 0) }, "Tamam"))));
   }
 
+  // ---------- P8 modülleri (yorumlar.js, gorunumler.js, altsayfa.js, paketler.js, daktilo.js): yalnız köprü ----------
+  function p8Ctx() {
+    return {
+      notebookId, ekran: screen, govde: editorBody, kaydirmaModu, nesneAdimi,
+      seciliSayfa: () => selectedPageId,
+      sayfayaGit: (id) => { if (id !== selectedPageId || kaydirmaModu()) selectPage(id); },
+      yenile: () => renderStage(),
+      zoom: () => zoom,
+      zoomAyarla: (z) => { if (kaydirmaModu()) { zoom = Math.max(KAYDIR_ZOOM[0], Math.min(KAYDIR_ZOOM[1], z)); kaydirSigdir(); } else { zoom = Math.max(0.4, Math.min(6, z)); pan = { x: 0, y: 0 }; applyTransform(); } },
+      kaydir: (dx, dy) => {   // ekran pikseli
+        if (kaydirmaModu() && kay.kolon) { const s = fitScale * zoom; kay.x -= dx / s; kay.y -= dy / s; kay.algila = true; kaydirUygula(); }
+        else if (zoomed()) { pan = { x: pan.x + dx, y: pan.y + dy }; applyTransform(); }
+      },
+      sayfaDegistir: (yon) => movePage(yon),
+      odak: odakModu,
+      lazerAc: () => { const yedek = { ...tool }; selectTool("lazer"); return () => { tool = yedek; renderBench(); renderTopbar(); applyModes(); }; },
+      koy: (g) => panelCtx.putMySticker(g)
+    };
+  }
+  const p8 = (dosya, islev) => { flushInk(); import(dosya).then((m) => m[islev](p8Ctx())); };
+  /** Yorum iğneleri: katman varsa yenilenir; yorumu olan sayfada modül yüklenip kurulur. */
+  const yorumKatmani = (stack, page) => {
+    if (stack._yorumYenile) stack._yorumYenile();
+    else if (page.yorumlar && page.yorumlar.length) import("./yorumlar.js").then((m) => { if (stack.isConnected) m.yorumKatmaniKur(stack, page, p8Ctx()); });
+  };
+
   function pageActionsMenu() {
     const page = selectedPage();
     const index = selectedIndex();
@@ -806,6 +832,10 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       { bolum: "Sayfa" },
       { title: "Sayfa Ekle…", icon: "plus", onSelect: () => openAddPageSheet(notebookId, insertAnchor(), (id) => selectPage(id)) },
       { title: page.sekme ? "Yer İşaretini Düzenle" : "Yer İşareti Tak", icon: "yerIsareti", onSelect: sekmeMenu },
+      // P8 (9.2, 3.10, 15.3): yorumlar, alt sayfalar ve daktilo belgesi kendi dosyalarında (köprü: p8Ctx).
+      { title: "Yorum Ekle", icon: "note", onSelect: () => p8("./yorumlar.js", "yorumEkleKipi") },
+      { title: "Alt Sayfalar", icon: "page", onSelect: () => p8("./altsayfa.js", "altSayfalarAc") },
+      { title: "Daktilo Belgesi", icon: "text", onSelect: () => p8("./daktilo.js", "daktiloAc") },
       { title: "Şablonu Değiştir", icon: "grid", onSelect: () => import("./addpage.js").then((m) => m.openTemplatePicker((t, tum) => {
         if (tum) { for (const p of pages()) if (!p.pdf) store.setTemplate(notebookId, p.id, t); toast("Şablon bütün sayfalara uygulandı"); }
         else store.setTemplate(notebookId, page.id, t);
@@ -850,6 +880,9 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       // Yeni modüller (P8): içindekiler paneli ve bilgi kartları kendi dosyalarında.
       { title: "İçindekiler", icon: "list", onSelect: () => { flushInk(); import("./icindekiler.js").then((m) => m.icindekilerAc({ notebook: nb(), sekmeTurleri: sekmeTurleri(), mevcutSayfa: selectedPageId, onJump: (id) => { if (id !== selectedPageId || kaydirmaModu()) selectPage(id); } })); } },
       { title: "Bilgi Kartları", icon: "note", onSelect: () => { flushInk(); import("./kartlar.js").then((m) => m.kartlarAc({ notebook: nb(), mevcutSayfa: selectedPageId, onJump: (id) => { if (id !== selectedPageId || kaydirmaModu()) selectPage(id); } })); } },
+      { title: "Yorumlar", icon: "list", onSelect: () => p8("./yorumlar.js", "yorumlarAc") },
+      { title: "Görünümler ve Sunum", icon: "play", onSelect: () => p8("./gorunumler.js", "gorunumlerAc") },
+      { title: "Çıkartma Paketleri", icon: "postit", onSelect: () => p8("./paketler.js", "paketlerAc") },
       { title: "Yazdır…", icon: "printer", onSelect: () => openExportPanel({ yazdir: true }) },
       { title: "Yedekle", icon: "export", onSelect: () => import("./backup.js").then((m) => m.exportBackup()) },
       { title: "Ayarlar", icon: "gear", onSelect: () => { flushInk(); navigate("#/settings"); } },
@@ -1580,6 +1613,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     stack._layers = { objectsLayer, coversLayer, canvas, selectLayer, textLayer, linkLayer, formLayer };
     stack._pageId = page.id;
     renderRuler(stack, page);
+    yorumKatmani(stack, page);
     // Geçerli kipler (form doldurma, metin seçme, okuma, nesne düzenleme) yeni kurulan yığına da: sayfa
     // sayfa görünümde çevirince form katmanı görünmüyor, tuval devre dışı kalmıyordu.
     stackKipi(stack);
@@ -2904,6 +2938,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       renderCovers(stack._layers.coversLayer, page, stack);
       // Form çerçevelerinin "dolu" görünümü geri alınan değere göre.
       if (stack._layers.formLayer && stack._layers.formLayer._alanlar) formAlanlariniCiz(stack, page.id);
+      yorumKatmani(stack, page);   // Geri Al yorumları da geri getirir
     }
     refreshNeighbour(page);
     touchPage(page);
@@ -3033,6 +3068,8 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
         el.append(play, h("div", { class: "audio-wave" }, ...Array.from({ length: 16 }, () => h("i"))), h("span", { class: "audio-time" }, formatDuration(object.duration || 0)), hiz);
       } else if (object.kind === "link") {
         // Kementle seçilen mürekkebe bağlantı: görünmez alan (düzenleme kipinde kesik çizgili kutu).
+        // Alt / üst sayfa bağlantısı (altsayfa.js) küçük bir çip olarak görünür; rozetine dokununca gidilir.
+        if (object.altSayfa) el.append(h("span", { class: "altsayfa-cip" }, h("b", {}, object.altSayfa === "ust" ? "Üst sayfa" : "Alt sayfa"), " · " + baglantiEtiketi(object.baglanti)));
       } else if (object.kind !== "postit" && object.kind !== "tape" && object.kind !== "table") {
         const image = h("img", { alt: "", draggable: "false" });
         // Yatay/dikey çevirme: fotoğrafta yalnız görsel (polaroid çerçevesi yerinde), çıkartmada hepsi.
@@ -4977,7 +5014,11 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       kagit: () => store.settings.yazdirmaKagidi || "A4",
       setKagit: (v) => store.setSetting("yazdirmaKagidi", v),
       ortuler: () => !!store.settings.disaOrtuler,
-      setOrtuler: (v) => store.setSetting("disaOrtuler", v)
+      setOrtuler: (v) => store.setSetting("disaOrtuler", v),
+      yorumVar: () => pages().some((p) => p.yorumlar && p.yorumlar.length),
+      yorumlar: () => !!store.settings.disaYorumlar,
+      setYorumlar: (v) => store.setSetting("disaYorumlar", v),
+      sayfaYorumlari: (i) => pages()[i].yorumlar || []
     }, { yazdir: secenek.yazdir === true }), "export");
   }
 
