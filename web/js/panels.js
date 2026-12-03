@@ -1027,7 +1027,11 @@ export function textPanel(ctx) {
     h("div", { class: "sp-section" }, "Ses"),
     h("div", { class: "sp-nav" },
       Object.assign(navRow("audio", kayit ? "Ses Kaydını Durdur" : "Sesli Not Kaydet", () => ctx.toggleAudio(), kayit ? "Kayıt sürüyor; dokun, sayfaya eklensin" : "Sayfaya oynatılabilir not düşer", "#e5484d"), { className: "sp-nav-row" + (kayit ? " kayitta" : "") }),
-      navRow("mic", dinliyor ? "Sesle Yazmayı Bitir" : "Sesle Yaz", () => ctx.sesleYaz(), "Konuş, yazı kutusuna yazılsın", "#7a5af0")));
+      navRow("mic", dinliyor ? "Sesle Yazmayı Bitir" : "Sesle Yaz", () => ctx.sesleYaz(), "Konuş, yazı kutusuna yazılsın", "#7a5af0"),
+      ctx.sesDosyasi ? navRow("download", "Ses Dosyası Ekle", () => ctx.sesDosyasi(), "m4a, mp3 ya da wav; sayfaya ses notu olarak düşer", "#0e8f8a") : null),
+    // Konuşma tanıma olmayan tarayıcıda bu ayar hiç görünmez.
+    ctx.tanimaVar && ctx.tanimaVar() ? grup(
+      toggleRow("Kayıtta Canlı Yazı", "Kayıtta konuşulanlar zamanıyla yazıya dökülür", !!ctx.transkriptAcik(), (on) => ctx.transkriptAyarla(on))) : null);
 }
 
 

@@ -21,7 +21,7 @@ import { openNotebookSearch } from "./arama.js";
 import { navigate, adresYaz } from "./app.js";
 import { kilitAcikMi, kilitAc } from "./kilit.js";
 import { koyuKagit } from "./gorunum.js";
-import { sesKur } from "./ses.js";
+import { sesKur, tanimaVar } from "./ses.js";
 import { tabloOlustur, tabloDuzelt, tabloIzgarasi, izgaraOlcule, hucreBul, satirEkle, satirSil, sutunEkle, sutunSil, satiriUzat, sonrakiHucre, satirSayisi, sutunSayisi, satirYuksekligi } from "./tablo.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -2813,6 +2813,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       banner.replaceChildren(h("span", {}, "Basılı tutup metni seç, sonra:"),
         h("button", { class: "btn small banner-ikincil", type: "button", onTap: () => { const t = getSelectionText(); if (!t) { toast("Önce metni seç."); return; } navigator.clipboard.writeText(t).then(() => toast("Kopyalandı")).catch(() => toast("Kopyalanamadı")); } }, "Kopyala"),
         h("button", { class: "btn small banner-ikincil", type: "button", onTap: () => { const t = getSelectionText(); if (!t) { openTranslateDialog(""); return; } ceviriGoster(t, secimKutusu()); } }, "Çevir"),
+        h("button", { class: "btn small banner-ikincil", type: "button", onTap: () => { const t = getSelectionText(); if (!t) { toast("Önce metni seç."); return; } ses.sesliOku(t); } }, "Sesli Oku"),
         h("button", { class: "btn small primary", type: "button", onTap: () => { textSelectMode = false; isaretCubugu.gizle(); applyModes(); renderTopbar(); } }, "Bitti"));
     } else if (isFrosted()) {
       banner.hidden = false;
@@ -3143,6 +3144,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
               : null,
             font: object.kind === "text" ? () => textStyleMenu(object, page) : null,
             translate: object.kind === "text" ? () => openTranslate(object.text, stack.querySelector(`[data-id="${object.id}"]`)?.getBoundingClientRect() || null) : null,
+            oku: object.kind === "text" ? () => ses.sesliOku(object.text) : null,
             rotate: () => { nesneAdimi(page.id); store.updatePage(notebookId, page.id, (p) => { const o = p.objects.find((x) => x.id === object.id); if (o) o.rotation = (o.rotation + 90) % 360; }); },
             duplicate: () => { clipboard.objects = [structuredClone(object)]; clipboard.strokes = []; toast("Kopyalandı: sayfada parmağını basılı tut, Yapıştır çıkar"); renderBench(); },
             front: () => { nesneAdimi(page.id); store.updatePage(notebookId, page.id, (p) => { const o = p.objects.find((x) => x.id === object.id); if (o) o.z = maxZ(p) + 1; }); },
@@ -3419,6 +3421,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       actions.spread && btn("İki sayfayı kapla", "books", actions.spread), actions.spread && h("div", { class: "sep" }),
       actions.font && btn("Yazı tipi", "note", actions.font), actions.font && h("div", { class: "sep" }),
       actions.translate && btn("Çevir", "share", actions.translate), actions.translate && h("div", { class: "sep" }),
+      actions.oku && btn("Sesli Oku", "wave", actions.oku, "", false), actions.oku && h("div", { class: "sep" }),
       btn("Döndür", "rotate", actions.rotate), h("div", { class: "sep" }),
       btn("Kopyala", "copy", actions.duplicate), h("div", { class: "sep" }),
       btn("Öne al", "front", actions.front), h("div", { class: "sep" }),
@@ -3663,7 +3666,11 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       addTable: () => { closePopover(); tabloEkleSecici(); },
       openTranslate: () => { closePopover(); openTranslateDialog(getSelectionText()); },
       isRecording: () => !!recording,
-      toggleAudio: () => { closePopover(); toggleAudioNote(); }
+      toggleAudio: () => { closePopover(); toggleAudioNote(); },
+      sesDosyasi: () => { closePopover(); ses.sesDosyasiEkle(); },
+      tanimaVar: () => tanimaVar(),
+      transkriptAcik: () => !!store.settings.sesTranskript,
+      transkriptAyarla: (on) => store.setSetting("sesTranskript", !!on)
     }), "text");
     renderBench();
   }
@@ -5031,7 +5038,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
   function aramaAc() {
     flushInk();
     closePopover();
-    openNotebookSearch({ notebook: nb(), sekmeTurleri: sekmeTurleri(), mevcutSayfa: selectedPageId, onJump: (id) => { if (id !== selectedPageId || kaydirmaModu()) selectPage(id); } });
+    openNotebookSearch({ notebook: nb(), sekmeTurleri: sekmeTurleri(), mevcutSayfa: selectedPageId, onJump: (id) => { if (id !== selectedPageId || kaydirmaModu()) selectPage(id); }, onSes: (sesId, sn) => sesiCal(sesId, Math.max(0, sn - 0.3)) });
   }
 
   // Klavye kısayolları (iPad klavyesi ya da Magic Keyboard ile):

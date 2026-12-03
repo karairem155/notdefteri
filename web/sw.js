@@ -14,6 +14,7 @@ const SHELL = [
   "./css/kutuphane.css",
   "./css/sayfa.css",
   "./css/pdf.css",
+  "./css/ses.css",
   "./js/pdfbag.js",
   "./fonts/playpen-sans-latin.woff2",
   "./fonts/playpen-sans-latin-ext.woff2",
