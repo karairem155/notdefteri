@@ -1,0 +1,29 @@
+/* Dosyadan İçe Aktar penceresi (ice-aktar.js): Apple panel dili, koyu görünümde okunur. */
+.modal-card:has(> .aktar-pencere) { width: min(480px, 100%); }
+.aktar-pencere { width: min(480px, 100%); }
+.aktar-pencere .aktar-sec { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; color: var(--k-vurgu-yazi, #0a6cff); background: var(--a-dolgu, rgba(118, 118, 128, 0.12)); }
+.aktar-pencere .aktar-sec svg { stroke: currentColor; }
+.aktar-liste { margin-top: 12px; max-height: 220px; overflow-y: auto; -webkit-overflow-scrolling: touch; border-radius: 12px; background: var(--a-dolgu, rgba(118, 118, 128, 0.12)); }
+.aktar-liste[hidden] { display: none; }
+.aktar-dosya { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 10px; min-height: 44px; padding: 6px 12px; font-size: 15px; }
+.aktar-dosya + .aktar-dosya { box-shadow: 0 -0.5px 0 var(--a-cizgi, rgba(0, 0, 0, 0.09)); }
+.aktar-dosya-ad { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aktar-dosya-tur { font-size: 13px; color: var(--a-gri, #6e6e73); white-space: nowrap; }
+.aktar-dosya.desteksiz .aktar-dosya-ad { color: var(--a-gri, #6e6e73); }
+.aktar-kaldir { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 50%; background: transparent; color: var(--a-gri, #6e6e73); cursor: pointer; }
+.aktar-kaldir svg { stroke: currentColor; }
+.aktar-bolum-baslik { margin: 16px 0 8px; font-size: 13px; font-weight: 600; color: var(--a-gri, #6e6e73); }
+.aktar-pencere .segmented.aktar-kip { display: flex; width: 100%; background: var(--a-dolgu, rgba(118, 118, 128, 0.12)); }
+.aktar-pencere .segmented.aktar-kip button { flex: 1; justify-content: center; min-height: 32px; padding: 4px 8px; font-size: 14px; }
+.aktar-pencere .segmented.aktar-kip button:disabled { opacity: 0.5; }
+.aktar-pencere p.aktar-not { margin: 8px 0 0; font-size: 13px; color: var(--a-gri, #6e6e73); }
+.aktar-cubuk { margin-top: 16px; height: 6px; border-radius: 3px; overflow: hidden; background: var(--a-dolgu, rgba(118, 118, 128, 0.12)); }
+.aktar-cubuk[hidden] { display: none; }
+.aktar-cubuk > span { display: block; width: 0; height: 100%; border-radius: 3px; background: #0a84ff; transition: width 0.2s ease; }
+.aktar-durum { min-height: 18px; margin-top: 8px; font-size: 13px; color: var(--a-gri, #6e6e73); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aktar-pencere .btn.primary:disabled, .aktar-pencere .btn:disabled { opacity: 0.4; }
+
+html[data-koyu] .aktar-pencere .aktar-sec { color: var(--k-vurgu-yazi, #4da3ff); }
+html[data-koyu] .aktar-dosya-ad { color: var(--k-yazi, #f5f5f7); }
+html[data-koyu] .aktar-dosya.desteksiz .aktar-dosya-ad, html[data-koyu] .aktar-dosya-tur, html[data-koyu] .aktar-durum,
+html[data-koyu] .aktar-bolum-baslik, html[data-koyu] .aktar-pencere p.aktar-not, html[data-koyu] .aktar-kaldir { color: var(--k-ikincil, rgba(235, 235, 245, 0.6)); }

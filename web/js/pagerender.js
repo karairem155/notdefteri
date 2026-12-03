@@ -160,16 +160,22 @@ export async function renderPageCanvas(page, scale, opts = {}) {
       ctx.fillStyle = koyu ? koyuMurekkep(object.color || "#1C1C1E") : object.color || "#1C1C1E";
       ctx.font = `${object.size || 24}px ${object.font || "'Bradley Hand', 'Segoe Script', cursive"}`;   // editor.js ESKI_YAZI_TIPI
       ctx.textBaseline = "top";
-      const words = (object.text || "").replace(/\[x\]/gi, "☑").replace(/\[ \]/g, "☐").split(/\s+/);
-      let line = "";
+      // Satır sonları korunur (ekrandaki white-space: pre-wrap gibi); eskiden bütün metin tek paragrafa akıyordu.
+      const satirlar = (object.text || "").replace(/\[x\]/gi, "☑").replace(/\[ \]/g, "☐").split("\n");
       let y = -object.rect.h / 2 + 6;
       const maxW = object.rect.w - 16;
-      for (const word of words) {
-        const test = line ? line + " " + word : word;
-        if (ctx.measureText(test).width > maxW && line) { ctx.fillText(line, -object.rect.w / 2 + 8, y); line = word; y += (object.size || 24) * 1.25; }
-        else line = test;
+      const lh = (object.size || 24) * 1.25;
+      for (const satir of satirlar) {
+        // Boşluklar korunur (satır başı girintisi, kod): kelimeler tek boşlukla ayrılıp yeniden birleşir.
+        let line = null;
+        for (const word of satir.replace(/\t/g, "    ").split(" ")) {
+          const test = line === null ? word : line + " " + word;
+          if (line !== null && line.trim() && ctx.measureText(test).width > maxW) { ctx.fillText(line, -object.rect.w / 2 + 8, y); line = word; y += lh; }
+          else line = test;
+        }
+        if (line) ctx.fillText(line, -object.rect.w / 2 + 8, y);
+        y += lh;
       }
-      if (line) ctx.fillText(line, -object.rect.w / 2 + 8, y);
     } else {
       const url = await store.assetURL(object.asset);
       const w = object.rect.w;
