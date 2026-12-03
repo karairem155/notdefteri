@@ -180,6 +180,10 @@ const DEFAULT_SETTINGS = {
   smoothing: 2,              // çizgi yumuşatma: 0 kapalı, 1 az, 2 orta, 3 çok    // çizgiyi bitirmeden sabit tutunca şekle dönüşsün
   spreadMode: false,
   surekliKaydirma: false,    // dikey sürekli kaydırma: sayfalar alt alta (açıkken Tek/Çift seçimi spreadMode'da saklı kalır)
+  dortSayfa: false,          // dört sayfa (2×2) görünümü (P2, 3.3); açıkken Tek/Çift seçimi spreadMode'da saklı kalır
+  cetvelBirim: "cm",         // cetvel ölçeği ve uzunluk ölçümü: "cm" | "inc" (P2, 2.10)
+  nesneHizala: true,         // nesne sürüklerken hizalama kılavuzları, eşit aralık, ızgaraya yapışma (P2, 2.3)
+  imzalar: [],               // kayıtlı imzalar, vektör: [{ w, h, cizgiler: [{ width, color, points }] }] (P2, 4.9; imza.js)
   libraryShelf: true,
   folders: [],               // klasör adları; defter.folder bu adlardan birini tutar
   folderStyles: {},          // klasör adı -> { color, material }: raftaki deri klasörün görünümü

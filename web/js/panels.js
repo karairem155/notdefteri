@@ -3,6 +3,7 @@
 import { h, svgIcon, toast, promptDialog, actionSheet, pressable, popoverMenu, confirmDialog } from "./ui.js";
 import { DESENLER, CIZGILI_UCLAR, KEMENT_TURLERI, kementSuzgeci, kaligrafiAyari } from "./ink.js";
 import { EZBER_STILLERI, BANT_RENKLERI } from "./ortu.js";
+import { SEMBOL_KATEGORILERI, sembolSvgYolu } from "./semboller.js";
 
 export const WIDTH_PRESETS = [1.2, 2, 3.2, 4.8, 8];          // mm karşılığı: 0.3 0.5 0.8 1.2 2.0
 export const HL_PRESETS = [6, 8, 10, 14, 20];
@@ -505,11 +506,47 @@ export function shapesPanel(ctx) {
       grup(
         toggleRow("Cetveli Göster", "Düz çizgiler çizmek için cetvel kullanın.", ctx.ruler.active(), () => ctx.ruler.toggle()),
         toggleRow("Açı Göstergesi", null, s.rulerAngle !== false, (v) => { ctx.store.setSetting("rulerAngle", v); ctx.ruler.refresh(); }),
-        toggleRow("Yapışma", "Şekiller hizalama kılavuzlarına yapışsın.", s.rulerSnap !== false, (v) => ctx.store.setSetting("rulerSnap", v)))
+        toggleRow("Yapışma", "Şekiller hizalama kılavuzlarına yapışsın.", s.rulerSnap !== false, (v) => ctx.store.setSetting("rulerSnap", v)),
+        // Cetvel ölçeği (2.10): cetvel boyunca çizerken uzunluk bu birimle yazılır.
+        h("div", { class: "sp-label-row cetvel-birim-satiri" }, h("span", {}, "Ölçek"),
+          h("div", { class: "segmented sp-segment", role: "group", "aria-label": "Cetvel birimi" },
+            ...[["cm", "cm"], ["inc", "inç"]].map(([k, ad]) => {
+              const secili = (s.cetvelBirim === "inc" ? "inc" : "cm") === k;
+              return h("button", { type: "button", class: secili ? "active" : "", "aria-pressed": String(secili), onTap: () => { ctx.store.setSetting("cetvelBirim", k); ctx.ruler.refresh(); build(); } }, ad);
+            })))),
+      h("p", { class: "sp-dipnot" }, "Cetvele yaslanarak çizince çizginin uzunluğu cetvelin ortasında yazılır."),
+      section("Nesneler"),
+      grup(toggleRow("Hizalama Kılavuzları", "Fotoğraf ve nesneleri sürüklerken kenarlara, ortaya ve eşit aralığa yapıştır; kareli sayfada ızgaraya.", s.nesneHizala !== false, (v) => ctx.store.setSetting("nesneHizala", v))),
+      ctx.sembolEkle ? sembolKitapligi(ctx) : null
     );
   };
   build();
   return shell("Şekiller ve Cetvel", ctx.close, body);
+}
+
+// Sembol kitaplığı (2.12): dokununca sembol sayfanın ortasına seçili şekil rengi ve kalınlığıyla konur.
+let sonSembolKategorisi = SEMBOL_KATEGORILERI[0].id;
+function sembolKitapligi(ctx) {
+  const kutu = h("div", { class: "sembol-kitapligi" });
+  const kur = () => {
+    const kat = SEMBOL_KATEGORILERI.find((k) => k.id === sonSembolKategorisi) || SEMBOL_KATEGORILERI[0];
+    kutu.replaceChildren(
+      h("div", { class: "segmented sembol-kategoriler", role: "tablist", "aria-label": "Sembol türü" }, ...SEMBOL_KATEGORILERI.map((k) =>
+        h("button", { type: "button", role: "tab", class: k.id === kat.id ? "active" : "", "aria-selected": String(k.id === kat.id), onTap: () => { sonSembolKategorisi = k.id; kur(); } }, k.ad))),
+      h("div", { class: "sembol-izgara", role: "tabpanel", "aria-label": kat.ad }, ...kat.semboller.map((sm) => {
+        const NS = "http://www.w3.org/2000/svg";
+        const svg = document.createElementNS(NS, "svg");
+        const pay = 6;
+        svg.setAttribute("viewBox", `${-pay} ${-pay} ${sm.w + pay * 2} ${sm.h + pay * 2}`);
+        svg.setAttribute("aria-hidden", "true");
+        const yol = document.createElementNS(NS, "path");
+        yol.setAttribute("d", sembolSvgYolu(sm));
+        svg.append(yol);
+        return h("button", { type: "button", class: "sembol-dugme", "aria-label": sm.ad + " ekle", title: sm.ad, onTap: () => ctx.sembolEkle(sm.id) }, svg);
+      })));
+  };
+  kur();
+  return h("div", {}, section("Sembol Kitaplığı"), kutu, h("p", { class: "sp-dipnot" }, "Sembol seçili gelir: sürükle, köşeden büyüt, rengini Seçim çubuğundan değiştir."));
 }
 
 // ---------- Seçim ----------
@@ -1023,7 +1060,8 @@ export function textPanel(ctx) {
       karo("check", "Yapılacaklar", "#34a853", () => ctx.addText(true)),
       karo("lassoRect", "Onay Kutusu", "#e79a1c", () => ctx.addCheckBox()),
       karo("table", "Tablo", "#0e8f8a", () => ctx.addTable()),
-      karo("translate", "Çeviri", "#2f7cf6", () => ctx.openTranslate())),
+      karo("translate", "Çeviri", "#2f7cf6", () => ctx.openTranslate()),
+      ctx.imza ? karo("imza", "İmza", "#5856d6", () => ctx.imza()) : null),
     h("div", { class: "sp-section" }, "Ses"),
     h("div", { class: "sp-nav" },
       Object.assign(navRow("audio", kayit ? "Ses Kaydını Durdur" : "Sesli Not Kaydet", () => ctx.toggleAudio(), kayit ? "Kayıt sürüyor; dokun, sayfaya eklensin" : "Sayfaya oynatılabilir not düşer", "#e5484d"), { className: "sp-nav-row" + (kayit ? " kayitta" : "") }),

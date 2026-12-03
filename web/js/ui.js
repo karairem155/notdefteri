@@ -95,6 +95,13 @@ export function svgIcon(name, size = 22) {
     pause: "M8 5v14M16 5v14",
     link: "M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1",
     lock: "M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3",
+    // P2 (nesne/seçim/tuval): klavye kısayolları, yakınlaştırma, kırpma, saydamlık, imza, sembol kitaplığı.
+    klavye: "M3 7h18v11H3zM6.5 10.5h.01M10 10.5h.01M13.5 10.5h.01M17 10.5h.01M8 14.5h8",
+    yakinlastir: "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.3 15.3L20 20M8 10.5h5M10.5 8v5",
+    kirp: "M7 3v14h14M3 7h14v14",
+    saydam: "M12 3.5a8.5 8.5 0 1 0 0 17zM12 3.5a8.5 8.5 0 0 1 0 17",
+    imza: "M3 17c3-1 4-9 6-9s-1 8 1 8 3-5 4-5 1 3 3 3 2-1 4-1M3 20.5h18",
+    sembol: "M5 5h6v6H5zM17 4l3.5 6h-7zM8 14.5a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM14 17.5h7M17.5 14v7",
     table: "M4 5h16v14H4zM4 10h16M4 15h16M10 5v14",
     printer: "M7 9V3h10v6M7 17H4v-8h16v8h-3M7 14h10v7H7z",
     laser: "M12 12m-2 0a2 2 0 1 0 4 0 2 2 0 1 0-4 0M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1",
