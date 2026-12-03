@@ -68,6 +68,7 @@ const SHELL = [
   "./js/tekrar.js",
   "./js/kartlar.js",
   "./js/ipucu.js",
+  "./js/ses.js",
   "./vendor/pdf.min.mjs",
   "./vendor/pdf.worker.min.mjs",
   "./icons/icon-180.png",
