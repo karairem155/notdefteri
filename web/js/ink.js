@@ -623,7 +623,7 @@ export class InkCanvas {
       }
     }
     // Örnekleme titremesini at: çizginin biçimi değişmez, görüntü temizlenir.
-    // Sim ve yağlı boyanın deseni noktalara bağlı: sadeleştirilmez (bkz. SADELESTIRILMEZ).
+    // Sim, yağlı ve sulu boyanın deseni / kalınlığı noktalara bağlı: sadeleştirilmez (bkz. SADELESTIRILMEZ).
     if (!stroke.shape && !SADELESTIRILMEZ.has(stroke.tool) && stroke.points.length > 8 && stroke.points.length < 4000) {
       const eps = Math.max(0.12, 0.35 / Math.max(1, this.viewScale || 1));   // yakınken daha az sadeleştir
       stroke.points = simplify(stroke.points, eps);
@@ -803,10 +803,15 @@ export class InkCanvas {
     const strokes = this.selectedStrokes();
     if (!strokes.length) return null;
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    for (const s of strokes) for (const p of s.points) {
-      minX = Math.min(minX, p[0]); minY = Math.min(minY, p[1]); maxX = Math.max(maxX, p[0]); maxY = Math.max(maxY, p[1]);
+    // Pay 10; geniş boya ve sim parıltıları (yıldızlar) bundan çok taşabiliyor: onlarda görünen kenar + 2.
+    let pad = 10;
+    for (const s of strokes) {
+      for (const p of s.points) {
+        minX = Math.min(minX, p[0]); minY = Math.min(minY, p[1]); maxX = Math.max(maxX, p[0]); maxY = Math.max(maxY, p[1]);
+      }
+      if (s.tool === "sim") pad = Math.max(pad, simTasmasi(s) + 2);
+      else if (s.tool === "sulu" || s.tool === "yagli") pad = Math.max(pad, boyaYariGenisligi(s) + 2);
     }
-    const pad = 10;
     return { x: minX - pad, y: minY - pad, w: maxX - minX + pad * 2, h: maxY - minY + pad * 2 };
   }
 
@@ -1000,6 +1005,47 @@ export class InkCanvas {
       minX = Math.min(minX, p[0]); minY = Math.min(minY, p[1]); maxX = Math.max(maxX, p[0]); maxY = Math.max(maxY, p[1]);
     }
     return minX === Infinity ? null : { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+  }
+
+  /**
+   * Mürekkebe bağlı bağlantı kutularının (sayfa biriminde {x,y,w,h}) önizlemedeki plana göre yeni yerleri;
+   * plan yoksa null. Uygula'dan ÖNCE çağrılır (oturum orada kapanır). Her kutu, en çok örttüğü kelimenin
+   * dönüşümüyle taşınır (örtmüyorsa en yakın kelimeninkiyle): merkez kelimeyle aynı yere gider, boyu
+   * kelimenin ölçeğiyle büyür (en az 24). Yeniden Diz'de kelimeler satır değiştirdiği için eski→yeni seçim
+   * kutusu oranı bağlantıyı yazının alakasız bir yerine koyuyordu.
+   */
+  yaziBaglantiYerleri(kutular) {
+    const o = this.yaziOturum;
+    if (!o || !o.plan || !kutular || !kutular.length) return null;
+    const kelimeler = new Map();   // plan kelime başına tek dönüşüm nesnesi paylaşıyor: d -> kelimenin eski kutusu
+    for (const s of this.selectedStrokes()) {
+      const d = o.plan.get(s.id);
+      if (!d) continue;
+      let k = kelimeler.get(d);
+      if (!k) kelimeler.set(d, (k = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }));
+      for (const p of s.points) {
+        if (p[0] < k.x0) k.x0 = p[0];
+        if (p[0] > k.x1) k.x1 = p[0];
+        if (p[1] < k.y0) k.y0 = p[1];
+        if (p[1] > k.y1) k.y1 = p[1];
+      }
+    }
+    if (!kelimeler.size) return null;
+    return kutular.map((r) => {
+      const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+      let enAlan = 0, enOrten = null, enUzak = Infinity, enYakin = null;
+      for (const [d, k] of kelimeler) {
+        const alan = Math.max(0, Math.min(r.x + r.w, k.x1) - Math.max(r.x, k.x0)) * Math.max(0, Math.min(r.y + r.h, k.y1) - Math.max(r.y, k.y0));
+        if (alan > enAlan) { enAlan = alan; enOrten = d; }
+        const uzak = Math.hypot(Math.max(k.x0 - cx, 0, cx - k.x1), Math.max(k.y0 - cy, 0, cy - k.y1));
+        if (uzak < enUzak) { enUzak = uzak; enYakin = d; }
+      }
+      const d = enOrten || enYakin;
+      const [q] = noktalariDonustur([[cx, cy]], d);
+      const s = d.s == null ? 1 : d.s;
+      const w = Math.max(24, r.w * s), h = Math.max(24, r.h * s);
+      return { x: q[0] - w / 2, y: q[1] - h / 2, w, h };
+    });
   }
 
   /** Uygula: tek geri-al adımı. Kalınlık (width) değişmez: yazı kalemle aynı kalınlıkta kalır. */
@@ -1448,8 +1494,9 @@ function egimliKursun(stroke) {
   return stroke.tool === "pencil" && stroke.points.some((p) => p[3] != null && p[3] < EGIM_BASLA);
 }
 
-/** Silgi ve isabet için çizginin yarı kalınlığı: gölgeleyen kurşunda en geniş yeri. */
+/** Silgi ve isabet için çizginin yarı kalınlığı: gölgeleyen kurşunda ve boya uçlarında görünen en geniş yeri. */
 function cizgiYariGenisligi(stroke) {
+  if (stroke.tool === "sulu" || stroke.tool === "yagli") return boyaYariGenisligi(stroke);
   if (!egimliKursun(stroke)) return stroke.width / 2;
   let enYatik = Math.PI / 2;
   for (const p of stroke.points) if (p[3] != null && p[3] < enYatik) enYatik = p[3];
@@ -1911,12 +1958,14 @@ function kaligrafiCiz(ctx, stroke) {
 // GÖRE farkından (dx, dy, basınç) türetilen tohumla. Böylece çizgi her çizimde, dışa aktarmada ve küçük
 // resimde aynı görünür; taşınınca deseni de taşınır, silgi bir parçasını kesince kalan parça değişmez.
 // Sim ve yağlı boya kayıtta sadeleştirilmez (finishLive): sadeleştirme noktaları değiştirip kalem kalkınca
-// parıltıları/kenarı yeniden dağıtırdı (çizilirken görülen desen kalkışta "zıplardı").
+// parıltıları/kenarı yeniden dağıtırdı (çizilirken görülen desen kalkışta "zıplardı"). Sulu boya da:
+// sadeleştirme basıncı yok sayıyor (düz çizgide 60 nokta → 2), basınçla değişen kalınlık ve uç incelmesi
+// kalkışta kayboluyordu.
 
 /** Boyama uçları: üstünden gidip gelmek boyamaktır; karalama silmez, basılı tutunca şekle dönmez. */
 export const BOYA_UCLARI = new Set(["sulu", "yagli"]);
-/** Kayıtta sadeleştirilmeyen uçlar (desen noktalara bağlı). */
-const SADELESTIRILMEZ = new Set(["sim", "yagli"]);
+/** Kayıtta sadeleştirilmeyen uçlar (desen ya da basınçla kalınlık noktalara bağlı). */
+const SADELESTIRILMEZ = new Set(["sim", "yagli", "sulu"]);
 
 /** Tamsayıları karıştıran küçük karma (FNV + karıştırma); aynı girdi her zaman aynı 32 bit. */
 function karma(...degerler) {
@@ -2002,6 +2051,7 @@ function boyaYolu(stroke, tur, kur) {
 const SULU_GOVDE = 0.3;
 const SULU_KENAR = 0.32;
 const SULU_LEKE = 0.9;
+const SULU_INCELME = 1.5;   // uç incelmesinin boyu, kalınlık katı
 
 function suluYaricap(stroke) {
   const pts = stroke.points, n = pts.length, w = stroke.width;
@@ -2013,14 +2063,48 @@ function suluYaricap(stroke) {
     for (let i = 1; i < n - 1; i++) y[i] = (rad[i - 1] + rad[i] * 2 + rad[i + 1]) / 4;
     rad = y;
   }
-  const taper = Math.min(8, Math.floor(n / 3));
-  for (let i = 0; i < taper; i++) {
-    const f = 0.3 + 0.7 * Math.sin(((i + 0.5) / taper) * Math.PI / 2);
-    rad[i] *= f;
-    rad[n - 1 - i] *= f;
+  // Uç incelmesi uzunluğa bağlı (nokta sayısına değil): iki uçtan SULU_INCELME × kalınlık boyunca
+  // (en çok çizginin üçte biri). Nokta sayısına bağlıyken 240 Hz'de (Apple Pencil) incelme ~1 px'e
+  // sıkışıyordu; sulu boya da sadeleştirilmez (SADELESTIRILMEZ), kalkışta uçlar şişmez.
+  if (n < 3) return rad;
+  const s = new Array(n);
+  s[0] = 0;
+  for (let i = 1; i < n; i++) s[i] = s[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+  const L = s[n - 1];
+  const D = Math.min(SULU_INCELME * w, L / 3);
+  if (!(D > 0)) return rad;
+  for (let i = 0; i < n; i++) {
+    const d = Math.min(s[i], L - s[i]);
+    if (d >= D) continue;
+    rad[i] *= 0.3 + 0.7 * Math.sin((d / D) * Math.PI / 2);
   }
   return rad;
 }
+/**
+ * Sulu / yağlı boyanın görünen en geniş yarı kalınlığı (silgi isabeti, seçim payı). Basınçlı boyada
+ * yarıçap genişliğin yarısını aşıyor (sulu en çok 0.65·w + kenar çizgisi, yağlı 0.625·w × %14 kıl ucu);
+ * isabet w/2 kalınca silgi görünen kenara değdiği hâlde çizgiyi tutmuyordu.
+ */
+function boyaYariGenisligi(stroke) {
+  const pts = stroke.points, w = stroke.width;
+  let pEn = 0, basincVar = false;
+  for (const p of pts) {
+    const b = p[2] == null ? 0.5 : p[2];
+    if (Math.abs(b - 0.5) > 0.02) basincVar = true;
+    if (b > pEn) pEn = b;
+  }
+  if (stroke.tool === "sulu") return (w * (basincVar ? 0.4 + pEn * 0.9 : 0.9)) / 2 + Math.max(0.5, w * 0.09) / 2;
+  return ((w * (basincVar ? 0.75 + pEn * 0.5 : 1)) / 2) * 1.14;
+}
+
+/** Sim parıltılarının çizgi ekseninden en uzak taşması (yıldızlar dahil; bkz. simNoktalari, simYollari). */
+function simTasmasi(stroke) {
+  const w = Math.max(0.6, stroke.width);
+  let gen = w;
+  if (stroke.pressure) for (const p of stroke.points) gen = Math.max(gen, widthAt(stroke, p[2] == null ? 0.5 : p[2]));
+  return 0.4 * gen + Math.max(0.24, gen * 0.23) * 2.4;
+}
+
 function suluHat(stroke, yol) {
   const rad = suluYaricap(stroke);
   serbestHat(yol, stroke.points, rad, rad, 2);
@@ -2067,6 +2151,23 @@ function lekeDokusu(renk) {
   return c;
 }
 
+// Leke deseni tuval (bağlam) ve doku başına bir kez kurulur: her sulu çizgide createPattern + setTransform
+// yeniden yapılıyordu (sulu çizgili sayfada her yeniden çizimde çizgi sayısı kadar). Doku renk başına
+// önbellekte (lekeler); önbellekten düşen dokunun deseni de WeakMap'te kendiliğinden düşer.
+const lekeDesenleri = new WeakMap();   // ctx -> WeakMap(doku tuvali -> CanvasPattern)
+function lekeDeseni(ctx, doku) {
+  if (!doku || !ctx.createPattern) return null;
+  let m = lekeDesenleri.get(ctx);
+  if (!m) { m = new WeakMap(); lekeDesenleri.set(ctx, m); }
+  let desen = m.get(doku);
+  if (desen === undefined) {
+    desen = ctx.createPattern(doku, "repeat") || null;
+    if (desen && desen.setTransform && typeof DOMMatrix !== "undefined") desen.setTransform(new DOMMatrix([0.5, 0, 0, 0.5, 0, 0]));
+    m.set(doku, desen);
+  }
+  return desen;
+}
+
 function suluCiz(ctx, stroke) {
   const a = ctx.globalAlpha;
   const yol = boyaYolu(stroke, "sulu", () => { const y = new Path2D(); suluHat(stroke, y); return y; });
@@ -2074,12 +2175,7 @@ function suluCiz(ctx, stroke) {
   ctx.fillStyle = stroke.color;
   ctx.globalAlpha = a * SULU_GOVDE;
   if (yol) ctx.fill(yol); else { kur(); ctx.fill(); }
-  const doku = lekeDokusu(stroke.color);
-  let desen = null;
-  if (doku && ctx.createPattern) {
-    desen = ctx.createPattern(doku, "repeat");
-    if (desen && desen.setTransform && typeof DOMMatrix !== "undefined") desen.setTransform(new DOMMatrix([0.5, 0, 0, 0.5, 0, 0]));
-  }
+  const desen = lekeDeseni(ctx, lekeDokusu(stroke.color));
   if (desen) {
     ctx.fillStyle = desen;
     ctx.globalAlpha = a * SULU_LEKE;

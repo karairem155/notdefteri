@@ -2564,14 +2564,20 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       onizle: (ayar) => ink.yaziDuzenleOnizle(ayar),
       uygula: () => {
         bitti = true;
+        // Her bağlantı en çok örttüğü kelimenin dönüşümüyle taşınır (plan Uygula'da kapanıyor: önce ölçülür).
+        // Yeniden Diz'de kelimeler satır değiştirdiği için eski→yeni seçim kutusu oranı bağlantıyı başka
+        // kelimenin üstüne koyuyordu.
+        const yeniYerler = baglar.length ? ink.yaziBaglantiYerleri(baglar.map((b) => b.rect)) : null;
         ink.yaziDuzenleUygula();
         const sonraKutu = ink.selectionBounds();
-        if (baglar.length && onceKutu && sonraKutu) {
-          // Eski kutudan yeni kutuya oranla eşlenir (yaziDuzenleUygula'nın adımında: Geri Al tek adım).
-          const kx = sonraKutu.w / Math.max(1, onceKutu.w), ky = sonraKutu.h / Math.max(1, onceKutu.h);
-          for (const { o, rect } of baglar) {
-            o.rect = { x: sonraKutu.x + (rect.x - onceKutu.x) * kx, y: sonraKutu.y + (rect.y - onceKutu.y) * ky, w: Math.max(24, rect.w * kx), h: Math.max(24, rect.h * ky) };
-          }
+        if (baglar.length && (yeniYerler || (onceKutu && sonraKutu))) {
+          // Plan yoksa (önizleme hiç çalışmadıysa) eski yol: eski kutudan yeni kutuya oranla
+          // (yaziDuzenleUygula'nın adımında: Geri Al tek adım).
+          const kx = onceKutu && sonraKutu ? sonraKutu.w / Math.max(1, onceKutu.w) : 1, ky = onceKutu && sonraKutu ? sonraKutu.h / Math.max(1, onceKutu.h) : 1;
+          baglar.forEach(({ o, rect }, i) => {
+            o.rect = yeniYerler ? yeniYerler[i]
+              : { x: sonraKutu.x + (rect.x - onceKutu.x) * kx, y: sonraKutu.y + (rect.y - onceKutu.y) * ky, w: Math.max(24, rect.w * kx), h: Math.max(24, rect.h * ky) };
+          });
           store.mutate(notebookId, () => {});
           nesneKatmaniniYenile(page);
         }

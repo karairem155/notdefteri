@@ -23,7 +23,7 @@ globalThis.__inkStub = {
 };
 src = src.replace(/^import .*$/gm, "");
 src = "const { uid, store, yaziyiCozumle, yaziDonusumleri, noktalariDonustur, kalemSuzgeci } = globalThis.__inkStub;\n" + src;
-src += "\nexport const __ic = { karalamaMi };\n";
+src += "\nexport const __ic = { karalamaMi, suluYaricap, cizgiYariGenisligi };\n";
 globalThis.window = { devicePixelRatio: 1 };
 globalThis.requestAnimationFrame = () => 1;
 class KayitYolu {
@@ -161,7 +161,7 @@ for (const [tool, silmeli] of [["pen", true], ["sim", true], ["sulu", false], ["
 }
 {
   const ham = Array.from({ length: 60 }, (_, i) => [100 + i * 1.3, 200 + Math.sin(i / 3) * 0.08, 0.5]);
-  for (const [tool, korunur] of [["sim", true], ["yagli", true], ["sulu", false], ["pen", false]]) {
+  for (const [tool, korunur] of [["sim", true], ["yagli", true], ["sulu", true], ["pen", false]]) {
     const sayfa = { size: { w: 600, h: 800 }, strokes: [] };
     const ink = new InkCanvas(tuval(), sayfa, { gecmis: { undo: [], redo: [] } });
     ink.live = { id: "s", tool, color: "#c33", width: 3, pressure: false, points: ham.map((p) => p.slice()) };
@@ -180,7 +180,81 @@ for (const [tool, silmeli] of [["pen", true], ["sim", true], ["sulu", false], ["
     ink.disarmHold();
   }
 }
-kontrol("BOYA_UCLARI yalnız sulu ve yağlı", BOYA_UCLARI.size === 2 && BOYA_UCLARI.has("sulu") && BOYA_UCLARI.has("yagli"));
+// ---------- sulu boya uç incelmesi: uzunluğa bağlı (240 Hz ile 100 Hz aynı), kalkışta kaybolmuyor ----------
+{
+  const cizgi = (aralik, uzunluk = 80) => Array.from({ length: Math.round(uzunluk / aralik) + 1 }, (_, i) => [100 + i * aralik, 200, Math.round((0.2 + 0.7 * i * aralik / uzunluk) * 100) / 100]);
+  const incelmeBoyu = (pts, w) => {
+    const rad = __ic.suluYaricap({ points: pts, width: w, pressure: true });
+    // Basınçla büyüyen yarıçapı incelmeden ayırmak için incelmesiz yarıçapa oranla ölç: ilk %90 noktası.
+    const tam = pts.map((p) => (w * (0.4 + p[2] * 0.9)) / 2);
+    let i = 0;
+    while (i < rad.length && rad[i] < tam[i] * 0.9) i++;
+    return { boy: pts[Math.min(i, pts.length - 1)][0] - pts[0][0], uc: rad[0] / tam[0], son: rad[rad.length - 1] / tam[tam.length - 1] };
+  };
+  for (const w of [8, 20]) {
+    const a = incelmeBoyu(cizgi(3), w), b = incelmeBoyu(cizgi(1.25), w);
+    kontrol(`sulu w=${w}: uç incelmesi 100 Hz (3 birim) ve 240 Hz (1.25 birim) örneklemede aynı boyda`, Math.abs(a.boy - b.boy) <= 3 && a.boy >= w * 0.8 && a.boy <= w * 1.6, `${a.boy.toFixed(1)} / ${b.boy.toFixed(1)} birim`);
+    kontrol(`sulu w=${w}: iki uç da incelmiş (≤ %35)`, a.uc <= 0.35 && a.son <= 0.35 && b.uc <= 0.35 && b.son <= 0.35, [a.uc, a.son, b.uc, b.son].map((v) => v.toFixed(2)).join(" "));
+  }
+  // Kayıt: basınçlı düz sulu çizgi kalkışta noktalarını (ve incelmesini) koruyor.
+  const sayfa = { size: { w: 600, h: 800 }, strokes: [] };
+  const ink = new InkCanvas(tuval(), sayfa, { gecmis: { undo: [], redo: [] } });
+  const ham = cizgi(1.25);
+  ink.live = { id: "su", tool: "sulu", color: "#c33", width: 20, pressure: true, points: ham.map((p) => p.slice()) };
+  const once = __ic.suluYaricap(ink.live);
+  ink.finishLive();
+  const sonra = __ic.suluYaricap(sayfa.strokes[0]);
+  kontrol("sulu: kalkışta yarıçaplar birebir aynı (sadeleştirme uçları şişirmiyor)", JSON.stringify(once) === JSON.stringify(sonra), `${ham.length} → ${sayfa.strokes[0].points.length} nokta`);
+}
+
+// ---------- silgi isabeti ve seçim payı: görünen kenara göre ----------
+{
+  // Hafif dalgalı (yağlı boyanın kıl ucu gürültüsü komşu farkından tohumlanıyor; dümdüz çizgide hep aynı çıkardı).
+  const duz = (tool, w, p) => ({ id: tool, tool, color: "#c33", width: w, pressure: true, points: Array.from({ length: 60 }, (_, i) => [100 + i * 2 + Math.round(Math.sin(i * 2.3) * 4) / 10, 200 + Math.round(Math.sin(i * 1.7) * 15) / 10, p]) });
+  for (const [tool, p] of [["sulu", 0.95], ["yagli", 0.95], ["sulu", 0.5], ["yagli", 0.5]]) {
+    const s = duz(tool, 20, p);
+    const gorunen = tool === "sulu" ? Math.max(...__ic.suluYaricap(s)) + Math.max(0.5, 20 * 0.09) / 2 : Math.max(...yagliOlcu(s).radSol, ...yagliOlcu(s).radSag);
+    const isabet = __ic.cizgiYariGenisligi(s);
+    kontrol(`${tool} (basınç ${p}): silgi isabeti görünen kenarı kapsıyor`, isabet >= gorunen - 1e-9 && isabet <= gorunen * 1.2 + 0.5, `görünen ${gorunen.toFixed(2)} · isabet ${isabet.toFixed(2)} (eski ${(20 / 2).toFixed(2)})`);
+  }
+  kontrol("jel (pen): isabet eskisi gibi kalınlığın yarısı", __ic.cizgiYariGenisligi({ tool: "pen", width: 3, points: [[0, 0, 0.9], [5, 0, 0.9]] }) === 1.5);
+  const sim = { id: "sim", tool: "sim", color: "#c33", width: 12, pressure: true, points: Array.from({ length: 200 }, (_, i) => [100 + i * 2, 200 + Math.sin(i / 5) * 6, 0.95]) };
+  const sayfa = { size: { w: 600, h: 800 }, strokes: [sim, duz("pen", 3, 0.5)] };
+  const ink = new InkCanvas(tuval(), sayfa, { gecmis: { undo: [], redo: [] } });
+  ink.selection = { ids: new Set(["sim"]) };
+  const b = ink.selectionBounds();
+  const disarida = simNoktalari(sim).filter(([x, y, r, , yildiz]) => { const R = yildiz ? r * 2.4 : r * 1.25; return x - R < b.x || y - R < b.y || x + R > b.x + b.w || y + R > b.y + b.h; }).length;
+  kontrol("sim: seçim kutusu parıltıları (yıldızlar dahil) kapsıyor", disarida === 0, `${disarida} parıltı dışarıda`);
+  ink.selection = { ids: new Set(["pen"]) };
+  const bp = ink.selectionBounds();
+  const jp = sayfa.strokes[1].points;
+  kontrol("jel: seçim payı eskisi gibi 10", Math.abs(bp.x - (Math.min(...jp.map((p) => p[0])) - 10)) < 1e-9 && Math.abs(bp.y - (Math.min(...jp.map((p) => p[1])) - 10)) < 1e-9);
+  // Eski pay (10) ile kaç parıltı dışarıda kalıyordu: ölçüm için.
+  const sx = sim.points.map((p) => p[0]), sy = sim.points.map((p) => p[1]);
+  const e = { x: Math.min(...sx) - 10, y: Math.min(...sy) - 10, x1: Math.max(...sx) + 10, y1: Math.max(...sy) + 10 };
+  const eskiDisari = simNoktalari(sim).filter(([x, y, r, , yildiz]) => { const R = yildiz ? r * 2.4 : r * 1.25; return x - R < e.x || y - R < e.y || x + R > e.x1 || y + R > e.y1; }).length;
+  console.log(`  (bilgi: eski 10 payıyla ${eskiDisari} parıltı kutunun dışındaydı; yeni pay ${(b.x - Math.min(...sx)) * -1})`);
+}
+
+// ---------- sulu leke deseni: tuval ve renk başına bir kez ----------
+{
+  let kurulan = 0;
+  const durum = { globalAlpha: 1, fillStyle: "#000", strokeStyle: "#000", lineWidth: 1, canvas: null };
+  const ctx = new Proxy(durum, {
+    get: (t, ad) => (ad in t ? t[ad] : ad === "createPattern" ? () => { kurulan++; return { setTransform() {} }; } : () => ({})),
+    set: (t, ad, v) => { t[ad] = v; return true; }
+  });
+  const eskiDoc = globalThis.document;
+  const tuvalYap = () => { const g = new Proxy({}, { get: () => () => ({ addColorStop() {} }), set: () => true }); return { width: 0, height: 0, getContext: () => g }; };
+  globalThis.document = { createElement: () => tuvalYap() };
+  try {
+    for (let i = 0; i < 20; i++) drawStroke(ctx, yazi("sulu", {}, 20, i * 5));
+    for (let i = 0; i < 5; i++) drawStroke(ctx, { ...yazi("sulu", {}, 20, i * 5), color: "#ff0000" });
+  } finally { if (eskiDoc === undefined) delete globalThis.document; else globalThis.document = eskiDoc; }
+  kontrol("sulu: 25 çizgi, 2 renk → leke deseni 2 kez kuruluyor (her çizgide değil)", kurulan === 2, `${kurulan} kez`);
+}
+
+kontrol("BOYA_UCLARI yalnız sulu ve yağlı",BOYA_UCLARI.size === 2 && BOYA_UCLARI.has("sulu") && BOYA_UCLARI.has("yagli"));
 
 // ---------- tahmini uç (P1 1.14): yalnız ekranda, kayda girmez ----------
 {

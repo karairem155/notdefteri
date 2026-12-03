@@ -507,8 +507,14 @@ export function yaziDonusumleri(cozum, ayar = {}) {
     if (cizgi) hedef = yaslan(hedef);
     // Paragraf ölçüsü en dar satır aralığı (ortanca değil): üç satırda bir boşluk ortancayı şişirip
     // boş satırı görünmez yapıyordu (30 ve 60 → ortanca 45, 60/45 → 1 satır).
+    // Ama ortancanın 0.45'inden dar aralıklar sayılmaz: iki satır arasına sonradan yazılmış küçük bir
+    // kelime ölçüyü küçültüp her satırı ayrı paragraf yapıyordu (tabanlar 100,140,155,195,235 → ölçü 15,
+    // 40/15 → 3 satır). Sınır 0.6 değil 0.45: boş satır aralığı tam iki katına çıkarır (30 / 60 / 60 →
+    // ortanca 60, 30 = 0.5 × ortanca, sayılmalı); araya yazılan kelime genelde aralığın 0.4'ünden yakın.
     const aralar = cozum.satirlar.slice(1).map((s, i) => s.taban - cozum.satirlar[i].taban).filter((a) => a > 0);
-    const temelAra = aralar.length ? Math.min(...aralar) : 0;
+    const araOrtanca = aralar.length ? aralar.slice().sort((a, b) => a - b)[Math.floor(aralar.length / 2)] : 0;
+    const gecerliAralar = aralar.filter((a) => a >= araOrtanca * 0.45);
+    const temelAra = gecerliAralar.length ? Math.min(...gecerliAralar) : 0;
     let x = null, oncekiTaban = null;
     for (const satir of cozum.satirlar) {
       // Boş satır (paragraf): yeni satırdan, arada bir boş satırla başlar.

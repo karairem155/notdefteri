@@ -170,6 +170,27 @@ const SAYFA = { w: 595, h: 842 };
   kontrol("paragraf: arada bir boş satır (iki satır aralığı)", kule > 0 && ara > 1.5 * (cozum.varsayilan.aralik * cozum.varsayilan.boy) * 0.99, `ara ${ara.toFixed(1)}`);
 }
 
+// ---------- 3b) paragraf ölçüsü: araya yazılmış küçük kelime her satırı paragraf yapmıyor ----------
+{
+  // Doğrudan çözüm (satır tabanları elle): tabanlar arası 40; 155'teki satır 140'ın hemen altına sonradan yazılmış.
+  const kel = (x0, taban, w = 40) => ({ ids: ["k" + x0 + "_" + taban], govde: 10, taban, ax: x0 + w / 2, x0, x1: x0 + w, cos: 1, sin: 0, rx0: -w / 2, rx1: w / 2, ry0: -10, ry1: 3, ayri: false, uyumsuz: false });
+  const coz = (tabanlar) => {
+    const satirlar = tabanlar.map((t) => ({ taban: t, kelimeler: [kel(50, t), kel(100, t), kel(150, t)] }));
+    return { kelimeler: satirlar.flatMap((s) => s.kelimeler), satirlar, haric: [], H0: 10, satirArasi: 40, varsayilan: { boy: 10, aralik: 4, bosluk: 1 } };
+  };
+  const satirTabanlari = (tabanlar) => {
+    const plan = D.yaziDonusumleri(coz(tabanlar), { diz: { genislik: 400 }, sayfa: SAYFA });
+    return [...new Set([...plan.values()].map((d) => Math.round(d.by)))].sort((a, b) => a - b);
+  };
+  const duz = satirTabanlari([100, 140, 180, 220]);
+  const araya = satirTabanlari([100, 140, 155, 195, 235]);
+  kontrol("araya yazılmış kelime: paragraf yok, düz yazıyla aynı satır sayısı", araya.length === duz.length && araya.every((t, i) => t === duz[i]), `düz ${duz.join(",")} · araya ${araya.join(",")}`);
+  // Çoğu aralığı boş satır olan yazı (liste gibi): dar aralık (0.5 × ortanca) hâlâ ölçü, boş satırlar korunur.
+  const liste = satirTabanlari([100, 130, 190, 250]);
+  // İlk iki satır tek satıra akar; sonra iki kez boş satır (satır adımı aralik × boy = 40 → 80).
+  kontrol("boş satırlı liste (30 / 60 / 60): iki boş satır korunuyor", liste.length === 3 && liste[1] - liste[0] === 80 && liste[2] - liste[1] === 80, liste.join(","));
+}
+
 // ---------- 4) uygulama: Geri Al tek adım (ink.js yaziDuzenle*) ----------
 {
   let src = fs.readFileSync(path.join(kok, "web", "js", "ink.js"), "utf8");
@@ -198,6 +219,30 @@ const SAYFA = { w: 595, h: 842 };
   kontrol("ink: Uygula → tek geri-al adımı, noktalar değişti", gecmis.undo.length === 1 && JSON.stringify(sayfa.strokes.map((s) => s.points)) !== asil);
   ink.undo();
   kontrol("ink: Geri Al tek dokunuşta asıl yazıya dönüyor", JSON.stringify(sayfa.strokes.map((s) => s.points)) === asil);
+  // Mürekkebe bağlı bağlantı: en çok örttüğü kelimeyle birlikte taşınıyor (eski→yeni seçim kutusu oranıyla değil).
+  {
+    const kel = kelimeler.find((k) => k.metin === "dolu");   // 1. satırın son kelimesi: dar dizmede alt satıra iner
+    const pts = kel.strokes.flatMap((s) => sayfa.strokes.find((q) => q.id === s.id).points);
+    const kk = kutu(pts);
+    const rect = { x: kk.x0 - 3, y: kk.y0 - 3, w: kk.x1 - kk.x0 + 6, h: kk.y1 - kk.y0 + 6 };
+    ink.selection = { ids: new Set(sayfa.strokes.map((s) => s.id)) };
+    const once = ink.selectionBounds();
+    const c2 = ink.yaziDuzenleBaslat();
+    ink.yaziDuzenleOnizle({ diz: { genislik: c2.diz.varsayilan * 0.4 } });
+    const [yeni] = ink.yaziBaglantiYerleri([rect]);
+    const hedef = kutu(kel.strokes.flatMap((s) => ink.yaziOturum.onizleme.get(s.id)));
+    const sonra = ink.yaziOnizlemeKutusu();
+    ink.yaziDuzenleVazgec();
+    const cx = yeni.x + yeni.w / 2, cy = yeni.y + yeni.h / 2;
+    const icinde = (x, y) => x >= hedef.x0 && x <= hedef.x1 && y >= hedef.y0 && y <= hedef.y1;
+    // Eski yol (seçim kutusu oranı) karşılaştırma için: merkez kelimeden ne kadar uzağa düşüyordu.
+    const kx = sonra.w / once.w, ky = sonra.h / once.h;
+    const ex = sonra.x + (rect.x + rect.w / 2 - once.x) * kx, ey = sonra.y + (rect.y + rect.h / 2 - once.y) * ky;
+    const uzak = (x, y) => Math.hypot(Math.max(hedef.x0 - x, 0, x - hedef.x1), Math.max(hedef.y0 - y, 0, y - hedef.y1));
+    kontrol("ink: Yeniden Diz'de bağlantı kelimesiyle birlikte taşınıyor (merkezi kelimenin yeni kutusunda)", icinde(cx, cy) && yeni.w >= 24 && yeni.h >= 24,
+      `yeni yol uzaklık ${uzak(cx, cy).toFixed(1)} · eski oran yolu uzaklık ${uzak(ex, ey).toFixed(1)}`);
+    kontrol("ink: plan yokken (oturum kapalı) bağlantı yeri null (çağıran eski yola düşer)", ink.yaziBaglantiYerleri([rect]) === null);
+  }
   // PDF metin satırı ızgarası: düzenli satırlarda aralık bulunur, düzensizde yok.
   const duzenli = Array.from({ length: 12 }, (_, i) => ({ x: 50, w: 400, y: 100 + i * 18, h: 12 }));
   ink.options.textLines = () => duzenli;
