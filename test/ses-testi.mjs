@@ -110,5 +110,15 @@ dene("editor.js ses bölümünü ses.js'e bağlıyor", editorSrc.includes('from 
 dene("ses.js varlık koruması kayıtlı", /store\.varlikKoru\(/.test(sesSrc));
 dene("ses notu dosyası temizlikte sayılıyor (object.asset)", /for \(const object of page\.objects\) if \(object\.asset\) used\.add/.test(storeSrc));
 
+// ---- canlı yazı ve sesli okuma dürüstlüğü ----
+const canliBas = sesSrc.slice(sesSrc.indexOf("function canliYaziBaslat("), sesSrc.indexOf("function canliYaziBitir("));
+dene("canlı yazı: kaydın ses izi mute/ended olunca durur ve uyarır", /getAudioTracks\(\)\[0\]/.test(canliBas) && canliBas.includes('addEventListener("mute"') && canliBas.includes('addEventListener("ended"') && /o\.tanima\.abort\(\)/.test(canliBas));
+dene("canlı yazı: audio-capture hatasında \"ses kaydı sürüyor\" denmez", (() => {
+  const i = canliBas.indexOf('e.error === "audio-capture"');
+  return i > 0 && !canliBas.slice(i, canliBas.indexOf("}", i)).includes("ses kaydı sürüyor");
+})());
+const okumaParca = kes(sesSrc.replace("function okumaParcasi(", "export function okumaParcasi("), "okumaParcasi");
+dene("sesli oku: dışarıdan interrupted/canceled çubuğu kapatır (takılı kalmaz)", /soz\.onerror = [^\n]*okumayiDurdur\(\); \};/.test(okumaParca) && !/"canceled"\) return;/.test(okumaParca));
+
 console.log(hata ? `\n${hata} hata` : "\nHepsi tamam");
 process.exit(hata ? 1 : 0);

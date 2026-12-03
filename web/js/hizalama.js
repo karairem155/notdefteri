@@ -98,3 +98,31 @@ function esitAralik(rect, digerleri, eksen, esik) {
     }
   };
 }
+
+// ---------- sayfalar arası taşıma (2.16): eşli Geri Al kararları ----------
+// Taşıma iki sayfanın yığınına birer adım koyar. Değişmez: taşınan nesne her an tam bir sayfada.
+
+/**
+ * Eşli adım öbür sayfanın yığınında (geri alırken undo, ileri alırken redo) nerede:
+ * "birlikte" — en üstte, iki taraf birlikte alınır; "bekle" — daha derinde, hiçbir şey alınmaz
+ * (önce öbür sayfadakiler); "kayip" — yok (sayfa silindi, geçmiş sınırdan düştü, ileri al silindi).
+ */
+export function esliGeriKarari(esYigin, esAdim) {
+  if (!esYigin || !esYigin.length) return "kayip";
+  if (esYigin[esYigin.length - 1] === esAdim) return "birlikte";
+  return esYigin.includes(esAdim) ? "bekle" : "kayip";
+}
+
+/**
+ * Eşi kayıp taşıma tek tarafta geri alındıktan sonra öbür sayfanın nesneleri (yeni dizi):
+ * kaynak geri aldıysa (nesne ona döndü) hedefteki kopyalar kalkar; hedef geri aldıysa (nesne ondan
+ * çıktı) kaynakta yoksa asıl hâliyle geri konur. tasima: { nesneler: [{ nesne, hedefId }] }.
+ */
+export function tekTarafliDuzeltme(oburNesneler, tasima, kaynakGeriAldi) {
+  let liste = (oburNesneler || []).slice();
+  for (const n of tasima.nesneler) {
+    if (kaynakGeriAldi) liste = liste.filter((o) => o.id !== n.hedefId);
+    else if (!liste.some((o) => o.id === n.nesne.id)) liste.push(structuredClone(n.nesne));
+  }
+  return liste;
+}

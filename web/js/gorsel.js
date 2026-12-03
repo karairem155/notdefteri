@@ -35,10 +35,15 @@ export function kirpPenceresi({ url, kirp, onUygula }) {
     if (w > 1) { w = 1; hh = (w * dogal.w / oran) / dogal.h; }
     k = { x: Math.min(Math.max(0, cx - w / 2), 1 - w), y: Math.min(Math.max(0, cy - hh / 2), 1 - hh), w, h: hh };
   };
+  // Görsel yüklenmeden Uygula ve oranlar kapalı: doğal boyut (dogal) bilinmeden oran 1:1 sanılır,
+  // kutu yanlış oranla yazılırdı.
+  const uygulaDugmesi = h("button", { class: "btn primary", type: "button", disabled: true, onTap: () => { if (uygulaDugmesi.disabled) return; closeModal(); onUygula(kirpDuzelt(k), dogal); } }, "Uygula");
   img.addEventListener("load", () => {
     dogal = { w: img.naturalWidth || 1, h: img.naturalHeight || 1 };
     // Sahne görseli sarıyor (fit-content): kırpma yüzdeleri doğrudan görselin yüzdeleri.
     yerlestir();
+    uygulaDugmesi.disabled = false;
+    for (const d of oranDugmeleri) d.disabled = false;
   });
   img.src = url;
   yerlestir();
@@ -81,8 +86,9 @@ export function kirpPenceresi({ url, kirp, onUygula }) {
   kutu.addEventListener("pointerup", bitir);
   kutu.addEventListener("pointercancel", bitir);
 
-  const oranDugmeleri = ORANLAR.map(([id, ad, v]) => h("button", { type: "button", class: id === "serbest" ? "active" : "", "aria-pressed": String(id === "serbest"), "data-oran": id,
-    onTap: () => {
+  const oranDugmeleri = ORANLAR.map(([id, ad, v]) => h("button", { type: "button", class: id === "serbest" ? "active" : "", "aria-pressed": String(id === "serbest"), "data-oran": id, disabled: !img.complete || !img.naturalWidth,
+    onTap: (e) => {
+      if (e && e.currentTarget && e.currentTarget.disabled) return;
       oran = v;
       for (const d of oranDugmeleri) { const sec = d.dataset.oran === id; d.classList.toggle("active", sec); d.setAttribute("aria-pressed", String(sec)); }
       oranaUydur();
@@ -95,7 +101,7 @@ export function kirpPenceresi({ url, kirp, onUygula }) {
     h("div", { class: "dialog-buttons" },
       h("button", { class: "btn", type: "button", onTap: closeModal }, "Vazgeç"),
       h("button", { class: "btn", type: "button", onTap: () => { k = { x: 0, y: 0, w: 1, h: 1 }; oran = 0; for (const d of oranDugmeleri) { const sec = d.dataset.oran === "serbest"; d.classList.toggle("active", sec); d.setAttribute("aria-pressed", String(sec)); } yerlestir(); } }, "Sıfırla"),
-      h("button", { class: "btn primary", type: "button", onTap: () => { closeModal(); onUygula(kirpDuzelt(k), dogal); } }, "Uygula"))
+      uygulaDugmesi)
   ), { wide: true });
 }
 

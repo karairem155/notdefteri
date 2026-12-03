@@ -28,7 +28,22 @@ dene("⇧⌘Z ileri al", eylem({ code: "KeyZ", key: "Z", metaKey: true, shiftKey
 dene("Ctrl+Z da geri al (klavye Ctrl gönderirse)", eylem({ code: "KeyZ", key: "z", ctrlKey: true }) === "geriAl");
 dene("⌘Y ileri al", eylem({ code: "KeyY", key: "y", metaKey: true }) === "ileriAl");
 dene("P kalem, ⌘P yazdır (ayrı)", eylem({ code: "KeyP", key: "p" }) === "kalem" && eylem({ code: "KeyP", key: "p", metaKey: true }) === "yazdir");
-dene("Türkçe F klavyede aynı fiziksel tuş (code) eşleşir", eylem({ code: "KeyE", key: "ğ" }) === "silgi");
+// Harf e.key ile (tuşun üstünde yazan): Türkçe F klavyede fiziksel KeyV "c" yazar → ⌘C kopyalar.
+// Türkçe F (etiket → fiziksel kod): c KeyV, v KeyC, z KeyN, f KeyQ, a KeyF, e KeyD, j KeyZ, p KeyH, o KeyT, ğ KeyE, ı KeyR.
+dene("F klavye: ⌘C kopyala, ⌘V yapıştır (yer değiştirmez)", eylem({ key: "c", code: "KeyV", metaKey: true }) === "kopyala" && eylem({ key: "v", code: "KeyC", metaKey: true }) === "yapistir");
+dene("F klavye: ⌘Z geri al, ⇧⌘Z ileri al, ⌘F ara, ⌘A tümünü seç",
+  eylem({ key: "z", code: "KeyN", metaKey: true }) === "geriAl" && eylem({ key: "Z", code: "KeyN", metaKey: true, shiftKey: true }) === "ileriAl" &&
+  eylem({ key: "f", code: "KeyQ", metaKey: true }) === "ara" && eylem({ key: "a", code: "KeyF", metaKey: true }) === "tumunuSec");
+dene("F klavye: fiziksel KeyZ (j) geri almaz, KeyN (z) ⌥ olmadan yeni sayfa açmaz",
+  eylem({ key: "j", code: "KeyZ", metaKey: true }) === null && eylem({ key: "z", code: "KeyN", metaKey: true }) !== "yeniSayfa");
+dene("F klavye tek tuş: e silgi, p kalem, o nesne (etikete göre)", eylem({ key: "e", code: "KeyD" }) === "silgi" && eylem({ key: "p", code: "KeyH" }) === "kalem" && eylem({ key: "o", code: "KeyT" }) === "nesne");
+dene("F klavye: Türkçe harfler (ğ, ı, ş) kısayol değil, fiziksel tuşa düşmez", eylem({ key: "ğ", code: "KeyE" }) === null && eylem({ key: "ı", code: "KeyR" }) === null && eylem({ key: "ş", code: "KeyY" }) === null);
+dene("Q klavye: ⌘C/⌘V/⌘Z ve E/L tek tuş", eylem({ key: "c", code: "KeyC", metaKey: true }) === "kopyala" && eylem({ key: "v", code: "KeyV", metaKey: true }) === "yapistir" &&
+  eylem({ key: "z", code: "KeyZ", metaKey: true }) === "geriAl" && eylem({ key: "e", code: "KeyE" }) === "silgi" && eylem({ key: "l", code: "KeyL" }) === "kement");
+dene("Q klavye: ı (KeyI) ve i (Quote) kısayol değil", eylem({ key: "ı", code: "KeyI" }) === null && eylem({ key: "i", code: "Quote" }) === null);
+dene("⌥ harfi değiştirince fiziksel tuş: ⌥⌘N (\"˜\") yeni sayfa", eylem({ key: "˜", code: "KeyN", metaKey: true, altKey: true }) === "yeniSayfa");
+dene("Latin dışı düzen (Rusça): ⌘я (KeyZ) geri al, с (KeyC) ⌘ ile kopyala", eylem({ key: "я", code: "KeyZ", metaKey: true }) === "geriAl" && eylem({ key: "с", code: "KeyC", metaKey: true }) === "kopyala");
+dene("olayHarfi: e.key Latin → büyük harf; değilse code", K.olayHarfi({ key: "c", code: "KeyV" }) === "C" && K.olayHarfi({ key: "я", code: "KeyZ" }) === "Z" && K.olayHarfi({ key: "1", code: "Digit1" }) === null);
 dene("⇧E araç seçmez", eylem({ code: "KeyE", key: "E", shiftKey: true }) === null);
 dene("E silgi, L kement, H fosforlu, S şekil, R cetvel, T yazı",
   eylem({ code: "KeyE" }) === "silgi" && eylem({ code: "KeyL" }) === "kement" && eylem({ code: "KeyH" }) === "fosforlu" &&
@@ -53,7 +68,7 @@ dene("aynı tuş iki eyleme bağlı değil", (() => {
   const gor = new Map();
   for (const g of K.KISAYOL_GRUPLARI) for (const k of g.liste) {
     if (k.yalnizListe) continue;
-    const anahtar = [k.kod || k.tus, !!k.komut, !!k.shift, !!k.alt, !!k.tekTus].join("|");
+    const anahtar = [k.harf || k.kod || k.tus, !!k.komut, !!k.shift, !!k.alt, !!k.tekTus].join("|");
     if (gor.has(anahtar) && gor.get(anahtar) !== k.eylem) return false;
     gor.set(anahtar, k.eylem);
   }
@@ -72,6 +87,14 @@ dene("aynı tuş iki eyleme bağlı değil", (() => {
   await new Promise((r) => setTimeout(r, 60));
   iz.keyup({ key: "Meta" });
   dene("⌘Z basılınca liste açılmaz", gosterildi === 1 && gizlendi === 1);
+  // Liste açıkken başka tuş: liste kapanır (editör o tuşu kısayol olarak işler; modal onu yutmasın).
+  iz.keydown({ key: "Meta" });
+  await new Promise((r) => setTimeout(r, 60));
+  const acikti = iz.acikMi();
+  iz.keydown({ key: "z" });
+  dene("liste açıkken ⌘Z: liste hemen kapanır", acikti && !iz.acikMi() && gosterildi === 2 && gizlendi === 2);
+  iz.keyup({ key: "Meta" });
+  dene("sonra ⌘ bırakılınca ikinci kez kapatmaz", gizlendi === 2);
 }
 
 // ---------- 3.3 yakınlaştırma ----------
@@ -188,7 +211,34 @@ dene("sayfalar arası taşımada iki sayfanın adımı eşleniyor (tek Geri Al)"
 dene("dikey kaydırmada ⌘± adımı genişliğe yapışmıyor", editor.includes("yapistir && Math.abs(zoom - 1) < 0.03") && editor.includes('null, tur === "genislik")'));
 dene("cetvel ölçüsü kalem ucunu da sayıyor (yumuşatma gecikmesi)", /function cetvelOlcusunuBagla[\s\S]{0,1800}stack\.addEventListener\("pointerup"/.test(editor));
 const pr = oku("web", "js", "pagerender.js");
-dene("dışa aktarma kırpma ve saydamlığı çiziyor", pr.includes("gorselCiz(ctx, url, -gw / 2, -gh / 2, gw, gh, object.kirp)") && pr.includes("object.saydamlik"));
+dene("dışa aktarma kırpma ve saydamlığı çiziyor", pr.includes("gorselCiz(c, url, -gw / 2, -gh / 2, gw, gh, object.kirp)") && pr.includes("object.saydamlik"));
+dene("saydamlık tek katmanda: nesne başına bir globalAlpha (çizim başına değil)", pr.includes("const katman = saydamKatman(ctx, object, dx, scale, w, h)") && pr.includes("if (katman) katmaniBirlestir(ctx, katman)") && !/globalAlpha = Math\.max\(0\.05, object\.saydamlik\)/.test(pr));
+
+// ---------- 2.16 sayfalar arası taşıma: eşli Geri Al ----------
+{
+  const a = {}, b = {}, c = {};
+  dene("eş en üstte → birlikte", H.esliGeriKarari([c, a], a) === "birlikte");
+  dene("eş daha derinde → bekle (hiçbir şey alınmaz)", H.esliGeriKarari([a, c], a) === "bekle");
+  dene("eş yok / yığın yok → kayıp", H.esliGeriKarari([c], a) === "kayip" && H.esliGeriKarari(null, a) === "kayip" && H.esliGeriKarari([], a) === "kayip");
+  const foto = { id: "f1", kind: "photo", asset: "v1", rect: { x: 10, y: 10, w: 100, h: 100 } };
+  const tasima = { nesneler: [{ nesne: foto, hedefId: "f1" }] };
+  const hedef = H.tekTarafliDuzeltme([{ id: "x" }, { ...foto, rect: { x: 300, y: 5, w: 100, h: 100 } }], tasima, true);
+  dene("kaynak geri aldı: hedefteki kopya kalkar (iki sayfada aynı kimlik olmaz)", hedef.length === 1 && hedef[0].id === "x");
+  const kaynak = H.tekTarafliDuzeltme([{ id: "y" }], tasima, false);
+  dene("hedef geri aldı: nesne kaynağa asıl hâliyle döner (varlık kaybolmaz)", kaynak.length === 2 && kaynak[1].id === "f1" && kaynak[1].asset === "v1" && kaynak[1].rect.x === 10 && kaynak[1] !== foto);
+  dene("zaten varsa ikinci kez eklenmez", H.tekTarafliDuzeltme([foto], tasima, false).length === 1);
+}
+dene("geriIleri eşi derindeyse uyarır, tuvalsiz sayfayı yığından geri alır", /function geriIleri[\s\S]{0,3000}karar === "bekle"[\s\S]{0,400}toast\(/.test(editor) && /function yiginGeriIleri[\s\S]{0,900}anligiYukle\(p, anlik\)/.test(editor));
+dene("gruplu nesne sayfalar arası bütün olarak taşınır (grup silinmez)", /function nesneyiBaskaSayfayaBirak[\s\S]{0,2500}o\.grup === tutulan\.grup/.test(editor) && !/function nesneyiBaskaSayfayaBirak[\s\S]{0,2500}delete kopya\.grup/.test(editor));
+dene("dört sayfada eksik dörtlüde ileri sayfa eklemez", /function ensureNextPage[\s\S]{0,900}dortSol\(\) \+ 4 > list\.length\) return;/.test(editor));
+dene("otomatik tekrar: durum değiştiren kısayollar tekrarlanmaz", editor.includes("k && e.repeat && !TEKRARLI.has(k.eylem)") && !/TEKRARLI = new Set\([^)]*yeniSayfa/.test(editor));
+dene("sunum / levha açıkken değiştiricisiz tuşlar editöre gitmez", editor.includes('screen.classList.contains("sunum") || document.querySelector(".mdl-perde:not(.cikis)")'));
+dene("dört sayfada tuval bütçesi dörde bölünür", editor.includes("butceBolen: () => (dortModu() ? 4 : 1)") && oku("web", "js", "ink.js").includes("PIXEL_BUDGET / bolen"));
+const imzaJs = oku("web", "js", "imza.js");
+dene("imza: kalem görüldükten sonra parmak/avuç yok sayılır", imzaJs.includes('kalemGoruldu && e.pointerType === "touch"'));
+const gorselJs = oku("web", "js", "gorsel.js");
+dene("kırp: görsel yüklenmeden Uygula kapalı", gorselJs.includes("disabled: true") && /addEventListener\("load"[\s\S]{0,300}uygulaDugmesi\.disabled = false/.test(gorselJs));
+dene("yakınlaştırma rozeti backdrop-filter'sız", !/\.zoom-rozet \{[^}]*backdrop-filter/.test(oku("web", "css", "nesne.css")));
 
 console.log(hata ? `\n${hata} hata` : "\nHepsi geçti");
 process.exit(hata ? 1 : 0);

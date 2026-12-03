@@ -13,7 +13,8 @@ html[data-koyu-sayfa] .editor-body .spread.dort .page-stack { box-shadow: 0 0 0 
 /* ---------- yakınlaştırma rozeti ---------- */
 .zoom-rozet { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 7; min-width: 64px; height: 32px; padding: 0 14px;
   border: 0; border-radius: 999px; font: 600 14px/32px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-variant-numeric: tabular-nums;
-  color: #fff; background: rgba(28, 28, 30, 0.72); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6);
+  /* Düz yarı saydam zemin (bulanık cam değil): kıstırırken altı her karede değişiyor, Safari'de bulanıklık iz bırakabiliyor. */
+  color: #fff; background: rgba(28, 28, 30, 0.86);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18); cursor: pointer; animation: zoom-rozet-gel 0.18s ease-out; }
 .zoom-rozet[hidden] { display: none; }
 .zoom-rozet::after { content: ""; position: absolute; inset: -6px; }

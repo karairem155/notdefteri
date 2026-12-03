@@ -58,6 +58,39 @@ function karistir(a, b, oran) {
   return `rgb(${m(r1, r2)},${m(g1, g2)},${m(b1, b2)})`;
 }
 
+/**
+ * Saydam fotoğraf / çıkartma için ayrı katman: nesnenin döndürülmüş kutusu + gölge payı kadar,
+ * sayfayla aynı ölçek ve piksel hizasında. Saydam değilse null.
+ */
+function saydamKatman(ctx, object, dx, scale, sayfaW, sayfaH) {
+  if (object.saydamlik == null || !(object.saydamlik < 1) || (object.kind !== "photo" && object.kind !== "sticker")) return null;
+  const { x, y, w, h } = object.rect;
+  const a = (object.rotation || 0) * Math.PI / 180;
+  const yw = (Math.abs(w * Math.cos(a)) + Math.abs(h * Math.sin(a))) / 2;
+  const yh = (Math.abs(w * Math.sin(a)) + Math.abs(h * Math.cos(a))) / 2;
+  const cx = x + dx + w / 2, cy = y + h / 2;
+  const pay = 48;   // gölge (bulanıklık 24 + kayma 12) taşmasın
+  const x0 = Math.max(0, Math.floor((cx - yw - pay) * scale)), y0 = Math.max(0, Math.floor((cy - yh - pay) * scale));
+  const x1 = Math.min(Math.round(sayfaW * scale), Math.ceil((cx + yw + pay) * scale)), y1 = Math.min(Math.round(sayfaH * scale), Math.ceil((cy + yh + pay) * scale));
+  if (x1 - x0 < 1 || y1 - y0 < 1) return null;
+  const tuval = document.createElement("canvas");
+  tuval.width = x1 - x0;
+  tuval.height = y1 - y0;
+  const c = tuval.getContext("2d");
+  c.setTransform(scale, 0, 0, scale, -x0, -y0);
+  return { tuval, c, x0, y0, alfa: Math.max(0.05, object.saydamlik) };
+}
+
+/** Katmanı sayfaya tek seferde, nesnenin saydamlığıyla koyar. */
+function katmaniBirlestir(ctx, k) {
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = k.alfa;
+  ctx.drawImage(k.tuval, k.x0, k.y0);
+  ctx.restore();
+  k.tuval.width = k.tuval.height = 0;   // iOS tuval belleği hemen bırakılsın
+}
+
 export async function renderPageCanvas(page, scale, opts = {}) {
   const { w, h } = page.size;
   const canvas = document.createElement("canvas");
@@ -117,73 +150,76 @@ export async function renderPageCanvas(page, scale, opts = {}) {
   for (const { o: object, dx } of items) {
     // Bağlantı alanı (kementle seçilen mürekkebe bağlantı) görünmez: çizilmez.
     if (object.kind === "link") continue;
-    ctx.save();
-    ctx.translate(object.rect.x + dx + object.rect.w / 2, object.rect.y + object.rect.h / 2);
-    ctx.rotate((object.rotation || 0) * Math.PI / 180);
+    // Görsel saydamlığı (2.11): ekrandaki CSS opacity gibi nesne bütün olarak (çerçeve, gölge, görsel
+    // birlikte) bir kez saydamlaşır. Her çizime ayrı globalAlpha üst üste binen katmanları (polaroid
+    // çerçevesi 3, çıkartma pulu 2 kez) ekrandan çok daha opak yapıyordu: önce ayrı katmana alfa 1.
+    const katman = saydamKatman(ctx, object, dx, scale, w, h);
+    const c = katman ? katman.c : ctx;
+    c.save();
+    c.translate(object.rect.x + dx + object.rect.w / 2, object.rect.y + object.rect.h / 2);
+    c.rotate((object.rotation || 0) * Math.PI / 180);
     // Yatay/dikey çevirme (editördeki gibi): post-it ve çıkartma bütünüyle, fotoğrafta yalnız görsel.
     const sx = object.cevirX ? -1 : 1, sy = object.cevirY ? -1 : 1;
-    // Görsel saydamlığı (2.11): fotoğrafta çerçeveyle birlikte, editördeki opacity gibi.
-    if (object.saydamlik != null && object.saydamlik < 1 && (object.kind === "photo" || object.kind === "sticker")) ctx.globalAlpha = Math.max(0.05, object.saydamlik);
-    if ((sx < 0 || sy < 0) && (object.kind === "postit" || object.kind === "sticker")) ctx.scale(sx, sy);
+    if ((sx < 0 || sy < 0) && (object.kind === "postit" || object.kind === "sticker")) c.scale(sx, sy);
     if (object.kind === "postit") {
       // Ekrandaki .placed.postit: 160° degrade, gölge ve kıvrık köşe.
       const w = object.rect.w;
       const h = object.rect.h;
       const tint = object.tint || "#FFE566";
-      ctx.save();
-      ctx.shadowColor = "rgba(0,0,0,0.5)";
-      ctx.shadowBlur = golge(22);
-      ctx.shadowOffsetY = golge(12);
-      ctx.fillStyle = tint;
-      ctx.fillRect(-w / 2 + 10, -h / 2 + 10, Math.max(1, w - 20), Math.max(1, h - 20));
-      ctx.restore();
+      c.save();
+      c.shadowColor = "rgba(0,0,0,0.5)";
+      c.shadowBlur = golge(22);
+      c.shadowOffsetY = golge(12);
+      c.fillStyle = tint;
+      c.fillRect(-w / 2 + 10, -h / 2 + 10, Math.max(1, w - 20), Math.max(1, h - 20));
+      c.restore();
       const L = Math.abs(w * 0.342) + Math.abs(h * 0.94);
-      const g = ctx.createLinearGradient(-0.342 * L / 2, -0.94 * L / 2, 0.342 * L / 2, 0.94 * L / 2);
+      const g = c.createLinearGradient(-0.342 * L / 2, -0.94 * L / 2, 0.342 * L / 2, 0.94 * L / 2);
       g.addColorStop(0, karistir(tint, "#ffffff", 0.2));
       g.addColorStop(0.45, tint);
       g.addColorStop(1, karistir(tint, "#5a4a00", 0.22));
-      ctx.fillStyle = g;
-      ctx.fillRect(-w / 2, -h / 2, w, h);
+      c.fillStyle = g;
+      c.fillRect(-w / 2, -h / 2, w, h);
       const k = Math.min(34, w / 3, h / 3);
-      ctx.beginPath();
-      ctx.moveTo(w / 2 - k, h / 2);
-      ctx.lineTo(w / 2, h / 2 - k);
-      ctx.lineTo(w / 2, h / 2);
-      ctx.closePath();
-      ctx.fillStyle = karistir(tint, "#000000", 0.25);
-      ctx.fill();
+      c.beginPath();
+      c.moveTo(w / 2 - k, h / 2);
+      c.lineTo(w / 2, h / 2 - k);
+      c.lineTo(w / 2, h / 2);
+      c.closePath();
+      c.fillStyle = karistir(tint, "#000000", 0.25);
+      c.fill();
     } else if (object.kind === "tape") {
       // Ekrandaki bantla aynı yırtık uçlu şekil.
       const w = object.rect.w;
       const h = object.rect.h;
       // Desen (çizgili / puantiyeli / pötikare) ekrandaki .placed.tape.<desen> ile aynı ölçülerle.
-      ctx.globalAlpha = 0.82;
-      ctx.beginPath();
+      c.globalAlpha = 0.82;
+      c.beginPath();
       BANT_SEKLI.forEach(([x, y], i) => {
         const px = -w / 2 + x * w;
         const py = -h / 2 + y * h;
-        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        if (i === 0) c.moveTo(px, py); else c.lineTo(px, py);
       });
-      ctx.closePath();
-      ctx.clip();
-      bantDeseniCiz(ctx, { stripes: "cizgili", dots: "puantiye", gingham: "kareli" }[object.pattern] || "duz", object.tint || "#F5D76E", w, h);
-      ctx.globalAlpha = 1;
+      c.closePath();
+      c.clip();
+      bantDeseniCiz(c, { stripes: "cizgili", dots: "puantiye", gingham: "kareli" }[object.pattern] || "duz", object.tint || "#F5D76E", w, h);
+      c.globalAlpha = 1;
     } else if (object.kind === "check") {
       const r = object.rect.w / 2;
-      ctx.lineWidth = 2.5;
-      ctx.strokeStyle = object.checked ? "#f27ab0" : "#1c1c1e";
-      ctx.fillStyle = object.checked ? "#f27ab0" : "rgba(255,255,255,0.7)";
-      ctx.beginPath(); ctx.roundRect(-r, -r, r * 2, r * 2, 8); ctx.fill(); ctx.stroke();
-      if (object.checked) { ctx.strokeStyle = "#fff"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-r * 0.5, 0); ctx.lineTo(-r * 0.1, r * 0.4); ctx.lineTo(r * 0.55, -r * 0.4); ctx.stroke(); }
+      c.lineWidth = 2.5;
+      c.strokeStyle = object.checked ? "#f27ab0" : "#1c1c1e";
+      c.fillStyle = object.checked ? "#f27ab0" : "rgba(255,255,255,0.7)";
+      c.beginPath(); c.roundRect(-r, -r, r * 2, r * 2, 8); c.fill(); c.stroke();
+      if (object.checked) { c.strokeStyle = "#fff"; c.lineWidth = 3; c.beginPath(); c.moveTo(-r * 0.5, 0); c.lineTo(-r * 0.1, r * 0.4); c.lineTo(r * 0.55, -r * 0.4); c.stroke(); }
     } else if (object.kind === "table") {
       // Koyu sayfada ekrandaki tabloyla aynı: açık/koyu yer değiştirir, renk tonu kalır (eski Safari filtreyi yok sayar).
-      if (koyu) ctx.filter = "invert(1) hue-rotate(180deg)";
-      tabloCiz(ctx, object);
-      if (koyu) ctx.filter = "none";
+      if (koyu) c.filter = "invert(1) hue-rotate(180deg)";
+      tabloCiz(c, object);
+      if (koyu) c.filter = "none";
     } else if (object.kind === "text") {
-      ctx.fillStyle = koyu ? koyuMurekkep(object.color || "#1C1C1E") : object.color || "#1C1C1E";
-      ctx.font = `${object.size || 24}px ${object.font || "'Bradley Hand', 'Segoe Script', cursive"}`;   // editor.js ESKI_YAZI_TIPI
-      ctx.textBaseline = "top";
+      c.fillStyle = koyu ? koyuMurekkep(object.color || "#1C1C1E") : object.color || "#1C1C1E";
+      c.font = `${object.size || 24}px ${object.font || "'Bradley Hand', 'Segoe Script', cursive"}`;   // editor.js ESKI_YAZI_TIPI
+      c.textBaseline = "top";
       // Satır sonları korunur (ekrandaki white-space: pre-wrap gibi); eskiden bütün metin tek paragrafa akıyordu.
       const satirlar = (object.text || "").replace(/\[x\]/gi, "☑").replace(/\[ \]/g, "☐").split("\n");
       let y = -object.rect.h / 2 + 6;
@@ -194,10 +230,10 @@ export async function renderPageCanvas(page, scale, opts = {}) {
         let line = null;
         for (const word of satir.replace(/\t/g, "    ").split(" ")) {
           const test = line === null ? word : line + " " + word;
-          if (line !== null && line.trim() && ctx.measureText(test).width > maxW) { ctx.fillText(line, -object.rect.w / 2 + 8, y); line = word; y += lh; }
+          if (line !== null && line.trim() && c.measureText(test).width > maxW) { c.fillText(line, -object.rect.w / 2 + 8, y); line = word; y += lh; }
           else line = test;
         }
-        if (line) ctx.fillText(line, -object.rect.w / 2 + 8, y);
+        if (line) c.fillText(line, -object.rect.w / 2 + 8, y);
         y += lh;
       }
     } else {
@@ -210,35 +246,35 @@ export async function renderPageCanvas(page, scale, opts = {}) {
         // tam boy çiziliyordu: çevirirken fotoğrafın çerçevesi kayboluyordu.
         const pad = 7;
         const padB = 18;
-        ctx.save();
-        ctx.fillStyle = "#fff";
-        ctx.shadowColor = "rgba(0,0,0,0.5)";
-        ctx.shadowBlur = golge(24);
-        ctx.shadowOffsetY = golge(12);
-        ctx.fillRect(-w / 2 + 8, -h / 2 + 8, Math.max(1, w - 16), Math.max(1, h - 16));
-        ctx.shadowColor = "rgba(0,0,0,0.2)";
-        ctx.shadowBlur = golge(2);
-        ctx.shadowOffsetY = golge(1);
-        ctx.fillRect(-w / 2, -h / 2, w, h);
-        ctx.restore();
-        const g = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
+        c.save();
+        c.fillStyle = "#fff";
+        c.shadowColor = "rgba(0,0,0,0.5)";
+        c.shadowBlur = golge(24);
+        c.shadowOffsetY = golge(12);
+        c.fillRect(-w / 2 + 8, -h / 2 + 8, Math.max(1, w - 16), Math.max(1, h - 16));
+        c.shadowColor = "rgba(0,0,0,0.2)";
+        c.shadowBlur = golge(2);
+        c.shadowOffsetY = golge(1);
+        c.fillRect(-w / 2, -h / 2, w, h);
+        c.restore();
+        const g = c.createLinearGradient(0, -h / 2, 0, h / 2);
         g.addColorStop(0, "#ffffff");
         g.addColorStop(1, "#f3f1ea");
-        ctx.fillStyle = g;
-        ctx.fillRect(-w / 2, -h / 2, w, h);
+        c.fillStyle = g;
+        c.fillRect(-w / 2, -h / 2, w, h);
         if (url) {
           // Çevrilmiş fotoğraf: görsel kendi kutusunun ortasında aynalanır, çerçeve yerinde kalır.
           const gw = Math.max(1, w - pad * 2), gh = Math.max(1, h - pad - padB);
           const gx = -w / 2 + pad, gy = -h / 2 + pad;
-          ctx.save();
-          ctx.translate(gx + gw / 2, gy + gh / 2);
-          ctx.scale(sx, sy);
-          await gorselCiz(ctx, url, -gw / 2, -gh / 2, gw, gh, object.kirp);
-          ctx.restore();
+          c.save();
+          c.translate(gx + gw / 2, gy + gh / 2);
+          c.scale(sx, sy);
+          await gorselCiz(c, url, -gw / 2, -gh / 2, gw, gh, object.kirp);
+          c.restore();
         }
-        ctx.strokeStyle = "rgba(0,0,0,0.06)";
-        ctx.lineWidth = 1;
-        ctx.strokeRect(-w / 2 + 0.5, -h / 2 + 0.5, w - 1, h - 1);
+        c.strokeStyle = "rgba(0,0,0,0.06)";
+        c.lineWidth = 1;
+        c.strokeRect(-w / 2 + 0.5, -h / 2 + 0.5, w - 1, h - 1);
       } else if (url) {
         // Çıkartma: ekranda drop-shadow var. Gölge kırpılmasın diye görsel
         // önce kendi tuvaline çiziliyor, gölgeyi o tuval bırakıyor.
@@ -246,19 +282,20 @@ export async function renderPageCanvas(page, scale, opts = {}) {
         pul.width = Math.max(1, Math.round(w));
         pul.height = Math.max(1, Math.round(h));
         await gorselCiz(pul.getContext("2d"), url, 0, 0, pul.width, pul.height, object.kirp);
-        ctx.save();
-        ctx.shadowColor = "rgba(0,0,0,0.3)";
-        ctx.shadowBlur = golge(10);
-        ctx.shadowOffsetY = golge(8);
-        ctx.drawImage(pul, -w / 2, -h / 2, w, h);
-        ctx.shadowColor = "rgba(0,0,0,0.25)";
-        ctx.shadowBlur = golge(2);
-        ctx.shadowOffsetY = golge(2);
-        ctx.drawImage(pul, -w / 2, -h / 2, w, h);
-        ctx.restore();
+        c.save();
+        c.shadowColor = "rgba(0,0,0,0.3)";
+        c.shadowBlur = golge(10);
+        c.shadowOffsetY = golge(8);
+        c.drawImage(pul, -w / 2, -h / 2, w, h);
+        c.shadowColor = "rgba(0,0,0,0.25)";
+        c.shadowBlur = golge(2);
+        c.shadowOffsetY = golge(2);
+        c.drawImage(pul, -w / 2, -h / 2, w, h);
+        c.restore();
       }
     }
-    ctx.restore();
+    c.restore();
+    if (katman) katmaniBirlestir(ctx, katman);
   }
   // Fosforlu açık kâğıtta çarpma (multiply) ile: altındaki PDF yazısı / nesne koyuluğunu korur.
   // Koyu kâğıtta çarpma vurguyu yok ederdi: orada eskisi gibi.

@@ -74,10 +74,17 @@ export function imzaCizPenceresi({ onKaydet }) {
     const p = e.pointerType === "pen" && e.pressure > 0 ? e.pressure : 0.5;
     return [Math.round((e.clientX - r.left) * 10) / 10, Math.round((e.clientY - r.top) * 10) / 10, Math.round(p * 100) / 100];
   };
+  // Apple Pencil bir kez görülünce parmak / avuç dokunuşları yok sayılır: imza atarken kâğıda dayanan
+  // avuç Pencil çizgisini kesip yerine leke başlatıyordu.
+  let kalemGoruldu = false;
   tuval.addEventListener("pointerdown", (e) => {
     e.preventDefault();
+    if (e.pointerType === "pen") kalemGoruldu = true;
+    else if (kalemGoruldu && e.pointerType === "touch") return;
+    // Kalem çizerken gelen ikinci işaretçi çizgiyi devralmasın.
+    if (canli && canli.kalem && e.pointerType !== "pen") return;
     try { tuval.setPointerCapture(e.pointerId); } catch (_) { /* sentetik olay */ }
-    canli = { id: e.pointerId, color: renk, width: 2.6, points: [nokta(e)] };
+    canli = { id: e.pointerId, color: renk, width: 2.6, points: [nokta(e)], kalem: e.pointerType === "pen" };
     ciz();
   });
   tuval.addEventListener("pointermove", (e) => {
