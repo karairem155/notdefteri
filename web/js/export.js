@@ -7,6 +7,8 @@ import { KayitTuvali, vektorPdf, vektorSvg, renkCoz, pdfYazilabilir } from "./ve
 import { renderPageCanvas } from "./pagerender.js";
 import { paintPaper, sayfaSablonEki } from "./paper.js";
 import { drawStrokeVektor, orderForDrawing, vurguCarpimIsaretle, acikKagit, ozelFircalariYukle } from "./ink.js";
+import { pdfUnicode, yorumlariOku } from "./moduller-veri.js";
+import { store } from "./store.js";
 
 // Yazdırma kâğıtları (mm, dikey). 300 dpi'de uzun kenar piksel ölçüsü buradan.
 export const KAGITLAR = { A4: [210, 297], A5: [148, 210], Letter: [215.9, 279.4] };
@@ -39,7 +41,7 @@ export async function dosyalariPaylas(files, baslik) {
 
 /** opts.yazdir → panel Yazdır olarak açılır (··· menüsünden). */
 export function exportPanel(ctx, opts = {}) {
-  const state = { format: "pdf", pdfTuru: (ctx.pdfTuru && ctx.pdfTuru()) === "goruntu" ? "goruntu" : "vektor", range: "current", rangeText: "", quality: 1, background: true, ortuler: ctx.ortuler ? !!ctx.ortuler() : false, custom: null, yazdir: !!opts.yazdir, kagit: (ctx.kagit && ctx.kagit()) || "A4" };
+  const state = { format: "pdf", pdfTuru: (ctx.pdfTuru && ctx.pdfTuru()) === "goruntu" ? "goruntu" : "vektor", range: "current", rangeText: "", quality: 1, background: true, ortuler: ctx.ortuler ? !!ctx.ortuler() : false, yorumlar: ctx.yorumlar ? !!ctx.yorumlar() : false, custom: null, yazdir: !!opts.yazdir, kagit: (ctx.kagit && ctx.kagit()) || "A4" };
   if (!KAGITLAR[state.kagit]) state.kagit = "A4";
   const body = h("div");
   let panel = null;
@@ -53,6 +55,10 @@ export function exportPanel(ctx, opts = {}) {
     const seg = (values, current, onPick) => h("div", { class: "sp-seg" }, ...values.map(([v, t]) => h("button", { type: "button", class: v === current ? "active" : "", onTap: () => onPick(v) }, t)));
     // Ezber örtüleri: v120'ye kadar dışa aktarmaya hiç girmiyordu; varsayılan kapalı, seçim hatırlanır.
     const ortuSatiri = () => toggleRow("Ezber Örtülerini Dahil Et", "Buzlu ve desenli bantlar kapalı hâlleriyle çizilir.", state.ortuler, (v) => { state.ortuler = v; if (ctx.setOrtuler) ctx.setOrtuler(v); });
+    // Sayfa yorumları (yorumlar.js): yalnız defterde yorum varsa sorulur; seçim hatırlanır.
+    const yorumSatiri = () => (ctx.yorumVar && ctx.yorumVar()
+      ? toggleRow("Yorumları Dahil Et", "PDF'te açılır not olarak, görselde numaralı iğne olarak.", state.yorumlar, (v) => { state.yorumlar = v; if (ctx.setYorumlar) ctx.setYorumlar(v); })
+      : null);
     const toggleRow = (title, sub, on, onChange) => {
       const t = h("button", { class: "toggle pink" + (on ? " on" : ""), type: "button", role: "switch", "aria-checked": String(on), onTap: () => { on = !on; t.classList.toggle("on", on); t.setAttribute("aria-checked", String(on)); onChange(on); } });
       return h("div", { class: "sp-toggle-row" }, h("div", { class: "sp-row-text" }, h("div", { class: "sp-row-title" }, title), h("div", { class: "sp-row-sub" }, sub)), t);
@@ -94,6 +100,7 @@ export function exportPanel(ctx, opts = {}) {
         : state.quality === 1 ? "Daha küçük dosya boyutu, günlük kullanım için idealdir." : state.quality === 2 ? "Baskı ve paylaşım için net görüntü." : "En ayrıntılı çıktı, büyük dosya."),
       toggleRow("Arka Planı Dahil Et", "Sayfa arka planını dışa aktar.", state.background, (v) => { state.background = v; }),
       ortuSatiri(),
+      yorumSatiri(),
       toggleRow("Katmanları Birleştir", "Tüm katmanları tek katman olarak kaydet.", true, () => {}),
       h("button", { class: "sp-primary-btn blue", type: "button", onTap: run }, svgIcon("share", 20), "Dışa Aktar"),
       h("button", { class: "sp-outline-btn", type: "button", onTap: () => { state.yazdir = true; build(); } }, svgIcon("printer", 18), "Yazdır…")
@@ -134,8 +141,10 @@ export function exportPanel(ctx, opts = {}) {
         const sayfalar = [];
         for (const i of indexes) {
           const page = ctx.page(i);
-          sayfalar.push({ w: page.size.w, h: page.size.h, index: i, ops: await vektorIslemleri(page, olcek, { background: state.background, ortuler: state.ortuler, svg: state.format === "svg" }),
-            links: ctx.pageLinks ? await ctx.pageLinks(i) : [] });
+          sayfalar.push({ w: page.size.w, h: page.size.h, index: i, ops: await vektorIslemleri(page, olcek, { background: state.background, ortuler: state.ortuler, svg: state.format === "svg", yorumlar: state.yorumlar && state.format === "svg" }),
+            links: ctx.pageLinks ? await ctx.pageLinks(i) : [],
+            // Yorumlar: PDF'te açılır not (görüntü PDF'iyle aynı), SVG'de numaralı iğne.
+            notlar: state.yorumlar && state.format !== "svg" && ctx.sayfaYorumlari ? ctx.sayfaYorumlari(i).filter((y) => y && y.metin).map((y) => ({ x: y.x, y: y.y, cozuldu: y.cozuldu, icerik: pdfUnicode(y.metin) })) : [] });
         }
         if (state.format === "svg") {
           const files = [];
@@ -154,7 +163,8 @@ export function exportPanel(ctx, opts = {}) {
           const canvas = await ctx.renderPage(i, state.quality, { background: true, opaque: true, ortuler: state.ortuler });
           const dataUrl = canvas.toDataURL("image/jpeg", state.quality === 1 ? 0.82 : 0.9);
           images.push({ data: dataUrlToBytes(dataUrl), width: canvas.width, height: canvas.height, pageW: ctx.pageSize(i).w, pageH: ctx.pageSize(i).h,
-            index: i, links: ctx.pageLinks ? await ctx.pageLinks(i) : [] });
+            index: i, links: ctx.pageLinks ? await ctx.pageLinks(i) : [],
+            notlar: state.yorumlar && ctx.sayfaYorumlari ? ctx.sayfaYorumlari(i) : [] });
         }
         const blob = buildPdf(images);
         await deliver([new File([blob], `${title}.pdf`, { type: "application/pdf" })]);
@@ -162,7 +172,7 @@ export function exportPanel(ctx, opts = {}) {
         const files = [];
         const mime = state.format === "png" ? "image/png" : "image/jpeg";
         for (const i of indexes) {
-          const canvas = await ctx.renderPage(i, state.quality, { background: state.background, opaque: state.format === "jpg", ortuler: state.ortuler });
+          const canvas = await ctx.renderPage(i, state.quality, { background: state.background, opaque: state.format === "jpg", ortuler: state.ortuler, yorumlar: state.yorumlar });
           const blob = await new Promise((resolve) => canvas.toBlob(resolve, mime, 0.9));
           files.push(new File([blob], `${title}-sayfa-${i + 1}.${state.format}`, { type: mime }));
         }
@@ -295,7 +305,7 @@ function jpegKaynagi(canvas, svg) {
  *     fosforlu çarpma (multiply) karışımıyla, ekrandaki gibi.
  * Ezber örtüsü dahil edilecekse ve sayfada örtü varsa sayfa bütünüyle görüntü olur (örtü bulanıklığı vektör değil).
  */
-export async function vektorIslemleri(page, olcek, { background = true, ortuler = false, svg = false } = {}) {
+export async function vektorIslemleri(page, olcek, { background = true, ortuler = false, svg = false, yorumlar = false } = {}) {
   const { w, h } = page.size;
   const rec = new KayitTuvali();
   if (ortuler && (page.covers || []).length) {
@@ -333,7 +343,33 @@ export async function vektorIslemleri(page, olcek, { background = true, ortuler 
   if (!background || acikKagit(page)) vurguCarpimIsaretle(rec.canvas);
   await ozelFircalariYukle(page.strokes);
   for (const stroke of orderForDrawing(page.strokes || [])) drawStrokeVektor(rec, stroke);
+  if (yorumlar) yorumIgneleri(rec, page);
   return rec.ops;
+}
+
+/** SVG'de yorum iğneleri: PNG/JPG'deki numaralı balonların (moduller-veri.js) vektör karşılığı. */
+function yorumIgneleri(rec, page) {
+  const cozulenler = store.settings.yorumCozulenler !== false;
+  yorumlariOku(page).forEach((y, k) => {
+    if (!cozulenler && y.cozuldu) return;
+    const r = 11, cx = y.x, cy = y.y - r - 6, alfa = y.cozuldu ? 0.6 : 1;
+    rec.save();
+    rec.resetTransform();
+    rec.globalAlpha = alfa;
+    rec.fillStyle = y.cozuldu ? "#34c759" : "#ff9f0a";
+    rec.strokeStyle = "#ffffff";
+    rec.lineWidth = 2;
+    rec.setLineDash([]);
+    rec.beginPath();
+    rec.arc(cx, cy, r, Math.PI * 0.75, Math.PI * 2.25);
+    rec.lineTo(y.x, y.y);
+    rec.closePath();
+    rec.fill();
+    rec.stroke();
+    rec.restore();
+    const metin = String(k + 1);
+    rec.ops.push({ t: "yazi", aile: "Helvetica", boy: 12, renk: [1, 1, 1], alfa, m: [1, 0, 0, 1, 0, 0], satirlar: [{ x: cx - metin.length * 3.3, y: cy + 4.8, metin }], kirp: [] });
+  });
 }
 
 /** Yazı kutusunun yazı tipi PDF'in standart yazı tiplerinden biriyle karşılanıyor mu: "Helvetica" | "Courier" | null. */
@@ -483,7 +519,12 @@ export function buildPdf(images) {
     if (l.url) eylem = `/A << /S /URI /URI (${pdfMetni(l.url)}) >>`;
     else if (l.sayfa != null && konum.has(l.sayfa)) eylem = `/Dest [${pageObjs[konum.get(l.sayfa)]} 0 R /Fit]`;
     return eylem ? { n: sonraki++, govde: `<< /Type /Annot /Subtype /Link /Rect ${rect} /Border [0 0 0] ${eylem} >>` } : null;
-  }).filter(Boolean));
+  }).filter(Boolean).concat((img.notlar || []).filter((y) => y && y.metin).map((y) => {
+    // Sayfa yorumu: PDF okuyucularda simgesine dokununca açılan not (Text açıklaması). Metin UTF-16.
+    const x = Math.min(Math.max(y.x - 10, 0), img.pageW - 20), ust = img.pageH - Math.min(Math.max(y.y - 20, 0), img.pageH - 20);
+    const renk = y.cozuldu ? "0.2 0.78 0.35" : "1 0.62 0.04";
+    return { n: sonraki++, govde: `<< /Type /Annot /Subtype /Text /Rect [${sayi(x)} ${sayi(ust - 20)} ${sayi(x + 20)} ${sayi(ust)}] /Contents ${pdfUnicode(y.metin)} /Name /Comment /Open false /C [${renk}] /F 4 >>` };
+  })));
   obj(1, "<< /Type /Catalog /Pages 2 0 R >>");
   obj(2, `<< /Type /Pages /Kids [${pageObjs.map((n) => n + " 0 R").join(" ")}] /Count ${images.length} >>`);
   images.forEach((img, i) => {

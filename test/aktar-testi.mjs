@@ -12,6 +12,7 @@ import { fileURLToPath, pathToFileURL } from "url";
 const kok = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const A = await import(pathToFileURL(path.join(kok, "web", "js", "aktar-cozum.js")).href);
 const V = await import(pathToFileURL(path.join(kok, "web", "js", "vektor-pdf.js")).href);
+const Z = await import(pathToFileURL(path.join(kok, "web", "js", "zip.js")).href);
 
 let hata = 0;
 const kontrol = (ad, kosul, ek = "") => { console.log((kosul ? "✓ " : "✗ ") + ad + (ek ? "   " + ek : "")); if (!kosul) hata++; };
@@ -155,18 +156,49 @@ const zipBayt = zipYaz([
   { ad: "resim.png", veri: Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]), yontem: 0 }
 ]);
 const zipBlob = new Blob([zipBayt]);
-const girdiler = await A.zipGirdileri(zipBlob);
-kontrol("zip merkezi dizini: 6 girdi", girdiler.length === 6);
-kontrol("UTF-8 dosya adı", girdiler[1].ad === "notlar/ders ğüş.md");
-kontrol("klasör ve macOS çatalı atlanır", A.zipGirdisiAtlanir(girdiler[0]) && A.zipGirdisiAtlanir(girdiler[4]) && !A.zipGirdisiAtlanir(girdiler[1]));
-kontrol("deflate girdisi açılır", (await (await A.zipGirdiBlob(zipBlob, girdiler[1])).text()) === "# Ders\n\nİçerik");
-kontrol("sıkıştırılmamış girdi açılır", (await (await A.zipGirdiBlob(zipBlob, girdiler[2])).text()) === "düz metin");
-const buyukAcik = new Uint8Array(await (await A.zipGirdiBlob(zipBlob, girdiler[3])).arrayBuffer());
-kontrol("büyük deflate girdisi (520 KB) bayt bayt aynı", Buffer.compare(Buffer.from(buyukAcik), buyuk) === 0, `${girdiler[3].sikisik} → ${buyukAcik.length} bayt`);
-kontrol("görsel girdisine MIME verilir", (await A.zipGirdiBlob(zipBlob, girdiler[5], A.gorselMime(girdiler[5].ad))).type === "image/png");
-let bozuk = false;
-try { await A.zipGirdileri(new Blob([Buffer.from("zip değil, düz metin dosyası".repeat(3))])); } catch (_) { bozuk = true; }
-kontrol("zip olmayan dosya hata verir", bozuk);
+// Ortak zip.js: File/Blob yolu (dosya belleğe alınmaz) — klasörler listelenmez.
+const girdiler = await Z.zipDosyaGirdileri(zipBlob);
+kontrol("zip merkezi dizini: 5 dosya (klasör listelenmez)", girdiler.length === 5);
+kontrol("UTF-8 dosya adı", girdiler[0].ad === "notlar/ders ğüş.md");
+kontrol("macOS çatalı atlanır", Z.zipGirdisiAtlanir(girdiler[3]) && !Z.zipGirdisiAtlanir(girdiler[0]));
+kontrol("deflate girdisi açılır", (await (await Z.zipGirdiBlob(zipBlob, girdiler[0])).text()) === "# Ders\n\nİçerik");
+kontrol("sıkıştırılmamış girdi açılır", (await (await Z.zipGirdiBlob(zipBlob, girdiler[1])).text()) === "düz metin");
+const buyukAcik = new Uint8Array(await (await Z.zipGirdiBlob(zipBlob, girdiler[2])).arrayBuffer());
+kontrol("büyük deflate girdisi (520 KB) bayt bayt aynı", Buffer.compare(Buffer.from(buyukAcik), buyuk) === 0, `${girdiler[2].sikisik} → ${buyukAcik.length} bayt`);
+kontrol("görsel girdisine MIME verilir", (await Z.zipGirdiBlob(zipBlob, girdiler[4], A.gorselMime(girdiler[4].ad))).type === "image/png");
+// Bellek yolu (paketler.js) aynı çözücüyü kullanır: aynı girdiler, aynı içerik.
+const bellekGirdi = Z.zipGirdileri(new Uint8Array(zipBayt));
+kontrol("bellek yolu = dosya yolu (eşzamanlı zipGirdileri)", JSON.stringify(bellekGirdi) === JSON.stringify(girdiler));
+kontrol("bellek yolu: zipAc büyük girdi", Buffer.compare(Buffer.from(await Z.zipAc(zipBayt, bellekGirdi[2])), buyuk) === 0);
+// ZIP64: dizin sonu kaydı + konum belirteci, merkez girdisinde 0x0001 ek alanı.
+function zip64Yap(ad, veri) {
+  const adB = Buffer.from(ad, "utf8"), v = Buffer.from(veri);
+  const h = Buffer.alloc(30);
+  h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(45, 4); h.writeUInt16LE(0x0800, 6); h.writeUInt32LE(crc32(v), 14);
+  h.writeUInt32LE(v.length, 18); h.writeUInt32LE(v.length, 22); h.writeUInt16LE(adB.length, 26);
+  const yerel = Buffer.concat([h, adB, v]);
+  const ek = Buffer.alloc(4 + 24);
+  ek.writeUInt16LE(1, 0); ek.writeUInt16LE(24, 2); ek.writeBigUInt64LE(BigInt(v.length), 4); ek.writeBigUInt64LE(BigInt(v.length), 12); ek.writeBigUInt64LE(0n, 20);
+  const c = Buffer.alloc(46);
+  c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(45, 4); c.writeUInt16LE(45, 6); c.writeUInt16LE(0x0800, 8);
+  c.writeUInt32LE(crc32(v), 16); c.writeUInt32LE(0xffffffff, 20); c.writeUInt32LE(0xffffffff, 24); c.writeUInt16LE(adB.length, 28); c.writeUInt16LE(ek.length, 30); c.writeUInt32LE(0xffffffff, 42);
+  const merkez = Buffer.concat([c, adB, ek]);
+  const e64 = Buffer.alloc(56);
+  e64.writeUInt32LE(0x06064b50, 0); e64.writeBigUInt64LE(44n, 4); e64.writeUInt16LE(45, 12); e64.writeUInt16LE(45, 14);
+  e64.writeBigUInt64LE(1n, 24); e64.writeBigUInt64LE(1n, 32); e64.writeBigUInt64LE(BigInt(merkez.length), 40); e64.writeBigUInt64LE(BigInt(yerel.length), 48);
+  const konum = Buffer.alloc(20);
+  konum.writeUInt32LE(0x07064b50, 0); konum.writeBigUInt64LE(BigInt(yerel.length + merkez.length), 8); konum.writeUInt32LE(1, 16);
+  const e = Buffer.alloc(22);
+  e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(0xffff, 8); e.writeUInt16LE(0xffff, 10); e.writeUInt32LE(0xffffffff, 12); e.writeUInt32LE(0xffffffff, 16);
+  return Buffer.concat([yerel, merkez, e64, konum, e]);
+}
+const z64 = zip64Yap("buyuk/veri.txt", "zip64 içeriği ğ");
+const g64 = await Z.zipDosyaGirdileri(new Blob([z64]));
+kontrol("ZIP64 arşivi okunuyor (dosya ve bellek yolu)", g64.length === 1 && g64[0].ad === "buyuk/veri.txt" && g64[0].boyut === Buffer.byteLength("zip64 içeriği ğ") && Z.zipGirdileri(z64).length === 1);
+kontrol("ZIP64 girdisi açılıyor", (await (await Z.zipGirdiBlob(new Blob([z64]), g64[0])).text()) === "zip64 içeriği ğ");
+let bozuk = "";
+try { await Z.zipDosyaGirdileri(new Blob([Buffer.from("zip değil, düz metin dosyası".repeat(3))])); } catch (e) { bozuk = e.message; }
+kontrol("zip olmayan dosya hata verir", bozuk === "Zip dosyası okunamadı");
 kontrol("dosya türleri", A.dosyaTuru("a.ZIP") === "zip" && A.dosyaTuru("b.pdf") === "pdf" && A.dosyaTuru("c.markdown") === "md" && A.dosyaTuru("d.txt") === "metin" && A.dosyaTuru("e.HEIC") === "gorsel" && A.dosyaTuru("f.enex") === "enex" && A.dosyaTuru("g.docx") === null);
 
 // ---------- MD5 ----------

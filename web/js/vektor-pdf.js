@@ -465,6 +465,13 @@ export async function vektorPdf(sayfalar, secenek = {}) {
       else if (l.sayfa != null && konum.has(l.sayfa)) eylem = `/Dest [${sayfaNo[konum.get(l.sayfa)]} 0 R /Fit]`;
       if (eylem) acik.push({ n: yeniNo(), govde: `<< /Type /Annot /Subtype /Link /Rect ${rect} /Border [0 0 0] ${eylem} >>` });
     }
+    // Sayfa yorumları: görüntü PDF'indeki gibi açılır not (Text). icerik çağırandan PDF dizesi olarak gelir.
+    for (const y of s.notlar || []) {
+      if (!y || !y.icerik) continue;
+      const x = Math.min(Math.max(y.x - 10, 0), s.w - 20), ust = s.h - Math.min(Math.max(y.y - 20, 0), s.h - 20);
+      const renk = y.cozuldu ? "0.2 0.78 0.35" : "1 0.62 0.04";
+      acik.push({ n: yeniNo(), govde: `<< /Type /Annot /Subtype /Text /Rect [${sayi(x)} ${sayi(ust - 20)} ${sayi(x + 20)} ${sayi(ust)}] /Contents ${y.icerik} /Name /Comment /Open false /C [${renk}] /F 4 >>` });
+    }
     const annots = acik.length ? ` /Annots [${acik.map((a) => a.n + " 0 R").join(" ")}]` : "";
     obj(sayfaNo[i], `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${sayi(s.w)} ${sayi(s.h)}] /Contents ${icNo} 0 R /Resources ${kaynakMetni(sayfaKaynak[i])}${annots} >>`);
     obj(icNo, await akis("", sayfaIcerik[i]));

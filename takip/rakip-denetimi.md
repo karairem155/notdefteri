@@ -1,8 +1,9 @@
-# Rakip listesi denetimi — bugünkü kodla (2 Ara, canlı v122)
+# Rakip listesi denetimi — bugünkü kodla (2 Ara, canlı v123)
 
 Kaynak liste: 150 madde (https://claude.ai/artifact/4DXNBCSUMUHur7nEssLmfY). Listedeki "Bizde" sütunu
 18 Kas'ta yazılmıştı (v100 civarı); bu denetim `web/js/*.js` kodu ve `takip/YAPILACAKLAR.md` sürüm
 notlarıyla (v100 → v122) baştan yapıldı. Kod değiştirilmedi.
+**2 Ara güncelleme (v123, cccec25):** dalga 1 sonrası 20 madde VAR'a geçti, 4.9 YOK → KISMEN; satırlarda "v123" yazıyor.
 
 **Kural:** VAR = kodda çalışan bir yol gösterilebiliyor (çoğu `[i]`: canlıda, iPad denemesi bekliyor).
 KISMEN = bir kısmı var, eksik yazılı. YOK = kodda yok.
@@ -11,8 +12,8 @@ KISMEN = bir kısmı var, eksik yazılı. YOK = kodda yok.
 SUNUCU = backend/hesap/eşitleme/ücretli API · İŞ = iş/içerik kararı.
 **Emek:** S = yarım gün–1 gün · M = 2–4 gün · L = 1 hafta+.
 
-**Özet:** VAR **32** · KISMEN **34** · YOK **84** (toplam 150).
-YOK/KISMEN olup **web'de yapılabilen** (en az bir parçası WEB): **61** madde → aşağıda 9 paket
+**Özet (v123):** VAR **52** · KISMEN **24** · YOK **74** (toplam 150). (v122: 32 · 34 · 84)
+YOK/KISMEN olup **web'de yapılabilen** (en az bir parçası WEB): **41** madde kaldı (v122'de 61) → aşağıda 9 paket
 (kalan 57 YOK/KISMEN yalnız KABUK/SUNUCU/İŞ ile yapılabilir; 2.11 ve 4.9 iki pakete bölündü).
 
 ---
@@ -21,9 +22,9 @@ YOK/KISMEN olup **web'de yapılabilen** (en az bir parçası WEB): **61** madde 
 
 | # | Özellik | Durum | Kanıt / eksik | Yol | Emek |
 |---|---|---|---|---|---|
-| 1.1 | Yeni kalem tipleri (dolma, fırça, kaligrafi, sulu boya, sim, yağlı boya) | KISMEN | Dolma, fırça, desen, kurşun var (`store.js` TOOLS 70, `editor.js` CUBUK_TURU 134), Procreate fırçası (`procreate.js`). **Eksik:** kaligrafi, sulu boya, sim, yağlı boya | WEB | M |
+| 1.1 | Yeni kalem tipleri (dolma, fırça, kaligrafi, sulu boya, sim, yağlı boya) | KISMEN | Dolma, fırça, desen, kurşun var (`store.js` TOOLS, `editor.js` CUBUK_TURU), Procreate fırçası (`procreate.js`), **kaligrafi v123** (`ink.js` kaligrafi, çizgi yolu önbelleği). **Eksik:** sulu boya, sim, yağlı boya | WEB | M |
 | 1.2 | Eğimle gölgeleyen kurşun | VAR | `ink.js` 1217–1224 altitudeAngle/tiltX (v119) | — | — |
-| 1.3 | Uç açısı ve kontrast (kaligrafi) | YOK | Kaligrafi ucu yok; 1.1 ile birlikte | WEB | S |
+| 1.3 | Uç açısı ve kontrast (kaligrafi) | VAR | `ink.js` 237–238 ucAci/kontrast çizgiye yazılır, ayar sonradan değişince eski yazı değişmez (v123) | — | — |
 | 1.4 | Kesik ve noktalı çizgi | VAR | `panels.js` 146 CIZGI_TURLERI, `ink.js` 1542, 1584 (v119) | — | — |
 | 1.5 | Seçici silgi (yalnız fosforlu / yalnız mürekkep) | VAR | `panels.js` 401 hedef, `ink.js` 671–672 (v99) | — | — |
 | 1.6 | Basınca duyarlı silgi | VAR | `panels.js` 406 "Basınca göre boyut", `ink.js` 669 | — | — |
@@ -34,7 +35,7 @@ YOK/KISMEN olup **web'de yapılabilen** (en az bir parçası WEB): **61** madde 
 | 1.11 | El yazısını başka stile çevirme | YOK | Tanıma + stil sentezi (Freenotes kalanı, kabuğa bağlı) | KABUK | L |
 | 1.12 | Büyüteç penceresi (Zoom Box) | YOK | — | WEB | M |
 | 1.13 | Lazer işaretçi | VAR | `ink.js` 1035, `editor.js` 4140, `panels.js` 420 lazerPanel (v119) | — | — |
-| 1.14 | Düşük gecikmeli mürekkep | KISMEN | `getCoalescedEvents` (`ink.js` 246, 278). **Eksik:** tahmini noktalar (getPredictedEvents — Safari desteği belirsiz), `desynchronized` tuval; gerçek düşük gecikme PencilKit | WEB (deneme) + KABUK | S |
+| 1.14 | Düşük gecikmeli mürekkep | KISMEN | `getCoalescedEvents` (`ink.js`). **Eksik:** tahmini noktalar (getPredictedEvents — Safari desteği belirsiz), `desynchronized` tuval; gerçek düşük gecikme PencilKit. Dalga 1'de (v123) yapılmadı | WEB (deneme) + KABUK | S |
 | 1.15 | Kalemle emoji/sembol yazma | YOK | Emoji çıkartma paneli var (`editor.js` 3807 addEmojiSticker) ama kalemle çizileni emojiye çevirme tanıma ister | KABUK | M |
 
 ## 2. Şekil, seçim, düzenleme (17)
@@ -44,8 +45,8 @@ YOK/KISMEN olup **web'de yapılabilen** (en az bir parçası WEB): **61** madde 
 | 2.1 | Güvenilir şekil tanıma | VAR | `ink.js` 1900 (çizgi, kırık çizgi, çokgen, dikdörtgen, elips), basılı tut tetikler (`ink.js` 8). Not: kullanıcı 2 Ara "basılı tutunca düz çizgi yok" dedi → [?] iPad'de üretilemedi | — | — |
 | 2.2 | Akıllı bağlayıcılar / hızlı diyagram | YOK | Ok şekli var (`panels.js` 444 SHAPES) ama nesneye yapışan bağlayıcı yok | WEB | M |
 | 2.3 | Hizalama kılavuzu, eşit aralık, ızgaraya yapışma | YOK | Yalnız cetvele yapışma (`editor.js` 1507 rulerSnap); nesne taşırken kılavuz yok | WEB | M |
-| 2.4 | Aynalama | KISMEN | Foto/çıkartma/post-it yatay-dikey çevir (`editor.js` 2765–2766, 2817–2818). **Eksik:** kement seçimini (mürekkep) çevirme | WEB | S |
-| 2.5 | Seçimi türe göre süzme | YOK | Seçim paneli (`panels.js` 482) süzgeçsiz | WEB | S |
+| 2.4 | Aynalama | VAR | Foto/çıkartma/post-it yatay-dikey çevir (v119) + **kement seçimini (mürekkep) çevirme** (`ink.js`, v123) | — | — |
+| 2.5 | Seçimi türe göre süzme | VAR | Kement türe göre süzgeci (mürekkep / fosforlu / şekil / nesne), ayar kalıcı (`ink.js`, `panels.js`; v123) | — | — |
 | 2.6 | Dokunulan yere yapıştırma | VAR | `editor.js` 3749 pasteClipboard(konum), basılı tut › Yapıştır 4441 (v106) | — | — |
 | 2.7 | Nesne kilitleme | VAR | `editor.js` 2764, 2816 kilitli (v119) | — | — |
 | 2.8 | Gruplama | VAR | `editor.js` 1851 grubuCoz, 2730 grup taşıma (v119) | — | — |
@@ -66,11 +67,11 @@ YOK/KISMEN olup **web'de yapılabilen** (en az bir parçası WEB): **61** madde 
 | 3.1 | Sonsuz tuval | YOK | Sayfa ölçüleri sabit (`store.js` 15 PAGE_SIZES) | WEB | L |
 | 3.2 | Mini harita | YOK | Sonsuz tuvale bağlı; Kaydır modunda sayfa şeridi daha kolay ara çözüm | WEB | M |
 | 3.3 | Dikey sürekli kaydırma, dört sayfa görünümü, yakınlaştırma ön ayarları | KISMEN | Kaydır modu (`editor.js` 407, 937; v122), kıstırarak yakınlaştırma. **Eksik:** dört sayfa (ızgara) görünümü, %/genişliğe sığdır ön ayarları | WEB | S |
-| 3.4 | 150–200+ hazır şablon (Kanban dahil) | KISMEN | 14 hazır (`store.js` 52 PAPER_STYLES, çizim `paper.js`), Şablonlarım'a görsel/PDF eklenir (`addpage.js` 208). **Eksik:** Kanban, sayı (~14 vs 150+) | WEB + İŞ (içerik) | M |
-| 3.5 | Şablon çizgisinin kalınlığı/rengi/aralığı | KISMEN | Sayfa rengi var (Sayfa Rengi, `editor.js` 795). **Eksik:** çizgi aralığı, rengi, kalınlığı | WEB | S |
-| 3.6 | Otomatik tarihli köprülü planlayıcı | YOK | Haftalık/aylık şablon tarihsiz ve bağlantısız | WEB | M |
-| 3.7 | Özel sayfa ölçüsü | KISMEN | 14 hazır ölçü (`store.js` 15), Sayfa Boyutu (`addpage.js` 159). **Eksik:** serbest en × boy | WEB | S |
-| 3.8 | Kenar boşluğu ayarı, PDF yanına not boşluğu | YOK | Boyut değişince içerik sığdırılıyor ama sayfaya boş şerit eklenmiyor | WEB | M |
+| 3.4 | 150–200+ hazır şablon (Kanban dahil) | KISMEN | **19 hazır** (`store.js` 54 PAPER_STYLES: v123'te Kanban, Günlük plan, Toplantı notu, Storyboard, Harcama tablosu), Şablonlarım'a görsel/PDF eklenir. **Eksik:** sayı (19 vs 150+) — içerik işi | WEB + İŞ (içerik) | M |
+| 3.5 | Şablon çizgisinin kalınlığı/rengi/aralığı | VAR | Çizgi aralığı, rengi, kalınlığı (`sayfaislem.js`, `addpage.js`; v123). Sınır: PDF/şablon görselli sayfada yalnız eklenen not alanında görünür | — | — |
+| 3.6 | Otomatik tarihli köprülü planlayıcı | VAR | `planlayici.js`: yıl + başlangıç ayı → yıl özeti, aylık takvim, haftalık sayfalar, aralarında bağlantılar (v123) | — | — |
+| 3.7 | Özel sayfa ölçüsü | VAR | Serbest en × boy, mm/cm (`sayfaislem.js` MM_NOKTA, `addpage.js` 175; v123) | — | — |
+| 3.8 | Kenar boşluğu ayarı, PDF yanına not boşluğu | VAR | PDF yanına not alanı / Kenar Boşluğu (`addpage.js` 349, `sayfaislem.js`; v123). Sınır: yalnız PDF ya da şablon görselli sayfalara eklenir | — | — |
 | 3.9 | Akıllı karanlık mod | VAR | `gorunum.js`, Ayarlar › Görünüm + "Koyu sayfa" (v120) | — | — |
 | 3.10 | Sayfa içinde alt sayfa | YOK | — | WEB | M |
 | 3.11 | Sayfayı temizleme komutu | VAR | `ink.js` 896 clearPage, `panels.js` 408, `editor.js` 4595 | — | — |
@@ -79,18 +80,18 @@ YOK/KISMEN olup **web'de yapılabilen** (en az bir parçası WEB): **61** madde 
 
 | # | Özellik | Durum | Kanıt / eksik | Yol | Emek |
 |---|---|---|---|---|---|
-| 4.1 | PDF metnini seçme, metne oturan vurgu ve altı çizgi | KISMEN | Metin seçme/kopyala/çevir kipi (`editor.js` 306, 401, 1484–1493), fosforlu PDF satırına oturuyor (v96, v121). **Eksik:** seçimden tek dokunuşla "Vurgula / Altını Çiz / Üstünü Çiz" | WEB | S |
-| 4.2 | PDF içindekiler ve PDF içi bağlantılar | KISMEN | İçindekiler: `paper.js` 576 pdfIcindekiler, `arama.js` 65. **Eksik:** PDF'teki bağlantı açıklamaları (getAnnotations) tıklanmıyor | WEB | S |
+| 4.1 | PDF metnini seçme, metne oturan vurgu ve altı çizgi | VAR | Metin seçme kipi + seçimden renk ve **Vurgula / Altını Çiz / Üstünü Çiz** (`editor.js` 2191, `pdfbag.js`; v123) | — | — |
+| 4.2 | PDF içindekiler ve PDF içi bağlantılar | VAR | İçindekiler (`paper.js` pdfIcindekiler) + **PDF içi bağlantılar** (`pdfbag.js`, v123): parmakla açılır, avuç korumalı; kalem bağlantı açmaz (bilinçli, yazarken yanlışlıkla gitmesin) | — | — |
 | 4.3 | PDF içinde metin arama | VAR | `arama.js` 4, 37; `paper.js` 560 pdfSayfaMetniAl | — | — |
-| 4.4 | PDF birleştirme / başka belgeden sayfa çekme | KISMEN | Deftere başka PDF'in sayfaları eklenir (`editor.js` 3269 importFile, `addpage.js` 243). **Eksik:** başka defterden sayfa kopyalama/taşıma | WEB | S |
+| 4.4 | PDF birleştirme / başka belgeden sayfa çekme | VAR | Başka PDF'in sayfaları eklenir + **başka deftere kopyala/taşı** (`sayfaislem.js`, `pages.js`; v123) | — | — |
 | 4.5 | Word/PowerPoint içe aktarma | YOK | Dönüştürme gerekir (sunucu ya da iOS'ta QuickLook/print-to-PDF) | SUNUCU / KABUK | L |
 | 4.6 | Markdown içe aktarma, web sayfasını PDF'e çevirme | YOK | Markdown → yazı kutulu sayfalar WEB; web sayfası CORS nedeniyle web'de olmaz | WEB (MD) + SUNUCU/KABUK (web→PDF) | S / M |
 | 4.7 | Video dersten not (YouTube transkripti, resim içinde resim) | YOK | Gömülü YouTube oynatıcı + kayan pencere WEB; transkript CORS/API | WEB (oynatıcı) + SUNUCU (transkript) | M |
 | 4.8 | Web kırpıcı | YOK | Safari paylaşım uzantısı gerekir | KABUK | M |
-| 4.9 | Form doldurma ve imza | YOK | İmza: kaydedilen imza çizimini damga olarak koyma (S); PDF form alanları (pdf.js annotation katmanı) M–L | WEB | M |
+| 4.9 | Form doldurma ve imza | KISMEN | **PDF form doldurma** (`pdfbag.js`, v123): değer sayfada yazı nesnesi olarak durur, önceden dolu formlar okunur. **Eksik:** değer PDF dosyasına form alanı olarak yazılmıyor; imza alanı / kayıtlı imza damgası (P2) | WEB | S |
 | 4.10 | Sözlükte kelime anlamı | YOK | iOS sistem sözlüğü (UIReferenceLibraryViewController) ya da dış API | KABUK / SUNUCU | S |
-| 4.11 | PDF'ten nota sürükleme, kaynağa geri bağlantı | KISMEN | Kement › Görüntü › Sayfaya Ekle aynı sayfaya çıkartma koyar (`editor.js` 1700–1732). **Eksik:** başka sayfa/deftere gönderme ve otomatik "kaynağa git" bağlantısı (bağlantı altyapısı hazır, 1873) | WEB | S |
-| 4.12 | Bilgi kartları ve aralıklı tekrar | YOK | Buzlu örtü (ezber bandı) temel olabilir (`ortu.js`) | WEB | M |
+| 4.11 | PDF'ten nota sürükleme, kaynağa geri bağlantı | VAR | Kement › Görüntü › **başka sayfaya gönder** + kaynağa bağlantı (`editor.js`, v123) | — | — |
+| 4.12 | Bilgi kartları ve aralıklı tekrar | VAR | `kartlar.js` + `tekrar.js` (SM-2): ezber örtüleri kendiliğinden kart, elle soru/cevap kartı; veri defterde (v123) | — | — |
 | 4.13 | Matematik (çözme, grafik, LaTeX) | YOK | LaTeX gösterimi (KaTeX vendor) WEB; çözme/grafik daha ağır | WEB (LaTeX) + SUNUCU (çözme) | M |
 | 4.14 | Pomodoro | VAR | `pomodoro.js`, `editor.js` 816–817 (v118) | — | — |
 | 4.15 | İyi çeviri (90+ dil, alan seçerek) | KISMEN | 11 dil, MyMemory + Google yedek (`ceviri.js` 10, 24). **Eksik:** dil sayısı, alan seçimi, kalite | KABUK (Apple Translation) / SUNUCU | M |
@@ -130,16 +131,16 @@ YOK/KISMEN olup **web'de yapılabilen** (en az bir parçası WEB): **61** madde 
 | # | Özellik | Durum | Kanıt / eksik | Yol | Emek |
 |---|---|---|---|---|---|
 | 7.1 | Etiketler | VAR | `library.js` 20, 75, 898 (v99) | — | — |
-| 7.2 | Akıllı klasörler | YOK | Etiket süzgeci var, kayıtlı kural (etiket/tarih/favori) yok | WEB | S |
+| 7.2 | Akıllı klasörler | VAR | Etiket/tarih/favori kuralı (`kutuphane-kurallari.js`, `library.js`; v123) | — | — |
 | 7.3 | İç içe klasör | VAR | `library.js` 696 ağaç seçici, 852 Yeni Alt Klasör (v120) | — | — |
-| 7.4 | Favoriler, son açılanlar, geçmiş, ana sayfa | KISMEN | Favori yıldız + favoriler önde (`library.js` 899, `store.js` 303), "Kaldığın yerden devam" şeridi (`library.js` 384–420). **Eksik:** Favoriler/Son Açılanlar görünümü (Son açılanlar satırı v104'te kaldırıldı) | WEB | S |
-| 7.5 | İçindekiler tablosu | KISMEN | Yer işaretleri ve PDF içindekiler arama penceresinde listeleniyor (`arama.js` 56, 74). **Eksik:** defter için ayrı içindekiler sayfası/paneli | WEB | S |
+| 7.4 | Favoriler, son açılanlar, geçmiş, ana sayfa | VAR | **Favoriler / Son Açılanlar** görünümü (`library.js`, v123); son açılanlar 8 sınırı (`editor.js` 108) | — | — |
+| 7.5 | İçindekiler tablosu | VAR | `icindekiler.js` paneli: sayfa başlıkları, yer işaretleri, PDF içindekileri (v123) | — | — |
 | 7.6 | Sayfa ve defter arası bağlantı | VAR | `editor.js` 1873, 1919 baglantiPenceresi (v119) | — | — |
 | 7.7 | Dışa aktarılan PDF'te bağlantıların çalışması | VAR | `export.js` 118, 249–250 (v119) | — | — |
 | 7.8 | Kayıtlı görünüm yer imleri / animasyonlu sunum | YOK | — | WEB | M |
-| 7.9 | Çoklu seçim, toplu taşıma, sıralama, liste görünümü | KISMEN | Liste/raf görünümü (`library.js` 127). **Eksik:** çoklu seçim, toplu taşı/sil/etiketle, sıralama seçeneği (ad/tarih/oluşturma) | WEB | M |
+| 7.9 | Çoklu seçim, toplu taşıma, sıralama, liste görünümü | VAR | Liste/raf görünümü + **çoklu seçim, toplu taşı/etiketle/favori/çöpe at, sıralama** (`library.js`, `kutuphane-kurallari.js`; v123) | — | — |
 | 7.10 | Defterler arası hızlı geçiş | VAR | Defter sekmeleri (`editor.js` 466–471, v119), Açık Defterler (420) | — | — |
-| 7.11 | Tek dokunuşla hızlı not | YOK | "+" menü açıyor (`library.js` 659); manifest kısayolu (shortcuts) yok | WEB | S |
+| 7.11 | Tek dokunuşla hızlı not | VAR | Rafta hızlı not düğmesi (`library.js` 194) + manifest `shortcuts` (v123). Sınır: iOS'ta manifest kısayolu çalışmaz | — | — |
 | 7.12 | Takvim entegrasyonu | YOK | Gerçek entegrasyon EventKit; web'de en fazla .ics | KABUK | M |
 
 ## 8. Eşitleme, yedek, paylaşım (10)
@@ -188,10 +189,10 @@ YOK/KISMEN olup **web'de yapılabilen** (en az bir parçası WEB): **61** madde 
 | 11.1 | Uygulama içi mağaza | YOK | IAP | KABUK + İŞ | L |
 | 11.2 | Aylık yeni içerik | YOK | — | İŞ | — |
 | 11.3 | Sanatçı koleksiyonları | YOK | — | İŞ | — |
-| 11.4 | Etsy planlayıcı uyumu (köprülü PDF) | KISMEN | PDF açılıyor ve üstüne yazılıyor; **PDF içi köprüler tıklanmıyor** (4.2 ile aynı iş) | WEB | S |
+| 11.4 | Etsy planlayıcı uyumu (köprülü PDF) | VAR | PDF içi köprüler tıklanıyor (4.2 ile aynı iş, `pdfbag.js`; v123) | — | — |
 | 11.5 | Araç çubuğunu düzenleme / alta-yana taşıma | YOK | Yalnız çubuk rengi ve kalem kutusunu gizleme | WEB | M |
 | 11.6 | Binlerce sticker/washi/çerçeve/başlık paketi | KISMEN | Emoji çıkartma, post-it, buzlu post-it, 5 desenli bant (`ortu.js`), kendi çıkartmam (`panels.js` 870). **Eksik:** paket altyapısı (WEB S) ve içerik (İŞ) | WEB + İŞ | S |
-| 11.7 | Uygulama içi eğitim ve ipuçları | YOK | İlk açılış turu/ipucu kodu yok | WEB | S |
+| 11.7 | Uygulama içi eğitim ve ipuçları | VAR | `ipucu.js` ilk kullanım baloncukları (Kement › Düzenle dahil), Ayarlar › İpuçları'ndan yeniden (v123) | — | — |
 
 ## 12. Platform (17)
 
@@ -200,7 +201,7 @@ YOK/KISMEN olup **web'de yapılabilen** (en az bir parçası WEB): **61** madde 
 | 12.1 | Pencil çift dokunma | YOK | — | KABUK | S |
 | 12.2 | Pencil Pro sıkma | YOK | — | KABUK | S |
 | 12.3 | Pencil Pro namlu döndürme | YOK | — | KABUK | M |
-| 12.4 | Hover önizleme | YOK | Havadaki Pencil yalnız lazer noktasını taşıyor (`ink.js` 228); uç önizlemesi yok | WEB | S |
+| 12.4 | Hover önizleme | VAR | Havadaki Pencil'da uç önizlemesi (`ink.js` 36 HOVER_UCLARI, 825), ayardan kapatılır (v123) | — | — |
 | 12.5 | Scribble | VAR | Yazı kutusu contenteditable (`editor.js` 307–309), tablo hücresi, çeviri penceresi (55) | — | — |
 | 12.6 | Split View / Stage Manager / çoklu pencere | KISMEN | Uygulama içi Yan Yana (`split.js`). **Eksik:** sistem çoklu penceresi (kabukta çoklu sahne) | KABUK | M |
 | 12.7 | Sistem sürükle-bırak (içeri/dışarı) | YOK | `drop` dinleyicisi yok. İçeri (görsel/PDF bırakma) WEB; dışarı sürükleme sınırlı | WEB | M |
@@ -244,26 +245,26 @@ YOK/KISMEN olup **web'de yapılabilen** (en az bir parçası WEB): **61** madde 
 
 ---
 
-## Durum sayısı (kategori bazında)
+## Durum sayısı (kategori bazında, v123)
 
 | Kategori | VAR | KISMEN | YOK |
 |---|---|---|---|
-| Yazma ve kalemler (15) | 7 | 3 | 5 |
-| Şekil, seçim, düzenleme (17) | 6 | 5 | 6 |
-| Sayfa ve şablonlar (11) | 2 | 4 | 5 |
-| PDF ve ders (17) | 2 | 5 | 10 |
+| Yazma ve kalemler (15) | 8 | 3 | 4 |
+| Şekil, seçim, düzenleme (17) | 8 | 4 | 5 |
+| Sayfa ve şablonlar (11) | 6 | 2 | 3 |
+| PDF ve ders (17) | 7 | 2 | 8 |
 | Ses ve medya (10) | 2 | 1 | 7 |
 | Arama ve el yazısı (8) | 2 | 1 | 5 |
-| Düzen ve gezinme (12) | 5 | 3 | 4 |
+| Düzen ve gezinme (12) | 10 | 0 | 2 |
 | Eşitleme, yedek, paylaşım (10) | 3 | 2 | 5 |
 | İş birliği (6) | 0 | 0 | 6 |
 | Yapay zekâ (8) | 0 | 1 | 7 |
-| Kişiselleştirme ve mağaza (7) | 0 | 2 | 5 |
-| Platform (17) | 1 | 3 | 13 |
+| Kişiselleştirme ve mağaza (7) | 2 | 1 | 4 |
+| Platform (17) | 2 | 3 | 12 |
 | Erişilebilirlik ve dil (4) | 0 | 2 | 2 |
 | Gizlilik (3) | 0 | 2 | 1 |
 | Diğer (5) | 2 | 0 | 3 |
-| **Toplam (150)** | **32** | **34** | **84** |
+| **Toplam (150)** | **52** | **24** | **74** |
 
 Not: VAR'ların çoğu `[i]` — canlıda ama iPad'de kullanıcı denemesi bekliyor (YAPILACAKLAR "iPad'de denenmesi gerekenler").
 
@@ -279,11 +280,11 @@ yalnız kendi alanını ekler (migrateNotebook'a dokunmadan önce birbirini bekl
 ### P1 — Kalem paketi (`ink.js`, `yumusatma.js`, `duzenle.js`; `panels.js` yalnız penPanel/eraserPanel/selectionPanel bölümü; `store.js` TOOLS)
 | Madde | Ne | Emek |
 |---|---|---|
-| 1.1 + 1.3 | Kaligrafi ucu (uç açısı + kontrast), sulu boya, sim, yağlı boya | S + M |
-| 1.14 | Tahmini noktalar / `desynchronized` tuval denemesi (Safari'de ölç) | S |
-| 12.4 | Hover önizleme: havadaki Pencil'da uç/renk/boy halkası | S |
-| 2.5 | Kement seçimini türe göre süz (mürekkep / fosforlu / şekil / nesne) | S |
-| 2.4 | Kement seçimini yatay/dikey çevir | S |
+| 1.1 + 1.3 | Kaligrafi ucu (uç açısı + kontrast) **— YAPILDI v123** · sulu boya, sim, yağlı boya (kaldı, Dalga 2) | S + M |
+| 1.14 | Tahmini noktalar / `desynchronized` tuval denemesi (Safari'de ölç) — kaldı (dalga 1'de yapılmadı) | S |
+| 12.4 | Hover önizleme: havadaki Pencil'da uç/renk/boy halkası **— YAPILDI v123** | S |
+| 2.5 | Kement seçimini türe göre süz (mürekkep / fosforlu / şekil / nesne) **— YAPILDI v123** | S |
+| 2.4 | Kement seçimini yatay/dikey çevir **— YAPILDI v123** | S |
 | 1.9 | Yazıyı yeniden dizme (kelimeleri genişliğe göre satıra akıt; `duzenle.js` kelime çözümlemesi hazır) | M |
 
 ### P2 — Nesne/seçim/tuval paketi (`editor.js`, `pagerender.js`, `stickermaker.js`, `tablo.js`; `panels.js` yalnız shapesPanel/stickerPanel/textPanel)
@@ -310,29 +311,29 @@ Tek ajan, sırayla (editor.js 275 KB, bölünemez).
 ### P3 — Kütüphane paketi (`library.js`, `folders.js`, `manifest.webmanifest`; `store.js` yalnız defter listesi/sıralama)
 | Madde | Ne | Emek |
 |---|---|---|
-| 7.11 | Tek dokunuşla hızlı not (+ manifest `shortcuts`) | S |
-| 7.4 | Favoriler ve Son Açılanlar görünümü (kenar listesinde) | S |
-| 7.2 | Akıllı klasörler (etiket/tarih/favori kuralı) | S |
-| 7.9 | Çoklu seçim, toplu taşı/sil/etiketle, sıralama seçeneği | M |
+| 7.11 | Tek dokunuşla hızlı not (+ manifest `shortcuts`) **— YAPILDI v123** | S |
+| 7.4 | Favoriler ve Son Açılanlar görünümü (kenar listesinde) **— YAPILDI v123** | S |
+| 7.2 | Akıllı klasörler (etiket/tarih/favori kuralı) **— YAPILDI v123** | S |
+| 7.9 | Çoklu seçim, toplu taşı/sil/etiketle, sıralama seçeneği **— YAPILDI v123** | M |
 
 ### P4 — PDF paketi (`paper.js` yalnız PDF.js işlevleri ~360+; `arama.js`; `editor.js` yalnız metin katmanı 1478–1493 ve bağlantı katmanı — P2 ile aynı dalgada çalışacaksa önce P4 bitsin)
 | Madde | Ne | Emek |
 |---|---|---|
-| 4.2 + 11.4 | PDF içi bağlantılar (getAnnotations → mevcut bağlantı katmanı); Etsy planlayıcıları çalışır | S |
-| 4.1 | PDF metin seçiminden Vurgula / Altını Çiz / Üstünü Çiz | S |
-| 4.11 | Kement görüntüsünü başka sayfa/deftere gönder + "kaynağa git" bağlantısı | S |
-| 4.9 (form) | PDF form alanlarını doldurma (pdf.js annotation katmanı) | M |
+| 4.2 + 11.4 | PDF içi bağlantılar (getAnnotations → mevcut bağlantı katmanı); Etsy planlayıcıları çalışır **— YAPILDI v123** | S |
+| 4.1 | PDF metin seçiminden Vurgula / Altını Çiz / Üstünü Çiz **— YAPILDI v123** | S |
+| 4.11 | Kement görüntüsünü başka sayfa/deftere gönder + "kaynağa git" bağlantısı **— YAPILDI v123** | S |
+| 4.9 (form) | PDF form alanlarını doldurma (pdf.js annotation katmanı) **— YAPILDI v123** (değer yazı nesnesi; PDF dosyasına alan olarak yazılmıyor) | M |
 
 ### P5 — Şablon ve sayfa paketi (`paper.js` yalnız şablon çizimi ~1–300; `addpage.js`; `pages.js`; `store.js` PAGE_SIZES/PAPER_STYLES/resizePage)
 | Madde | Ne | Emek |
 |---|---|---|
-| 3.7 | Özel sayfa ölçüsü (en × boy) | S |
-| 3.5 | Şablon çizgi aralığı/rengi/kalınlığı | S |
-| 4.4 | Başka defterden sayfa kopyala/taşı (Sayfalar ızgarası) | S |
-| 3.4 | Kanban + yeni şablonlar (içerik sayısı İŞ) | M |
-| 3.6 | Otomatik tarihli köprülü planlayıcı (bağlantı altyapısı hazır) | M |
-| 3.8 | Kenar boşluğu, PDF yanına not alanı | M |
-| 3.10 | Sayfa içinde alt sayfa | M |
+| 3.7 | Özel sayfa ölçüsü (en × boy) **— YAPILDI v123** | S |
+| 3.5 | Şablon çizgi aralığı/rengi/kalınlığı **— YAPILDI v123** | S |
+| 4.4 | Başka defterden sayfa kopyala/taşı (Sayfalar ızgarası) **— YAPILDI v123** | S |
+| 3.4 | Kanban + yeni şablonlar (içerik sayısı İŞ) **— YAPILDI v123** (Kanban + 4 yeni, toplam 19; sayı İŞ) | M |
+| 3.6 | Otomatik tarihli köprülü planlayıcı (bağlantı altyapısı hazır) **— YAPILDI v123** | M |
+| 3.8 | Kenar boşluğu, PDF yanına not alanı **— YAPILDI v123** (yalnız PDF/şablon görselli sayfalarda) | M |
+| 3.10 | Sayfa içinde alt sayfa — kaldı (Dalga 2) | M |
 
 ### P6 — Ses paketi (`editor.js` ses bölümü ~4270–4500 → önce yeni `web/js/ses.js` modülüne taşınmalı; yoksa P2 ile sırayla)
 | Madde | Ne | Emek |
@@ -352,11 +353,11 @@ Tek ajan, sırayla (editor.js 275 KB, bölünemez).
 ### P8 — Yeni modüller (yeni dosyalar, çakışma az; `editor.js`'e tek giriş noktası)
 | Madde | Ne | Emek |
 |---|---|---|
-| 11.7 | İlk açılış ipuçları / eğitim (`ipucu.js`) | S |
-| 7.5 | Defter içindekiler paneli (başlık/yer işaretinden) | S |
+| 11.7 | İlk açılış ipuçları / eğitim (`ipucu.js`) **— YAPILDI v123** | S |
+| 7.5 | Defter içindekiler paneli (başlık/yer işaretinden) **— YAPILDI v123** | S |
 | 11.6 | Çıkartma/washi paket altyapısı (içerik İŞ) | S |
-| 14.2 | `privacy.html` (metin onayı kullanıcıda) | S |
-| 4.12 | Bilgi kartları + aralıklı tekrar (`kartlar.js`) | M |
+| 14.2 | `privacy.html` (metin onayı kullanıcıda) — kaldı (dalga 1 planındaydı, yapılmadı; `web/privacy.html` yok) | S |
+| 4.12 | Bilgi kartları + aralıklı tekrar (`kartlar.js`) **— YAPILDI v123** | M |
 | 4.13 | LaTeX gösterimi (KaTeX vendor) | M |
 | 7.8 | Kayıtlı görünümler / sunum | M |
 | 4.7 (oynatıcı) | Gömülü video + kayan oynatıcı (transkript SUNUCU) | M |
@@ -377,17 +378,15 @@ Tek ajan, sırayla (editor.js 275 KB, bölünemez).
 
 ## Önerilen sıra
 
-**Dalga 1 — kolay ve etkisi büyük (S), paralel 5 ajan:**
-- P3: 7.11 hızlı not, 7.4 favoriler/son açılanlar, 7.2 akıllı klasörler
-- P4: 4.2 + 11.4 PDF içi bağlantılar (Etsy), 4.1 seçimden vurgula/altını çiz, 4.11 kaynağa bağlantı
-- P1: 2.5 türe göre süzme, 2.4 kement çevirme, 12.4 hover, 1.3 + kaligrafi ucu
-- P5: 3.7 özel ölçü, 3.5 çizgi ayarı, 4.4 başka defterden sayfa
-- P8: 11.7 ipuçları, 7.5 içindekiler, 14.2 privacy.html
-(P2'nin S'leri — 12.15 kısayollar, 3.3 zoom ön ayarı, 2.10 cetvel, 2.11 saydamlık, 2.12 kitaplık, imza — P4'ün editor.js metin katmanı değişikliği bittikten sonra aynı dalgada tek ajanla.)
+**Dalga 1 — BİTTİ, v123 (cccec25, 2 Ara):** P1 (2.5, 2.4, 12.4, 1.1+1.3 kaligrafi + çizgi yolu önbelleği), P4 (4.2+11.4, 4.1, 4.11, 4.9 form), P3 (7.11, 7.4, 7.2, 7.9), P5 (3.7, 3.5, 4.4, 3.4, 3.6, 3.8), P8 (7.5, 11.7, 4.12). Plandan yapılmayanlar: 1.14 düşük gecikme, 14.2 `privacy.html`, P2'nin S'leri (12.15, 3.3, 2.10, 2.11 saydamlık, 2.12, 4.9 imza) — hepsi Dalga 2'ye.
 
-**Dalga 2 — orta (M):**
-- P2 M'leri sırayla (kılavuzlar → sayfalar arası sürükleme → zengin metin → resim çevresinde akış → bağlayıcılar → sürükle-bırak → büyüteç → belge düzeltme → video → araç çubuğu)
-- P6 (önce ses.js'e taşıma) · P7 · P5 M'leri (Kanban, planlayıcı, kenar boşluğu, alt sayfa) · P3 7.9 çoklu seçim · P1 sulu boya/sim/yağlı boya + 1.9 yeniden dizme · P4 form doldurma · P8 M'leri (bilgi kartları, LaTeX, görünümler, video oynatıcı, yorum, daktilo, şifreleme)
+**Dalga 2 — sıradaki:**
+- **P2** (tek ajan, editor.js): önce S'ler (12.15 kısayollar → 3.3 zoom ön ayarı/dört sayfa → 2.10 cetvel ölçeği → 2.11 saydamlık/kırpma → 2.12 sembol kitaplığı → 4.9 imza damgası), sonra M'ler (kılavuzlar → sayfalar arası sürükleme → zengin metin → resim çevresinde akış → bağlayıcılar → sürükle-bırak → büyüteç → belge düzeltme → video → araç çubuğu)
+- **P6 ses** (önce ses.js'e taşıma): 5.5, 13.3, 5.2
+- **P7 içe/dışa aktarma**: 4.6 Markdown, 8.4 vektör PDF/SVG, 8.9 zip, 8.10 Evernote
+- **P5 M**: 3.10 alt sayfa (3.4 şablon sayısı İŞ)
+- **P1**: sulu boya, sim, yağlı boya + 1.9 yeniden dizme + 1.14 düşük gecikme denemesi
+- **P8**: 9.2 yerel sayfa yorumları, 7.8 kayıtlı görünümler; ayrıca P8'in kalanları: 14.2 `privacy.html`, 11.6 çıkartma paket altyapısı, 4.13 LaTeX, 4.7 video oynatıcı, 15.3 daktilo, 14.1 şifreleme
 
 **Dalga 3 — büyük (L), tek tek:** P9 (erişilebilirlik → RTL → çok dilli arayüz → katmanlar → sonsuz tuval + mini harita).
 

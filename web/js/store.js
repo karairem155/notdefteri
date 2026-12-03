@@ -208,7 +208,14 @@ const DEFAULT_SETTINGS = {
   openMode: "page",         // defter açılınca: "page" doğrudan sayfa (kapak tuvalde açılır), "fan" yelpaze ekranı
   frosted: { blur: 6, thickness: 28, revealOnTap: true, desen: "buzlu", bantRengi: "#F4A7C0" },   // desen: "buzlu" | "duz" | "cizgili" | "puantiye" | "kareli"
   defterSekmeleri: true,     // defter ekranında Chrome sekmesi gibi açık defterler şeridi
-  sesHizi: 1                 // sesli not oynatma hızı: 0.5, 1, 1.5, 2 (son seçilen hatırlanır)
+  sesHizi: 1,                // sesli not oynatma hızı: 0.5, 1, 1.5, 2 (son seçilen hatırlanır)
+  sesTranskript: false,      // sesli not kaydında konuşulanları canlı yazıya dök (konuşma tanıma varsa)
+  okumaHizi: 1,              // Sesli Oku hızı: 0.75, 1, 1.25, 1.5, 2
+  okumaSesi: "",             // Sesli Oku sesi (voiceURI); boşsa cihazın Türkçe sesi
+  // P8 (9.2, 11.6): sayfa yorumları ve çıkartma paketleri.
+  yorumCozulenler: true,     // çözülen yorumların iğneleri sayfada ve listede görünsün mü
+  disaYorumlar: false,       // dışa aktarmada yorumlar (PDF'te not, görselde numaralı iğne)
+  cikartmaPaketleri: []      // içe aktarılan paketler: [{ id, ad, tur: "cikartma"|"washi", tarih, gorseller: [{ asset, w, h }] }]
 };
 
 export function uid() {
@@ -850,6 +857,8 @@ class Store extends EventTarget {
     for (const c of this.settings.customCovers) used.add(c);
     for (const g of this.settings.myStickers || []) used.add(g.asset);
     for (const f of this.settings.ozelFircalar || []) used.add(f.asset);
+    // Çıkartma/washi paketlerinin görselleri (paketler.js).
+    for (const p of this.settings.cikartmaPaketleri || []) for (const g of (p && p.gorseller) || []) if (g && g.asset) used.add(g.asset);
     if (this.settings.defaultCover && this.settings.defaultCover.imageAsset) used.add(this.settings.defaultCover.imageAsset);
     // Klasöre konan kendi görsel: eskiden sayılmıyordu, defter kapanınca siliniyordu.
     for (const st of Object.values(this.settings.folderStyles || {})) if (st && st.imageAsset) used.add(st.imageAsset);

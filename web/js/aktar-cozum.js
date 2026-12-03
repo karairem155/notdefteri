@@ -1,7 +1,7 @@
 // İçe aktarmanın saf kısmı (ice-aktar.js kullanır; node testi doğrudan yükler — hiçbir şey içe aktarmaz):
 //  - Markdown / düz metin → bloklar (başlık, paragraf, madde, yapılacak, kod, alıntı, tablo, görsel, çizgi)
 //  - bloklar → sayfalar (yazı kutuları sayfaya sığacak şekilde satır satır bölünür)
-//  - zip okuyucu (merkezi dizin; deflate için tarayıcının DecompressionStream('deflate-raw')'ı)
+//  - (zip okuyucu ortak modülde: zip.js)
 //  - Evernote .enex: akışla not not ayırma, not çözme, ENML → bloklar, MD5 (görsel eşleşmesi)
 
 // ---------- metin yardımcıları ----------
@@ -295,94 +295,6 @@ export function sayfalaraBol(bloklar, secenek) {
     y += st.sonra;
   }
   return sayfalar.filter((p) => p.objects.length || p.strokes.length);
-}
-
-// ---------- zip okuyucu ----------
-
-const u16 = (v, o) => v.getUint16(o, true);
-const u32 = (v, o) => v.getUint32(o, true);
-const u64 = (v, o) => u32(v, o) + u32(v, o + 4) * 0x100000000;
-
-async function dilim(blob, bas, son) {
-  return new DataView(await blob.slice(bas, son).arrayBuffer());
-}
-
-/**
- * Zip'in merkezi dizinini okur (dosyanın tamamını belleğe almadan: yalnız sondaki dizin dilimi).
- * Dönüş: [{ ad, yontem, sikisik, boyut, yerelOfset, sifreli, klasor }]. ZIP64 desteklenir.
- */
-export async function zipGirdileri(blob) {
-  const boy = blob.size;
-  if (boy < 22) throw new Error("zip dosyası değil");
-  const aramaBoyu = Math.min(boy, 65557);
-  const son = await dilim(blob, boy - aramaBoyu, boy);
-  let eocd = -1;
-  for (let i = son.byteLength - 22; i >= 0; i--) if (u32(son, i) === 0x06054b50) { eocd = i; break; }
-  if (eocd < 0) throw new Error("zip dosyası değil");
-  let adet = u16(son, eocd + 10);
-  let dizinBoyu = u32(son, eocd + 12);
-  let dizinOfset = u32(son, eocd + 16);
-  if (adet === 0xffff || dizinBoyu === 0xffffffff || dizinOfset === 0xffffffff) {
-    // ZIP64: konum belirteci EOCD'nin hemen önünde.
-    const yer = eocd - 20;
-    if (yer >= 0 && u32(son, yer) === 0x07064b50) {
-      const z64 = Number(u64(son, yer + 8));
-      const k = await dilim(blob, z64, z64 + 56);
-      if (u32(k, 0) === 0x06064b50) { adet = u64(k, 32); dizinBoyu = u64(k, 40); dizinOfset = u64(k, 48); }
-    }
-  }
-  const d = await dilim(blob, dizinOfset, dizinOfset + dizinBoyu);
-  const cozucu = new TextDecoder("utf-8");
-  const girdiler = [];
-  let p = 0;
-  for (let n = 0; n < adet && p + 46 <= d.byteLength; n++) {
-    if (u32(d, p) !== 0x02014b50) break;
-    const bayrak = u16(d, p + 8);
-    const yontem = u16(d, p + 10);
-    let sikisik = u32(d, p + 20);
-    let boyut = u32(d, p + 24);
-    const adBoy = u16(d, p + 28), ekBoy = u16(d, p + 30), yorumBoy = u16(d, p + 32);
-    let yerelOfset = u32(d, p + 42);
-    const ad = cozucu.decode(new Uint8Array(d.buffer, d.byteOffset + p + 46, adBoy));
-    // ZIP64 ek alanı (0x0001): 0xFFFFFFFF olan değerler sırayla burada.
-    let e = p + 46 + adBoy;
-    const eSon = e + ekBoy;
-    while (e + 4 <= eSon) {
-      const kimlik2 = u16(d, e), uz = u16(d, e + 2);
-      if (kimlik2 === 0x0001) {
-        let q = e + 4;
-        if (boyut === 0xffffffff) { boyut = u64(d, q); q += 8; }
-        if (sikisik === 0xffffffff) { sikisik = u64(d, q); q += 8; }
-        if (yerelOfset === 0xffffffff) { yerelOfset = u64(d, q); q += 8; }
-      }
-      e += 4 + uz;
-    }
-    girdiler.push({ ad, yontem, sikisik, boyut, yerelOfset, sifreli: !!(bayrak & 1), klasor: ad.endsWith("/") });
-    p += 46 + adBoy + ekBoy + yorumBoy;
-  }
-  return girdiler;
-}
-
-/** Zip girdisinin içeriğini Blob olarak verir (yalnız o girdinin dilimi okunur; deflate akışla çözülür). */
-export async function zipGirdiBlob(blob, girdi, tur = "") {
-  if (girdi.sifreli) throw new Error("şifreli zip girdisi");
-  const yerel = await dilim(blob, girdi.yerelOfset, girdi.yerelOfset + 30);
-  if (u32(yerel, 0) !== 0x04034b50) throw new Error("bozuk zip girdisi");
-  const veriBas = girdi.yerelOfset + 30 + u16(yerel, 26) + u16(yerel, 28);
-  const ham = blob.slice(veriBas, veriBas + girdi.sikisik);
-  if (girdi.yontem === 0) return new Blob([ham], { type: tur });
-  if (girdi.yontem !== 8) throw new Error("desteklenmeyen sıkıştırma (" + girdi.yontem + ")");
-  if (typeof DecompressionStream === "undefined") throw new Error("bu tarayıcı zip açamıyor");
-  const akis = ham.stream().pipeThrough(new DecompressionStream("deflate-raw"));
-  const sonuc = await new Response(akis).blob();
-  return tur ? new Blob([sonuc], { type: tur }) : sonuc;
-}
-
-/** Zip içindeki işe yaramaz girdiler: klasörler, macOS çatal dosyaları, gizli dosyalar. */
-export function zipGirdisiAtlanir(g) {
-  if (g.klasor) return true;
-  const ad = g.ad.split("/").pop();
-  return g.ad.startsWith("__MACOSX/") || ad.startsWith("._") || ad === ".DS_Store" || ad === "Thumbs.db" || !ad;
 }
 
 // ---------- dosya türü ----------

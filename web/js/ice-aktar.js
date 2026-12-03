@@ -7,9 +7,10 @@ import { h, svgIcon, toast, openModal, closeModal } from "./ui.js";
 import { store, newPage, PAGE_SIZES } from "./store.js";
 import { pdfPageSizes } from "./paper.js";
 import {
-  mdBloklari, metinBloklari, sayfalaraBol, zipGirdileri, zipGirdiBlob, zipGirdisiAtlanir, dosyaTuru, gorselMime, dosyaAdi,
+  mdBloklari, metinBloklari, sayfalaraBol, dosyaTuru, gorselMime, dosyaAdi,
   enexNotlari, enexNotCoz, enmlBloklari, base64Bayt, md5, ICE_YAZI_TIPI
 } from "./aktar-cozum.js";
+import { zipDosyaGirdileri, zipGirdiBlob, zipGirdisiAtlanir } from "./zip.js";
 
 const TUR_ADI = { pdf: "PDF", gorsel: "Görsel", md: "Markdown", metin: "Metin", enex: "Evernote", zip: "Zip" };
 const GORSEL_EN_COK = 3000;   // daha büyük görsel bu uzun kenara küçültülür (iPad belleği)
@@ -91,8 +92,8 @@ export async function iceAktar(dosyalar, { kip = "ayri", klasor = null, ilerleme
     // Birlikte seçilen görseller "ayrı defter" kipinde de tek defterde toplanır.
     if (tur !== "zip") { birimler.push({ ad: dosya.name, tur, grup: tur === "gorsel" ? "(secim)" : dosya.name, blob: async () => dosya, boyut: dosya.size }); continue; }
     let girdiler;
-    try { girdiler = await zipGirdileri(dosya); } catch (e) { atlanan.push({ ad: dosya.name, neden: "zip açılamadı" }); continue; }
-    const yollar = new Map(girdiler.filter((g) => !g.klasor).map((g) => [g.ad, g]));
+    try { girdiler = await zipDosyaGirdileri(dosya); } catch (e) { atlanan.push({ ad: dosya.name, neden: "zip açılamadı" }); continue; }
+    const yollar = new Map(girdiler.map((g) => [g.ad, g]));
     const coz = async (yol) => { const g = yollar.get(yol); return g && !g.sifreli ? zipGirdiBlob(dosya, g, gorselMime(g.ad)) : null; };
     for (const g of girdiler) {
       if (zipGirdisiAtlanir(g)) continue;
