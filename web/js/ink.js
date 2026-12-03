@@ -9,7 +9,7 @@
 // - PDF metni: fosforlu ya da altı çizme, PDF'teki satıra hizalanır (options.textLines).
 // - Geri al / ileri al sayfa başına tutulur.
 import { uid, store } from "./store.js";
-import { yaziyiCozumle, yaziDonusumleri, noktalariDonustur } from "./duzenle.js";
+import { yaziyiCozumle, yaziDonusumleri, noktalariDonustur, dizGenislikAraligi } from "./duzenle.js";
 // Stabilizatör (Temel, Yumuşak, İpek, Akıcı): hıza uyarlanan süzgeç, zaman damgasına bağlı.
 // Sabit τ'lu üstel süzgeç küçük harfleri içeriden kesip küçültüyordu; ayrıntı yumusatma.js'te.
 import { kalemSuzgeci } from "./yumusatma.js";
@@ -29,11 +29,11 @@ const LAZER_SOLMA = 1050;
 const HALKA_SURE = 2600;
 // "Seç"e inen dokunuş ekranda bu kadar pikselden fazla kayarsa seçim değil çizgi sayılır.
 const HALKA_DOKUNUS = 8;
-const HALKA_UCLARI = new Set(["pen", "fineliner", "dolma", "firca", "pencil", "kaligrafi"]);
+const HALKA_UCLARI = new Set(["pen", "fineliner", "dolma", "firca", "pencil", "kaligrafi", "sim"]);
 // Kesik/noktalı çizgi seçeneği olan uçlar (şekil aracı "pen" olarak çizer).
 export const CIZGILI_UCLAR = new Set(["pen", "fineliner", "dolma", "pencil", "highlighter"]);
 // Havadaki Apple Pencil'ın uç önizlemesi (hover) bu araçlarda gösterilir; bu kadar ms hareketsiz kalırsa söner.
-const HOVER_UCLARI = new Set(["pen", "fineliner", "dolma", "firca", "pencil", "kaligrafi", "highlighter", "desen", "shape", "eraser"]);
+const HOVER_UCLARI = new Set(["pen", "fineliner", "dolma", "firca", "pencil", "kaligrafi", "sulu", "sim", "yagli", "highlighter", "desen", "shape", "eraser"]);
 const HOVER_SURE = 2500;
 
 /** Kullanıcı ayarları (testlerde store boş olabilir). */
@@ -331,7 +331,48 @@ export class InkCanvas {
     }
     const sonOlay = events[events.length - 1];
     this.rearmHoldIfMoved([sonOlay.clientX, sonOlay.clientY]);
+    // Tahmini uç (yalnız ekranda): yeni nokta eklenmese de tahmin değiştiyse yeniden çizilir.
+    if (this.tahminGuncelle(e)) touched.add(this);
     for (const t of touched) t.redrawWithLive();
+  }
+
+  /**
+   * Düşük gecikme (P1 1.14): tarayıcının tahmin ettiği sonraki kalem konumları (getPredictedEvents)
+   * canlı çizginin ucuna YALNIZ ÇİZİMDE eklenir (live.tahmin); kayda, geri al'a, karalama/şekil
+   * algısına girmez, bir sonraki gerçek olayda atılır. Tahmin de stabilizatörün bir kopyasından geçer
+   * (uç süzülmüş çizgiden kopmasın) ve ekranda en çok ~24 px ileri gider (keskin dönüşte taşma kısa
+   * kalsın). Safari'de getPredictedEvents yok: sessizce kapalı. Desen (damga), düz vurgu ve şekil hariç.
+   * Döndürür: yeniden çizim gerekiyor mu (tahmin vardı ya da oldu).
+   */
+  tahminGuncelle(e) {
+    const live = this.liveTarget === this ? this.live : null;
+    if (!live) return false;
+    const vardi = !!live.tahmin;
+    live.tahmin = null;
+    if (!e || typeof e.getPredictedEvents !== "function" || ayarlar().tahminiUc === false) return vardi;
+    if (live.shape || live.duz || live.tool === "desen" || !live.points.length) return vardi;
+    let tahminler;
+    try { tahminler = e.getPredictedEvents(); } catch (_) { tahminler = null; }
+    if (!tahminler || !tahminler.length) return vardi;
+    const pts = live.points;
+    const son = pts[pts.length - 1];
+    const suz = this.suzgec && this.suzgec.kopya ? this.suzgec.kopya() : null;
+    const sinir = 24 / Math.max(0.2, this.viewScale || 1);
+    const adim = this.minStep || MIN_STEP;
+    const out = [];
+    let onc = son;
+    for (const ev of tahminler) {
+      const raw = this.rawPoint(ev);
+      const [fx, fy] = suz ? suz.ekle(raw[0], raw[1], ev.timeStamp || performance.now()) : raw;
+      // Basınç ve eğim son gerçek noktadan (tahmin olayının basıncı güvenilir değil).
+      const q = round(this.snap(son[3] != null ? [fx, fy, son[2], son[3]] : [fx, fy, son[2]]));
+      if (Math.hypot(q[0] - son[0], q[1] - son[1]) > sinir) break;
+      if (Math.hypot(q[0] - onc[0], q[1] - onc[1]) < adim) continue;
+      out.push(q);
+      onc = q;
+    }
+    live.tahmin = out.length ? out : null;
+    return vardi || !!live.tahmin;
   }
 
   onUp(e) {
@@ -408,7 +449,7 @@ export class InkCanvas {
 
   /** PDF sayfasında fosforlu: satırın ortasına, kalem: satırın altına hizalanır. */
   textLineFor(p, tool) {
-    if (!this.options.textLines || !["highlighter", "pen", "fineliner", "dolma", "kaligrafi"].includes(tool.tool)) return null;
+    if (!this.options.textLines || !["highlighter", "pen", "fineliner", "dolma", "kaligrafi", "sim"].includes(tool.tool)) return null;
     const lines = this.options.textLines();
     if (!lines || !lines.length) return null;
     let best = null;
@@ -465,6 +506,8 @@ export class InkCanvas {
     if (!(this.options.shapeRecognition && this.options.shapeRecognition())) return;
     if (this.rulerLine || this.textLine) return;
     if (this.strokeStyle && this.strokeStyle.duz) return;
+    // Boyarken fırça sık sık durur: sulu / yağlı boya şekle dönüşmez.
+    if (this.strokeStyle && BOYA_UCLARI.has(this.strokeStyle.tool)) return;
     if (this.liveTarget && this.liveTarget.live && this.liveTarget.live.shape) return;
     this.holdOrigin = ekran ? [ekran[0], ekran[1]] : null;
     this.holdTimer = setTimeout(() => {
@@ -562,7 +605,8 @@ export class InkCanvas {
     this.live = null;
     // Karalayarak silme: yazının üstü zikzakla karalanınca altındaki çizgiler ve karalama silinir.
     // Eğimle gölgeleyen kurşun bilerek gidip gelir (tarama): karalama sayılsaydı alttaki eskizi silerdi.
-    if (!stroke.shape && stroke.tool !== "highlighter" && !egimliKursun(stroke) && this.options.karalamaSilme && this.options.karalamaSilme() && karalamaMi(stroke.points, stroke.width)) {
+    // Sulu ve yağlı boya da öyle: bir alanı boyamak gidip gelmektir, altındaki yazı silinmemeli.
+    if (!stroke.shape && stroke.tool !== "highlighter" && !BOYA_UCLARI.has(stroke.tool) && !egimliKursun(stroke) && this.options.karalamaSilme && this.options.karalamaSilme() && karalamaMi(stroke.points, stroke.width)) {
       const kutu = kutuBul(stroke.points, stroke.width);
       // Kutunun içinde kalmak yetmiyor: noktaların yarısı karalamanın çizgisine yakın olmalı.
       // Böylece bir şeklin içini tararken şeklin kenarı silinmiyor.
@@ -579,7 +623,8 @@ export class InkCanvas {
       }
     }
     // Örnekleme titremesini at: çizginin biçimi değişmez, görüntü temizlenir.
-    if (!stroke.shape && stroke.points.length > 8 && stroke.points.length < 4000) {
+    // Sim ve yağlı boyanın deseni noktalara bağlı: sadeleştirilmez (bkz. SADELESTIRILMEZ).
+    if (!stroke.shape && !SADELESTIRILMEZ.has(stroke.tool) && stroke.points.length > 8 && stroke.points.length < 4000) {
       const eps = Math.max(0.12, 0.35 / Math.max(1, this.viewScale || 1));   // yakınken daha az sadeleştir
       stroke.points = simplify(stroke.points, eps);
     }
@@ -587,6 +632,7 @@ export class InkCanvas {
     // kaydedildiği için Yazıyı düzenle onu yazı sanıp ölçekliyordu (duzenle.js sekil'i dışarıda bırakır).
     if (stroke.shape) stroke.sekil = true;
     delete stroke.duz;
+    delete stroke.tahmin;
     delete stroke.shape;
     delete stroke.shapeBase;
     delete stroke.shapeHandle;
@@ -895,8 +941,38 @@ export class InkCanvas {
     if (!strokes.length) return null;
     const cozum = yaziyiCozumle(strokes);
     if (!cozum.kelimeler.length) return null;
+    // Yeniden Diz için genişlik aralığı ve (PDF'te) metin satırlarının düzenli ızgarası.
+    cozum.diz = dizGenislikAraligi(cozum, this.page.size.w);
+    cozum.pdfCizgi = this.pdfSatirIzgarasi();
     this.yaziOturum = { cozum, onizleme: null, plan: null };
     return cozum;
+  }
+
+  /**
+   * PDF metin satırlarının düzenli aralığı { aralik, ofset } ya da null. Satır tabanı (y + 0.95·h,
+   * kalemin PDF satırına oturduğu yer) aralıklarının ortancası; aralıklar ortancadan %15'ten çok
+   * sapıyorsa (başlık, sütun, düzensiz metin) ızgara yok sayılır. En az 4 satır gerekir.
+   * Yalnız metin katmanı: PDF'e çizilmiş çizgiler (planlayıcı satırları) metin değil, görülmez.
+   */
+  pdfSatirIzgarasi() {
+    const satirlar = this.options.textLines ? this.options.textLines() : null;
+    if (!satirlar || satirlar.length < 4) return null;
+    const tabanlar = [];
+    for (const l of satirlar.map((q) => ({ y: q.y + q.h * 0.95, h: q.h })).sort((a, b) => a.y - b.y)) {
+      const son = tabanlar[tabanlar.length - 1];
+      if (son && l.y - son.y < l.h * 0.3) continue;   // aynı satırın parçaları (sütunlar)
+      tabanlar.push(l);
+    }
+    if (tabanlar.length < 4) return null;
+    const farklar = [];
+    for (let i = 1; i < tabanlar.length; i++) farklar.push(tabanlar[i].y - tabanlar[i - 1].y);
+    const sirali = farklar.slice().sort((a, b) => a - b);
+    const d = sirali[Math.floor(sirali.length / 2)];
+    if (!(d > 2)) return null;
+    const duzenli = farklar.filter((f) => Math.abs(f - d) <= d * 0.15).length;
+    if (duzenli < Math.max(3, farklar.length * 0.7)) return null;
+    const ofset = ((tabanlar[0].y % d) + d) % d;
+    return { aralik: Math.round(d * 100) / 100, ofset: Math.round(ofset * 100) / 100 };
   }
 
   /** Canlı önizleme. ayar.sayfa verilmezse sonuç bu sayfaya sığdırılır. Kullanılan boyu döndürür. */
@@ -1118,7 +1194,18 @@ export class InkCanvas {
   /** Canlı çizgi tek parça çizildiği için her harekette baştan çizilir; sayfa çizimleri az olduğundan ucuzdur. */
   redrawWithLive() {
     this.redraw();
-    if (this.live) drawStroke(this.vctx && this.live.tool === "highlighter" && this.vurgu.width ? this.vctx : this.ctx, this.live);
+    if (this.live) {
+      const hedef = this.vctx && this.live.tool === "highlighter" && this.vurgu.width ? this.vctx : this.ctx;
+      const tahmin = this.live.shape ? null : this.live.tahmin;   // şekle dönmüş çizgiye tahmin eklenmez
+      if (tahmin && tahmin.length) {
+        // Tahmini uç aynı diziye geçici eklenip çizilir (tek yol: saydam uçta üst üste binme yok),
+        // hemen geri alınır. tahminSayisi: artımlı kaligrafi önbelleği tahmini kalıcı parçaya katmasın.
+        const pts = this.live.points, n = pts.length;
+        this.live.tahminSayisi = tahmin.length;
+        for (const q of tahmin) pts.push(q);
+        try { drawStroke(hedef, this.live); } finally { pts.length = n; delete this.live.tahminSayisi; }
+      } else drawStroke(hedef, this.live);
+    }
     if (this.lasso && this.lasso.length > 1) {
       const ctx = this.ctx;
       ctx.save();
@@ -1782,18 +1869,20 @@ function onbellekliYol(stroke, tur, imza, uret) {
  */
 function kaligrafiYolu(stroke) {
   const pts = stroke.points, n = pts.length;
+  // Canlı çizimde sondaki tahmini noktalar (redrawWithLive) yalnız değişen kısma girer, kalıcıya girmez.
+  const k = stroke.tahminSayisi || 0, nG = n - k;
   const o = kaligrafiOlcu(stroke);
   let c = yolOnbellegi.get(pts);
-  if (c && c.tur === "kaligrafi" && c.imza === o.imza && c.n === n && c.son === pts[n - 1]) return c.yol;
+  if (!k && c && c.tur === "kaligrafi" && c.imza === o.imza && !c.k && c.n === n && c.son === pts[n - 1]) return c.yol;
   // Önceki hesaptan beri dizi yalnız sona eklenerek mi büyüdü? Değilse baştan.
-  if (!c || c.tur !== "kaligrafi" || c.imza !== o.imza || c.n > n || c.ilk !== pts[0] || pts[c.n - 1] !== c.son) {
+  if (!c || c.tur !== "kaligrafi" || c.imza !== o.imza || c.n > nG || c.ilk !== pts[0] || pts[c.n - 1] !== c.son) {
     c = { tur: "kaligrafi", imza: o.imza, ilk: pts[0], sabit: 0, sabitYol: new Path2D(), sonUc: null, n: 0, son: null, yol: null };
     yolOnbellegi.set(pts, c);
   }
   // İlk ucun basıncı ilk 3 noktanın ortalaması: kalıcı parça yokken her seferinde yeniden.
   if (c.sabit === 0) c.sonUc = kaligrafiUcu(o, pts[0][0], pts[0][1], kaligrafiBasinci(pts, 0, o.basincVar));
   // i. parça pts[i+3]'e kadar bakar: n noktada 0 … n−4 arası parçalar bir daha değişmez.
-  const sabitHedef = Math.max(0, n - 3);
+  const sabitHedef = Math.max(0, nG - 3);
   const sabitEkle = (z) => zarfiYolaEkle(c.sabitYol, z);
   while (c.sabit < sabitHedef) { c.sonUc = kaligrafiParcasi(o, pts, c.sabit, c.sonUc, sabitEkle); c.sabit++; }
   let yol = c.sabitYol;
@@ -1803,7 +1892,7 @@ function kaligrafiYolu(stroke) {
     let son = c.sonUc;
     for (let i = c.sabit; i < n - 1; i++) son = kaligrafiParcasi(o, pts, i, son, ekle);
   }
-  c.n = n; c.son = pts[n - 1]; c.yol = yol;
+  c.n = nG; c.son = pts[nG - 1]; c.k = k; c.yol = yol;
   return yol;
 }
 
@@ -1814,6 +1903,346 @@ function kaligrafiCiz(ctx, stroke) {
   ctx.beginPath();
   for (const z of zarflar) zarfiYolaEkle(ctx, z);
   ctx.fill("nonzero");
+}
+
+// ---- sulu boya, sim ve yağlı boya (2 Ara, P1 1.3) ----
+// Üçü de çizgi yolu önbelleğini (onbellekliYol) kullanır; Path2D yoksa aynı yol doğrudan ctx'e çizilir.
+// Rastgelelik (sim parıltısı, yağlı boyanın kenarı ve kıl izleri) Math.random değil: her noktanın KOMŞULARINA
+// GÖRE farkından (dx, dy, basınç) türetilen tohumla. Böylece çizgi her çizimde, dışa aktarmada ve küçük
+// resimde aynı görünür; taşınınca deseni de taşınır, silgi bir parçasını kesince kalan parça değişmez.
+// Sim ve yağlı boya kayıtta sadeleştirilmez (finishLive): sadeleştirme noktaları değiştirip kalem kalkınca
+// parıltıları/kenarı yeniden dağıtırdı (çizilirken görülen desen kalkışta "zıplardı").
+
+/** Boyama uçları: üstünden gidip gelmek boyamaktır; karalama silmez, basılı tutunca şekle dönmez. */
+export const BOYA_UCLARI = new Set(["sulu", "yagli"]);
+/** Kayıtta sadeleştirilmeyen uçlar (desen noktalara bağlı). */
+const SADELESTIRILMEZ = new Set(["sim", "yagli"]);
+
+/** Tamsayıları karıştıran küçük karma (FNV + karıştırma); aynı girdi her zaman aynı 32 bit. */
+function karma(...degerler) {
+  let h = 2166136261;
+  for (const d of degerler) { h ^= d | 0; h = Math.imul(h, 16777619); h ^= h >>> 13; }
+  h = Math.imul(h ^ (h >>> 16), 2246822507);
+  h = Math.imul(h ^ (h >>> 13), 3266489909);
+  return (h ^ (h >>> 16)) >>> 0;
+}
+/** Tohumlu sözde rastgele (mulberry32): [0, 1). */
+function tohumlu(tohum) {
+  let a = tohum >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const q10 = (v) => Math.round(v * 10);
+const q100 = (v) => Math.round((v == null ? 0.5 : v) * 100);
+/** i. noktanın yerel tohumu: komşularına göre farkı ve basıncı (konumdan bağımsız). */
+function noktaTohumu(pts, i, ek = 0) {
+  const a = pts[Math.max(0, i - 1)], b = pts[i], c = pts[Math.min(pts.length - 1, i + 1)];
+  return karma(q10(b[0] - a[0]), q10(b[1] - a[1]), q10(c[0] - b[0]), q10(c[1] - b[1]), q100(b[2]), ek);
+}
+
+/** Rengi (hex ya da koyu sayfa eşlemesinin rgb()'si) hedef renge t oranında karıştırır ("rgb(...)"); okunamazsa rengin kendisi. */
+function renkKaris(hex, hedef, t) {
+  const coz = (c) => {
+    const m = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/i.exec(String(c || "").trim());
+    if (m) return [+m[1], +m[2], +m[3]];
+    const s = String(c || "").replace("#", "");
+    const n = s.length === 3 ? s.split("").map((x) => x + x).join("") : s.slice(0, 6);
+    return /^[0-9a-f]{6}$/i.test(n) ? [0, 2, 4].map((i) => parseInt(n.slice(i, i + 2), 16)) : null;
+  };
+  const a = coz(hex), b = coz(hedef);
+  if (!a || !b) return hex;
+  return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * t)).join(",")})`;
+}
+
+/** Noktanın birim normali (±k komşudan). */
+function normalAt(pts, i, k) {
+  const n = pts.length;
+  const a = pts[Math.max(0, i - k)], b = pts[Math.min(n - 1, i + k)];
+  let dx = b[0] - a[0], dy = b[1] - a[1];
+  const len = Math.hypot(dx, dy);
+  if (!len) { dx = 1; dy = 0; } else { dx /= len; dy /= len; }
+  return [-dy, dx];
+}
+
+/** Sol ve sağ yarıçapı ayrı kapalı hat: sol kenar ileri, sonda yarım daire, sağ kenar geri, başta yarım daire. */
+function serbestHat(yol, pts, radSol, radSag, k) {
+  const n = pts.length;
+  const sol = [], sag = [];
+  for (let i = 0; i < n; i++) {
+    const [nx, ny] = normalAt(pts, i, k);
+    sol.push([pts[i][0] + nx * radSol[i], pts[i][1] + ny * radSol[i]]);
+    sag.push([pts[i][0] - nx * radSag[i], pts[i][1] - ny * radSag[i]]);
+  }
+  sag.reverse();
+  const son = pts[n - 1], bas = pts[0];
+  curveThrough(yol, sol, true);
+  yol.arc(son[0], son[1], (radSol[n - 1] + radSag[n - 1]) / 2, Math.atan2(sol[n - 1][1] - son[1], sol[n - 1][0] - son[0]), Math.atan2(sag[0][1] - son[1], sag[0][0] - son[0]), true);
+  curveThrough(yol, sag, false);
+  yol.arc(bas[0], bas[1], (radSol[0] + radSag[0]) / 2, Math.atan2(sag[n - 1][1] - bas[1], sag[n - 1][0] - bas[0]), Math.atan2(sol[0][1] - bas[1], sol[0][0] - bas[0]), true);
+  yol.closePath();
+}
+
+/** Önbellekli yol(lar) ya da (Path2D yoksa) null: çizen işlev o zaman doğrudan ctx'e kurar. */
+function boyaYolu(stroke, tur, kur) {
+  if (!path2dVar()) return null;
+  const imza = tur + "|" + stroke.width + "|" + !!stroke.pressure;
+  return onbellekliYol(stroke, tur, imza, kur);
+}
+
+// -- sulu boya --
+// Saydam yumuşak fırça: gövde ince bir boya katmanı (%30), kenarında pigment birikmesi (kenar çizgisi
+// gövdenin yarısı içeride kalacak kadar ince, ikinci kat: dış yarısı açık bir saçak, iç yarısı koyu bir
+// kenar), üstünde kâğıda sabit pigment lekeleri (granülasyon). Ayrı çizgiler üst üste binince
+// source-over ile koyulaşır (boya katları gibi); tek çizgi kendi üstünden geçince tek dolgu (nonzero).
+// Kalınlık hızdan değil yalnız basınçtan: hıza bağlı genişlik iPad'in 240 Hz'inde başka görünürdü.
+const SULU_GOVDE = 0.3;
+const SULU_KENAR = 0.32;
+const SULU_LEKE = 0.9;
+
+function suluYaricap(stroke) {
+  const pts = stroke.points, n = pts.length, w = stroke.width;
+  const basincVar = pts.some((p) => p[2] != null && Math.abs(p[2] - 0.5) > 0.02);
+  let rad = pts.map((p) => (w * (basincVar ? 0.4 + (p[2] == null ? 0.5 : p[2]) * 0.9 : 0.9)) / 2);
+  // İki kez 1-2-1 yumuşatma: sulu fırçanın kenarı basınç titremesini göstermesin.
+  for (let gecis = 0; gecis < 2 && n > 2; gecis++) {
+    const y = rad.slice();
+    for (let i = 1; i < n - 1; i++) y[i] = (rad[i - 1] + rad[i] * 2 + rad[i + 1]) / 4;
+    rad = y;
+  }
+  const taper = Math.min(8, Math.floor(n / 3));
+  for (let i = 0; i < taper; i++) {
+    const f = 0.3 + 0.7 * Math.sin(((i + 0.5) / taper) * Math.PI / 2);
+    rad[i] *= f;
+    rad[n - 1 - i] *= f;
+  }
+  return rad;
+}
+function suluHat(stroke, yol) {
+  const rad = suluYaricap(stroke);
+  serbestHat(yol, stroke.points, rad, rad, 2);
+}
+
+const lekeler = new Map();   // renk -> leke dokusu tuvali
+function lekeDokusu(renk) {
+  if (typeof document === "undefined") return null;
+  let c = lekeler.get(renk);
+  if (c) return c;
+  c = document.createElement("canvas");
+  const K = 96;
+  c.width = c.height = K;
+  const g = c.getContext("2d");
+  if (!g) return null;
+  const rnd = tohumlu(424242);
+  // Lekeler önce siyah maske olarak (opaklık), sonunda "source-in" ile renge boyanır: renk hex de
+  // rgb() de olsa (koyu sayfa eşlemesi) aynı yumuşak leke çıkar.
+  const ic = "rgba(0,0,0,1)", dis = "rgba(0,0,0,0)";
+  for (let i = 0; i < 60; i++) {
+    const x = rnd() * K, y = rnd() * K, r = 3 + rnd() * 10;
+    g.globalAlpha = 0.05 + rnd() * 0.13;
+    // Kenarları sarmalı (dokunun kenarı dikiş yapmasın): leke dokuz yerde basılır.
+    for (const ox of [-K, 0, K]) for (const oy of [-K, 0, K]) {
+      const gx = x + ox, gy = y + oy;
+      if (gx + r < 0 || gy + r < 0 || gx - r > K || gy - r > K) continue;
+      const gr = g.createRadialGradient(gx, gy, 0, gx, gy, r);
+      gr.addColorStop(0, ic); gr.addColorStop(1, dis);
+      g.fillStyle = gr;
+      g.fillRect(gx - r, gy - r, 2 * r, 2 * r);
+    }
+  }
+  g.fillStyle = "#000";
+  for (let i = 0; i < K * K * 0.06; i++) {
+    g.globalAlpha = 0.06 + rnd() * 0.16;
+    g.fillRect(Math.floor(rnd() * K), Math.floor(rnd() * K), 1, 1);
+  }
+  g.globalAlpha = 1;
+  g.globalCompositeOperation = "source-in";
+  g.fillStyle = renk;
+  g.fillRect(0, 0, K, K);
+  if (lekeler.size > 24) lekeler.delete(lekeler.keys().next().value);
+  lekeler.set(renk, c);
+  return c;
+}
+
+function suluCiz(ctx, stroke) {
+  const a = ctx.globalAlpha;
+  const yol = boyaYolu(stroke, "sulu", () => { const y = new Path2D(); suluHat(stroke, y); return y; });
+  const kur = () => { ctx.beginPath(); suluHat(stroke, ctx); };
+  ctx.fillStyle = stroke.color;
+  ctx.globalAlpha = a * SULU_GOVDE;
+  if (yol) ctx.fill(yol); else { kur(); ctx.fill(); }
+  const doku = lekeDokusu(stroke.color);
+  let desen = null;
+  if (doku && ctx.createPattern) {
+    desen = ctx.createPattern(doku, "repeat");
+    if (desen && desen.setTransform && typeof DOMMatrix !== "undefined") desen.setTransform(new DOMMatrix([0.5, 0, 0, 0.5, 0, 0]));
+  }
+  if (desen) {
+    ctx.fillStyle = desen;
+    ctx.globalAlpha = a * SULU_LEKE;
+    if (yol) ctx.fill(yol); else { kur(); ctx.fill(); }
+    ctx.fillStyle = stroke.color;
+  }
+  ctx.strokeStyle = stroke.color;
+  ctx.lineWidth = Math.max(0.5, stroke.width * 0.09);
+  ctx.globalAlpha = a * SULU_KENAR;
+  if (yol) ctx.stroke(yol); else { kur(); ctx.stroke(); }
+}
+
+// -- sim (ışıltılı) kalem --
+// Renkli jel çizgi + üstünde ince parıltı noktaları: beyaz ışık, rengin açığı ve koyusu; beyazların
+// birkaçı dört köşeli yıldız. Noktalar her parçanın (iki nokta arası) kendi tohumuyla dağılır.
+const SIM_RENKLER = [["#ffffff", 0, 0.92], ["#ffffff", 0.6, 0.9], ["#000000", 0.35, 0.7]];   // [hedef, karışım, opaklık]
+
+/** Parıltılar: [x, y, yarıçap, tür (0 beyaz, 1 açık, 2 koyu), yıldız mı, pul açısı]. Aynı çizgi → aynı liste. */
+export function simNoktalari(stroke) {
+  const pts = stroke.points, n = pts.length;
+  const w = Math.max(0.6, stroke.width);
+  const yogunluk = Math.min(0.6, 0.2 * w);   // birim uzunluk başına (100 sim çizgili sayfada hareket başına ~3 ms)
+  const out = [];
+  for (let i = 0; i < n - 1; i++) {
+    const a = pts[i], b = pts[i + 1];
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    const L = Math.hypot(dx, dy);
+    if (!L) continue;
+    const onc = i > 0 ? pts[i - 1] : a;
+    const rnd = tohumlu(karma(q10(dx), q10(dy), q10(a[0] - onc[0]), q10(a[1] - onc[1]), q100(a[2]), q100(b[2]), q10(w)));
+    const say = Math.floor(L * yogunluk + rnd());
+    const nx = -dy / L, ny = dx / L;
+    const gen = stroke.pressure ? widthAt(stroke, ((a[2] == null ? 0.5 : a[2]) + (b[2] == null ? 0.5 : b[2])) / 2) : w;
+    for (let k = 0; k < say; k++) {
+      const t = rnd(), o = (rnd() * 2 - 1) * 0.4 * gen;
+      const r = Math.max(0.24, gen * (0.1 + 0.13 * rnd()));
+      const g = rnd();
+      const tur = g < 0.4 ? 0 : g < 0.78 ? 1 : 2;
+      const yildiz = tur === 0 && rnd() < 0.1;
+      out.push([a[0] + dx * t + nx * o, a[1] + dy * t + ny * o, r, tur, yildiz, rnd() * Math.PI / 2]);
+    }
+  }
+  return out;
+}
+function simYollari(stroke, yollar) {
+  // Pul: döndürülmüş küçük kare (gerçek sim pul pul). Daire (arc) yerine 4 köşe: 100 sim çizgili
+  // sayfada her harekette ~16 bin parıltı çiziliyor, arc'ın eğri parçalara bölünmesi pahalıydı.
+  for (const [x, y, r, tur, yildiz, aci] of simNoktalari(stroke)) {
+    const yol = yollar[tur];
+    if (yildiz) {
+      const R = r * 2.4, i = r * 0.45;
+      yol.moveTo(x, y - R); yol.lineTo(x + i, y - i); yol.lineTo(x + R, y); yol.lineTo(x + i, y + i);
+      yol.lineTo(x, y + R); yol.lineTo(x - i, y + i); yol.lineTo(x - R, y); yol.lineTo(x - i, y - i); yol.closePath();
+    } else {
+      const R = r * 1.25, cx = Math.cos(aci) * R, sy = Math.sin(aci) * R;
+      yol.moveTo(x + cx, y + sy); yol.lineTo(x - sy, y + cx); yol.lineTo(x - cx, y - sy); yol.lineTo(x + sy, y - cx); yol.closePath();
+    }
+  }
+}
+function simCiz(ctx, stroke) {
+  const a = ctx.globalAlpha;
+  const pts = stroke.points;
+  const basincli = stroke.pressure && pts.length >= 3;
+  // Önbellekte çizgi başına tek kayıt var: basınçlı gövde ve parıltılar aynı kayıtta (ayrı kayıt
+  // olsalar her çizimde birbirini silip ikisi de yeniden hesaplanırdı).
+  const y = boyaYolu(stroke, "sim", () => {
+    const o = { govde: null, parilti: [new Path2D(), new Path2D(), new Path2D()] };
+    if (basincli) { o.govde = { govde: new Path2D(), bas: new Path2D(), son: new Path2D() }; basincliYol(stroke, o.govde); }
+    simYollari(stroke, o.parilti);
+    return o;
+  });
+  if (basincli) {
+    if (y) { ctx.fillStyle = stroke.color; ctx.fill(y.govde.govde); ctx.fill(y.govde.bas); ctx.fill(y.govde.son); }
+    else drawPressureStroke(ctx, stroke);
+  } else {
+    ctx.lineWidth = stroke.pressure ? widthAt(stroke, pts[0][2]) : stroke.width;
+    tracePath(ctx, pts);
+    ctx.stroke();
+  }
+  const yollar = y ? y.parilti : null;
+  SIM_RENKLER.forEach(([hedef, t, op], tur) => {
+    ctx.fillStyle = t ? renkKaris(stroke.color, hedef, t) : hedef;
+    ctx.globalAlpha = a * op;
+    if (yollar) ctx.fill(yollar[tur]);
+    else {
+      ctx.beginPath();
+      const bos = { moveTo() {}, lineTo() {}, arc() {}, closePath() {} };
+      simYollari(stroke, [0, 1, 2].map((k) => (k === tur ? ctx : bos)));
+      ctx.fill();
+    }
+  });
+  ctx.fillStyle = stroke.color;
+}
+
+// -- yağlı boya --
+// Opak, kenarı pürüzlü geniş fırça: iki kenarın yarıçapı ayrı ayrı tohumlu gürültüyle oynar (kıl ucu),
+// gövdede çizgi boyunca uzanan koyu ve açık kıl izleri, yer yer kesik (kuru fırça). Başı küt, sonu
+// kuruyarak incelir.
+const YAGLI_SERITLER = [[-0.66, 1], [-0.34, 0], [-0.04, 1], [0.27, 0], [0.58, 1], [0.8, 0]];   // [ofset, 0 açık / 1 koyu]
+
+export function yagliOlcu(stroke) {
+  const pts = stroke.points, n = pts.length, w = stroke.width;
+  const basincVar = pts.some((p) => p[2] != null && Math.abs(p[2] - 0.5) > 0.02);
+  const taban = new Array(n), gSol = new Array(n), gSag = new Array(n);
+  for (let i = 0; i < n; i++) {
+    let p = 0, k = 0;
+    for (let j = Math.max(0, i - 2); j <= Math.min(n - 1, i + 2); j++) { p += pts[j][2] == null ? 0.5 : pts[j][2]; k++; }
+    taban[i] = (w * (basincVar ? 0.75 + (p / k) * 0.5 : 1)) / 2;
+    const rnd = tohumlu(noktaTohumu(pts, i, 7));
+    gSol[i] = rnd() * 2 - 1;
+    gSag[i] = rnd() * 2 - 1;
+  }
+  const yumusat = (g) => g.map((v, i) => ((g[i - 1] ?? v) + 2 * v + (g[i + 1] ?? v)) / 4);
+  const ys = yumusat(gSol), yg = yumusat(gSag);
+  const radSol = taban.map((r, i) => r * (1 + 0.14 * ys[i]));
+  const radSag = taban.map((r, i) => r * (1 + 0.14 * yg[i]));
+  const bas = Math.min(3, Math.floor(n / 4)), son = Math.min(5, Math.floor(n / 4));
+  for (let i = 0; i < bas; i++) { const f = 0.75 + 0.25 * (i / bas); radSol[i] *= f; radSag[i] *= f; }
+  for (let i = 0; i < son; i++) { const f = 0.5 + 0.5 * (i / son); radSol[n - 1 - i] *= f; radSag[n - 1 - i] *= f; }
+  return { radSol, radSag };
+}
+function yagliYollari(stroke, govde, koyu, acik) {
+  const pts = stroke.points, n = pts.length;
+  const { radSol, radSag } = yagliOlcu(stroke);
+  serbestHat(govde, pts, radSol, radSag, 2);
+  if (n < 3) return;
+  const normaller = pts.map((_, i) => normalAt(pts, i, 2));
+  YAGLI_SERITLER.forEach(([ofset, tur], j) => {
+    const yol = tur ? koyu : acik;
+    let acikMi = false;
+    for (let i = 0; i < n; i++) {
+      // Şerit, o noktadaki dar kenarın içinde kalır (uçlarda incelen fırçayla birlikte daralır).
+      const r = Math.min(radSol[i], radSag[i]) * ofset;
+      const x = pts[i][0] + normaller[i][0] * r, y = pts[i][1] + normaller[i][1] * r;
+      // Kuru fırça: parçaların ~%20'si boş (kesik kıl izi).
+      const dolu = i > 0 && tohumlu(noktaTohumu(pts, i, 101 + j))() > 0.2;
+      if (dolu && acikMi) yol.lineTo(x, y); else yol.moveTo(x, y);
+      acikMi = true;
+    }
+  });
+}
+function yagliCiz(ctx, stroke) {
+  const a = ctx.globalAlpha;
+  const y = boyaYolu(stroke, "yagli", () => { const g = new Path2D(), k = new Path2D(), c = new Path2D(); yagliYollari(stroke, g, k, c); return [g, k, c]; });
+  const bos = { moveTo() {}, lineTo() {}, arc() {}, closePath() {}, bezierCurveTo() {} };
+  const ciz = (i, islem) => {
+    if (y) { ctx[islem](y[i]); return; }
+    ctx.beginPath();
+    yagliYollari(stroke, i === 0 ? ctx : bos, i === 1 ? ctx : bos, i === 2 ? ctx : bos);
+    ctx[islem]();
+  };
+  ctx.fillStyle = stroke.color;
+  ciz(0, "fill");
+  ctx.lineCap = "butt";
+  ctx.lineWidth = Math.max(0.35, stroke.width * 0.06);
+  ctx.strokeStyle = renkKaris(stroke.color, "#000000", 0.3);
+  ctx.globalAlpha = a * 0.45;
+  ciz(1, "stroke");
+  ctx.strokeStyle = renkKaris(stroke.color, "#ffffff", 0.32);
+  ctx.globalAlpha = a * 0.4;
+  ciz(2, "stroke");
+  ctx.lineCap = "round";
+  ctx.strokeStyle = stroke.color;
 }
 
 // ---- kement çevirme (aynalama) ----
@@ -1894,9 +2323,10 @@ export function hoverGorunumu(tool, olcek, silgi, kal) {
     ic = [1.5 * px, hexRgba(renk, 0.85)];
     dis = [0, "transparent"];
   } else {
-    const w = tool.tool === "firca" ? tool.width * 0.85 : tool.width;
+    const w = tool.tool === "firca" || tool.tool === "sulu" ? tool.width * 0.88 : tool.width;
     gen = boy = Math.max(4 * px, w);
-    govde = hexRgba(renk, Math.max(0.35, alfa * (tool.tool === "pencil" ? 0.85 : 0.92)));
+    // Sulu boya saydam: halkanın içi de açık.
+    govde = hexRgba(renk, tool.tool === "sulu" ? Math.max(0.2, alfa * 0.4) : Math.max(0.35, alfa * (tool.tool === "pencil" ? 0.85 : 0.92)));
   }
   const pay = ic[0] + dis[0];
   const tamGen = gen + 2 * pay, tamBoy = boy + 2 * pay;
@@ -1953,8 +2383,8 @@ export function drawStroke(ctx, stroke) {
   if (koyuEkran.esle && ekranKoyuMu(ctx)) stroke = { ...stroke, color: koyuEkran.esle(stroke.color) };
   if (stroke.tool === "desen") { desenCiz(ctx, stroke); return; }
   styleFor(ctx, stroke);
-  if (stroke.tool === "kaligrafi") {
-    kaligrafiCiz(ctx, stroke);
+  if (stroke.tool === "kaligrafi" || stroke.tool === "sulu" || stroke.tool === "sim" || stroke.tool === "yagli") {
+    ({ kaligrafi: kaligrafiCiz, sulu: suluCiz, sim: simCiz, yagli: yagliCiz })[stroke.tool](ctx, stroke);
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = "source-over";
     return;

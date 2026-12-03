@@ -75,6 +75,14 @@ export class KalemSuzgeci {
     return [this.x, this.y];
   }
 
+  /** Bağımsız kopya: tahmini uç (ink.js tahminGuncelle) süzgecin asıl durumunu bozmadan süzülür. */
+  kopya() {
+    const k = Object.assign(Object.create(KalemSuzgeci.prototype), this);
+    k.on = this.on.slice();
+    k.gecmis = this.gecmis.map((g) => g.slice());
+    return k;
+  }
+
   /** Kalem kalkınca süzülmüş uçtan gerçek uca yetişen ara noktalar (son nokta tam uç). */
   ucaYetis(x, y) {
     return [0.5, 1].map((k) => [this.x + (x - this.x) * k, this.y + (y - this.y) * k]);

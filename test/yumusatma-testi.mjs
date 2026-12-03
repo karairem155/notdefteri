@@ -181,6 +181,18 @@ kontrol(Y.kalemSuzgeci(0, 0, 0, 0) === null, "Temel süzgeçsiz");
   for (let i = 1; i < 200; i++) { const t = i * 4.17, x = Math.sin(i / 7) * 9, y = i * 0.3; const p = a.ekle(x, y, t), q = b.ekle(x, y, t); fark = Math.max(fark, Math.hypot(p[0] - q[0], p[1] - q[1])); }
   kontrol(fark < 1e-9, `gamma = 0 eski τ = 26 ms süzgecinin aynısı (fark ${fark.toExponential(1)})`);
 }
+// 5. Kopya (tahmini uç için): kopyaya nokta vermek asıl süzgeci değiştirmez; kopya asılla aynı devam eder.
+{
+  const asil = new Y.KalemSuzgeci(Y.YUMUSATMA[1], 0, 0, 0), ikiz = new Y.KalemSuzgeci(Y.YUMUSATMA[1], 0, 0, 0);
+  for (let i = 1; i < 60; i++) { asil.ekle(i * 2, Math.sin(i / 5) * 4, i * 4.17); ikiz.ekle(i * 2, Math.sin(i / 5) * 4, i * 4.17); }
+  const k = asil.kopya();
+  const kp = k.ekle(140, 30, 61 * 4.17);
+  const ip = ikiz.ekle(140, 30, 61 * 4.17);
+  k.ekle(500, 500, 70 * 4.17);
+  const sonra = asil.ekle(140, 30, 61 * 4.17);
+  kontrol(Math.hypot(kp[0] - ip[0], kp[1] - ip[1]) < 1e-12 && Math.hypot(sonra[0] - ip[0], sonra[1] - ip[1]) < 1e-12,
+    "kopya asılla aynı süzüyor ve kopyaya verilen tahmin asıl süzgeci değiştirmiyor (tahmini uç)");
+}
 console.log("");
 console.log(hata ? `${hata} hata` : "Hepsi ✓");
 process.exit(hata ? 1 : 0);
