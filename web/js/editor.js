@@ -22,6 +22,11 @@ import { navigate, adresYaz } from "./app.js";
 import { kilitAcikMi, kilitAc } from "./kilit.js";
 import { koyuKagit } from "./gorunum.js";
 import { tabloOlustur, tabloDuzelt, tabloIzgarasi, izgaraOlcule, hucreBul, satirEkle, satirSil, sutunEkle, sutunSil, satiriUzat, sonrakiHucre, satirSayisi, sutunSayisi, satirYuksekligi } from "./tablo.js";
+// P2 nesne/seçim/tuval paketi: kısayollar, yakınlaştırma ve cetvel ölçüsü, sembol kitaplığı, hizalama.
+import { kisayolBul, kisayolListesi, komutTutmaIzleyicisi } from "./kisayol.js";
+import { onAyarZoom, yuzdeYazisi, sonrakiYuzde, GERCEK_OLCEK, cetvelBirimi, cetvelNumaralari, cetveldekiUzunluk, uzunlukYazisi, kirpYerlesimi } from "./olcu.js";
+import { sembolBul, sembolKutusu, sembolCizgileri, imzaCizgileri } from "./semboller.js";
+import { hizala } from "./hizalama.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -358,9 +363,12 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
   // Görünüm: "tek" | "cift" | "kaydir". Dikey kaydırma ayrı ayar (surekliKaydirma); açıkken Tek/Çift
   // seçimi spreadMode'da saklı kalır, kapatınca o geri gelir. Kaydırmada sayfa yolu tek sayfanınki.
   const kaydirmaModu = () => !!store.settings.surekliKaydirma;
-  const spreadMode = () => !!store.settings.spreadMode && !kaydirmaModu();
-  const gorunum = () => (kaydirmaModu() ? "kaydir" : spreadMode() ? "cift" : "tek");
+  // Dört sayfa (2×2, rakip denetimi 3.3): dördü de yazılabilir sayfa; çevirme yok, ok tuşu dörder gider.
+  const dortModu = () => !!store.settings.dortSayfa && !kaydirmaModu();
+  const spreadMode = () => !!store.settings.spreadMode && !kaydirmaModu() && !dortModu();
+  const gorunum = () => (kaydirmaModu() ? "kaydir" : dortModu() ? "dort" : spreadMode() ? "cift" : "tek");
   const spreadLeft = () => selectedIndex() - (selectedIndex() % 2);
+  const dortSol = () => selectedIndex() - (selectedIndex() % 4);
   const isFrosted = () => tool.tool === "frosted";
 
   // ---------- odak modu ----------
@@ -382,11 +390,14 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
   function renderTopbar() {
     const count = pages().length;
     const left = spreadLeft();
-    const counter = spreadMode()
+    const d0 = dortSol();
+    const counter = dortModu()
+      ? `${d0 + 1}-${Math.min(d0 + 4, count)} / ${count}`
+      : spreadMode()
       ? (pages()[left + 1] ? `${left + 1}-${left + 2} / ${count}` : `${left + 1} / ${count}`)
       : `${selectedIndex() + 1} / ${count}`;
-    const canBack = spreadMode() ? left > 0 : selectedIndex() > 0;
-    const atEnd = spreadMode() ? left + 2 >= count : selectedIndex() >= count - 1;
+    const canBack = dortModu() ? d0 > 0 : spreadMode() ? left > 0 : selectedIndex() > 0;
+    const atEnd = dortModu() ? d0 + 4 >= count : spreadMode() ? left + 2 >= count : selectedIndex() >= count - 1;
     const canForward = true;   // son sayfada ileri = yeni sayfa
     const page = selectedPage();
     // A yönü (19 Kas): solda geri / sayfalar / ara, ortada defter adı (dokununca defter menüsü),
@@ -543,7 +554,8 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     if (gorunum() === tur) return;
     const kipDegisti = (tur === "kaydir") !== kaydirmaModu();
     if (kipDegisti) { kaydirDur(); zoom = 1; pan = { x: 0, y: 0 }; kay.hazir = false; }
-    if (tur !== "kaydir") store.setSetting("spreadMode", tur === "cift");
+    if (tur !== "kaydir" && tur !== "dort") store.setSetting("spreadMode", tur === "cift");
+    store.setSetting("dortSayfa", tur === "dort");
     store.setSetting("surekliKaydirma", tur === "kaydir");
     if (cizilenGorunum !== gorunum()) renderStage();
     renderTopbar();
@@ -553,8 +565,10 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
   function ensureNextPage(dir) {
     if (dir !== 1 || editingObjects) return;
     const list = pages();
-    const atEnd = spreadMode() ? spreadLeft() + 2 >= list.length : selectedIndex() >= list.length - 1;
+    const atEnd = dortModu() ? dortSol() + 4 >= list.length : spreadMode() ? spreadLeft() + 2 >= list.length : selectedIndex() >= list.length - 1;
     if (!atEnd) return;
+    // Dört sayfada son dörtlüde ileri: yeni dörtlünün ilk sayfası eklenir (eksik dörtlü boş kalır).
+    if (dortModu() && dortSol() + 4 > list.length) { store.addPage(notebookId, list.length, store.initialTemplate()); selectPage(pages()[pages().length - 1].id); return; }
     const template = store.initialTemplate();
     store.addPage(notebookId, list.length, template);
     if (spreadMode() && pages().length % 2 === 1) store.addPage(notebookId, pages().length, template);
@@ -564,7 +578,10 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
   function flipTargetId(dir) {
     const list = pages();
     let index;
-    if (spreadMode()) {
+    if (dortModu()) {
+      index = Math.min(Math.max(dortSol() + dir * 4, 0), list.length - 1);
+      if (index - (index % 4) === dortSol()) return null;
+    } else if (spreadMode()) {
       index = Math.min(Math.max(spreadLeft() + dir * 2, 0), list.length - 1);
       if (index === spreadLeft()) return null;
     } else {
@@ -575,8 +592,8 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
   }
 
   function movePage(offset) {
-    // Dikey kaydırmada çevirme yok: önceki / sonraki sayfanın başına kayılır (sonda yeni sayfa eklenir).
-    if (kaydirmaModu()) {
+    // Dikey kaydırmada ve dört sayfada çevirme yok: önceki / sonraki sayfaya (dörtlüye) geçilir.
+    if (kaydirmaModu() || dortModu()) {
       ensureNextPage(offset);
       const hedef = flipTargetId(offset);
       if (hedef) selectPage(hedef);
@@ -821,6 +838,8 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       { bolum: "Görünüm" },
       { title: okumaModu ? "Okuma Modunu Kapat" : "Okuma Modu", icon: "books", onSelect: () => okumaModunuAyarla(!okumaModu) },
       { title: "Odak Modu", icon: "odak", onSelect: () => odakModu(true) },
+      { title: "Yakınlaştırma…", icon: "yakinlastir", onSelect: yakinlastirmaMenusu },
+      { title: dortModu() ? "Dört Sayfayı Kapat" : "Dört Sayfa (2×2)", icon: "grid", onSelect: () => gorunumSec(dortModu() ? (store.settings.spreadMode ? "cift" : "tek") : "dort") },
       // Sürekli kaydırma üst çubukta da var (Tek | Çift | Kaydır); dar bölmede tek yol bu satır.
       { title: kaydirmaModu() ? "Dikey Kaydırmayı Kapat" : "Dikey Kaydırma (sayfalar alt alta)", icon: "kaydir",
         onSelect: () => gorunumSec(kaydirmaModu() ? (store.settings.spreadMode ? "cift" : "tek") : "kaydir") },
@@ -842,6 +861,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       { title: "Yazdır…", icon: "printer", onSelect: () => openExportPanel({ yazdir: true }) },
       { title: "Yedekle", icon: "export", onSelect: () => import("./backup.js").then((m) => m.exportBackup()) },
       { title: "Ayarlar", icon: "gear", onSelect: () => { flushInk(); navigate("#/settings"); } },
+      { title: "Klavye Kısayolları", icon: "klavye", onSelect: () => kisayolPenceresi() },
       { title: "Tanılama (çizim netliği)", icon: "search", onSelect: cizimTanilama }
     ]);
   }
@@ -878,6 +898,20 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     kay.hareketZ = 0;
     editorBody.classList.remove("kayiyor");
     let content;
+    if (dortModu()) {
+      // 2×2: dördü de gerçek, yazılabilir sayfa (pageStack). Hücre en büyük sayfanın ölçüsünde.
+      const grup = list.slice(dortSol(), dortSol() + 4);
+      const hw = Math.max(...grup.map((p) => p.size.w)), hh = Math.max(...grup.map((p) => p.size.h));
+      const ARA = 28;
+      content = h("div", { class: "spread dort", style: { width: (hw * 2 + ARA) + "px", height: (hh * 2 + ARA) + "px", "--dort-ara": ARA + "px", "--dort-w": hw + "px", "--dort-h": hh + "px" } },
+        ...[0, 1, 2, 3].map((i) => h("div", { class: "dort-hucre" }, grup[i] ? pageStack(grup[i]) : null)));
+      stage.append(content);
+      activeInk = inks.get(selectedPageId) || inks.values().next().value || null;
+      fit();
+      renderTopbar();
+      renderBanner();
+      return;
+    }
     if (spreadMode()) {
       const left = list[spreadLeft()];
       const right = list[spreadLeft() + 1];
@@ -907,9 +941,9 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     if (!spread) return;
     const w = parseFloat(spread.style.width);
     const hgt = parseFloat(spread.style.height);
-    const margin = spread.classList.contains("double") ? 26 : 12;   // tek sayfa köşelere kadar otursun
-    // Sekmeler sayfanın dışına taşıyor: varsa iki yana o kadar pay.
-    const sekmePay = pages().some((p) => p.sekme) ? SEKME_DIS * 2 + 8 : 0;
+    const margin = spread.classList.contains("double") || spread.classList.contains("dort") ? 26 : 12;   // tek sayfa köşelere kadar otursun
+    // Sekmeler sayfanın dışına taşıyor: varsa iki yana o kadar pay (dört sayfada sekme çizilmiyor).
+    const sekmePay = !dortModu() && pages().some((p) => p.sekme) ? SEKME_DIS * 2 + 8 : 0;
     fitScale = Math.max(0.1, Math.min((editorBody.clientWidth - margin) / (w + sekmePay), (editorBody.clientHeight - margin) / hgt));
     stage.style.width = w + "px";
     stage.style.height = hgt + "px";
@@ -926,6 +960,70 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     if (!spread) return 1;
     const w = parseFloat(spread.style.width) * fitScale;
     return Math.max(1, Math.min(6, (editorBody.clientWidth - 8) / Math.max(1, w)));
+  }
+
+  // ---------- yakınlaştırma ön ayarları (rakip denetimi 3.3) ----------
+  //
+  // Sayfaya sığdır, genişliğe sığdır, gerçek boyut (%100 = PDF okuyucuların tanımı, olcu.js) ve yüzdeler.
+  // Yakınlaştırınca üstte kısa süre yüzde rozeti çıkar; ona dokununca bu menü açılır.
+  const zoomRozet = h("button", { class: "zoom-rozet", type: "button", hidden: true, "aria-label": "Yakınlaştırma ön ayarları", onTap: () => yakinlastirmaMenusu() });
+  editorBody.append(zoomRozet);
+  let zoomRozetZ = 0, sonRozetOlcek = 0;
+  function zoomRozeti(zorla = false) {
+    const s = fitScale * zoom;
+    if (!zorla && Math.abs(s - sonRozetOlcek) < 0.002) return;
+    sonRozetOlcek = s;
+    zoomRozet.textContent = yuzdeYazisi(s);
+    zoomRozet.hidden = false;
+    clearTimeout(zoomRozetZ);
+    zoomRozetZ = setTimeout(() => { zoomRozet.hidden = true; }, 1600);
+  }
+
+  /** tur: "sayfa" | "genislik" | "gercek" | yüzde (gerçek boyutun). */
+  function zoomOnAyar(tur, ortala = false) {
+    if (kaydirmaModu()) {
+      if (!kay.kolon) return;
+      const page = selectedPage();
+      const z = tur === "genislik" ? 1 : onAyarZoom(tur, { fitScale, sayfaW: page.size.w, sayfaH: page.size.h, govdeW: editorBody.clientWidth, govdeH: editorBody.clientHeight, pay: 16 });
+      const r = editorBody.getBoundingClientRect();
+      kaydirZoomNokta(z, { x: r.left + r.width / 2, y: r.top + r.height / 2 }, null, tur === "genislik");
+      if (!ortala && (tur === "sayfa" || tur === "genislik")) kaydirSayfaya(page.id, false);
+      zoomRozeti(true);
+      return;
+    }
+    const spread = stage.querySelector(".spread");
+    if (!spread) return;
+    const w = parseFloat(spread.style.width), hh = parseFloat(spread.style.height);
+    const s0 = fitScale * zoom;
+    const z = tur === "sayfa" ? 1 : onAyarZoom(tur, { fitScale, sayfaW: w, sayfaH: hh, govdeW: editorBody.clientWidth, govdeH: editorBody.clientHeight });
+    zoom = Math.max(0.4, Math.min(6, z));
+    const s = fitScale * zoom;
+    if (ortala) pan = { x: pan.x * s / s0, y: pan.y * s / s0 };
+    else {
+      // Sayfa ekrandan uzunsa başı görünsün (genişliğe sığınca ortası değil üstü).
+      const fazla = hh * s - editorBody.clientHeight;
+      pan = { x: 0, y: fazla > 0 ? fazla / 2 + 8 : 0 };
+    }
+    applyTransform();
+    zoomRozeti(true);
+  }
+
+  /** ⌘+ / ⌘−: bir sonraki yüzde adımı, ekranın ortası yerinde. */
+  function zoomAdim(yon) {
+    const simdi = fitScale * zoom / GERCEK_OLCEK * 100;
+    zoomOnAyar(sonrakiYuzde(simdi, yon), true);
+  }
+
+  function yakinlastirmaMenusu() {
+    actionSheet("Yakınlaştırma · " + yuzdeYazisi(fitScale * zoom), [
+      { title: "Sayfaya Sığdır", icon: "odak", onSelect: () => zoomOnAyar("sayfa") },
+      { title: "Genişliğe Sığdır", icon: "kaydir", onSelect: () => zoomOnAyar("genislik") },
+      { title: "Gerçek Boyut (%100)", icon: "page", onSelect: () => zoomOnAyar("gercek") },
+      { title: "%150", icon: "yakinlastir", onSelect: () => zoomOnAyar(150) },
+      { title: "%200", icon: "yakinlastir", onSelect: () => zoomOnAyar(200) },
+      { bolum: "Görünüm" },
+      { title: dortModu() ? "Dört Sayfayı Kapat" : "Dört Sayfa (2×2)", icon: "grid", onSelect: () => gorunumSec(dortModu() ? (store.settings.spreadMode ? "cift" : "tek") : "dort") }
+    ]);
   }
 
   function applyTransform() {
@@ -1257,8 +1355,27 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       if (inks.get(id)) activeInk = inks.get(id);
     }
     if (!activeInk) return;
+    // Sayfalar arası taşıma (2.16) iki sayfanın yığınına birer adım koyar; eşli adım öbür sayfada da
+    // en üstteyse birlikte geri / ileri alınır (yoksa nesne bir an iki sayfada, aynı kimlikle dururdu).
+    const g0 = activeInk.gecmis;
+    const ust = (ileri ? g0.redo : g0.undo).at(-1);
+    const es = ust && esAdimlar.get(ust);
+    const bizSayfa = activeInk.page && activeInk.page.id;
     if (ileri) activeInk.redo(); else activeInk.undo();
+    if (!es) return;
+    const esInk = inks.get(es.pageId);
+    const esYigin = esInk && (ileri ? esInk.gecmis.redo : esInk.gecmis.undo);
+    if (!esYigin || esYigin.at(-1) !== es.adim) return;
+    if (ileri) esInk.redo(); else esInk.undo();
+    const yeniBiz = (ileri ? g0.undo : g0.redo).at(-1);
+    const yeniEs = (ileri ? esInk.gecmis.undo : esInk.gecmis.redo).at(-1);
+    if (yeniBiz && yeniEs && bizSayfa) {
+      esAdimlar.set(yeniBiz, { pageId: es.pageId, adim: yeniEs });
+      esAdimlar.set(yeniEs, { pageId: bizSayfa, adim: yeniBiz });
+    }
   }
+  /** Eşli geri-al adımları (sayfalar arası taşıma): adım → { pageId, adim } (öbür sayfadaki eşi). */
+  const esAdimlar = new WeakMap();
 
   /** Parmağı izle (ekran pikseli): içerik parmakla birlikte gider. */
   function kaydirKaydir(dx, dy) {
@@ -1296,18 +1413,21 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
   }
 
   /** Ekrandaki bir noktayı sabit tutarak yakınlaştır (çimdik, çift dokunuş, ⌃ + tekerlek). */
-  function kaydirZoomNokta(z, istemci, cekirdek = null) {
+  function kaydirZoomNokta(z, istemci, cekirdek = null, yapistir = true) {
     const r = editorBody.getBoundingClientRect();
     const s0 = fitScale * zoom;
     const mx = istemci.x - r.left, my = istemci.y - r.top;
     const nokta = cekirdek || { x: kay.x + mx / s0, y: kay.y + my / s0 };
     zoom = Math.max(KAYDIR_ZOOM[0], Math.min(KAYDIR_ZOOM[1], z));
-    if (Math.abs(zoom - 1) < 0.03) zoom = 1;
+    // Kıstırmada genişliğe sığdırmaya yapışır; ön ayar / ⌘± adımı (yapistir false) tam yüzdeye gider
+    // (yoksa %101'lik genişlikten ⌘- ile %100'e inmek 1'e geri yapışıp hiç uzaklaştırmıyordu).
+    if (yapistir && Math.abs(zoom - 1) < 0.03) zoom = 1;
     const s = fitScale * zoom;
     kay.x = nokta.x - mx / s;
     kay.y = nokta.y - my / s;
     kay.algila = true;
     kaydirUygula();
+    zoomRozeti();
   }
 
   /** Tek parmak kaydırsın mı: parmak çizer/siler ayarında tuvale inen parmak yazıyor, kaydırmıyor. */
@@ -1569,6 +1689,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     stack._layers = { objectsLayer, coversLayer, canvas, selectLayer, textLayer, linkLayer, formLayer };
     stack._pageId = page.id;
     renderRuler(stack, page);
+    cetvelOlcusunuBagla(stack, page, ink);
     // Geçerli kipler (form doldurma, metin seçme, okuma, nesne düzenleme) yeni kurulan yığına da: sayfa
     // sayfa görünümde çevirince form katmanı görünmüyor, tuval devre dışı kalmıyordu.
     stackKipi(stack);
@@ -2427,8 +2548,14 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
   function renderRuler(stack, page) {
     for (const old of stack.querySelectorAll(".ruler")) old.remove();
     if (!ruler || selectedPageId !== page.id) return;
-    const el = h("div", { class: "ruler", style: { width: ruler.length + "px" }, "aria-label": "Cetvel" });
-    for (let i = 0; i * 50 < ruler.length - 20; i++) el.append(h("span", { class: "ruler-num", style: { left: (i * 50) + "px" } }, String(i)));
+    // Gerçek ölçek (2.10): sayfa birimi 72 dpi nokta; cm'de milimetre, inçte 1/8 çentik (olcu.js).
+    const birimAdi = store.settings.cetvelBirim === "inc" ? "inc" : "cm";
+    const birim = cetvelBirimi(birimAdi);
+    const el = h("div", { class: "ruler olcekli", style: { width: ruler.length + "px", "--cetvel-kucuk": birim.kucuk + "px", "--cetvel-orta": birim.orta + "px", "--cetvel-buyuk": birim.buyuk + "px" }, "aria-label": "Cetvel (" + birim.ad.toLocaleLowerCase("tr") + ")" });
+    for (const n of cetvelNumaralari(ruler.length, birimAdi)) el.append(h("span", { class: "ruler-num", style: { left: n.x + "px" } }, n.yazi));
+    el.append(h("span", { class: "ruler-birim" }, birim.kisa));
+    // Cetvel boyunca çizerken uzunluk bu rozette (açı rozetinin yerinde) görünür.
+    el.append(h("div", { class: "ruler-olcu", "aria-live": "polite" }));
     const angleBadge = store.settings.rulerAngle !== false ? h("div", { class: "ruler-angle" }) : null;
     const place = () => {
       el.style.left = (ruler.x - ruler.length / 2) + "px";
@@ -2444,6 +2571,31 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     el.append(move, rotate);
     if (angleBadge) el.append(angleBadge);
     stack.append(el);
+  }
+
+  /** Cetvele yaslanarak çizilen çizginin uzunluğu canlı olarak cetvelin rozetinde (2.10). */
+  function cetvelOlcusunuBagla(stack, page, ink) {
+    let kare = 0, sonZ = 0, uc = null;
+    // Kalemin ucu (ham konum) da ölçüye girer: yumuşatma canlı çizgiyi birkaç nokta geriden getiriyor,
+    // yalnız canlı noktalarla rozet kalem dururken eksik (ör. 10 cm yerine 9,4 cm) kalıyordu.
+    const guncelle = () => {
+      kare = 0;
+      const el = stack.querySelector(".ruler");
+      if (!el || !ruler) return;
+      const rozet = el.querySelector(".ruler-olcu");
+      if (!rozet) return;
+      if (ink.live && ink.rulerLine && ink.live.points.length > 1) {
+        const uz = cetveldekiUzunluk(uc ? [...ink.live.points, uc] : ink.live.points, ruler.angle);
+        rozet.textContent = uzunlukYazisi(uz, store.settings.cetvelBirim === "inc" ? "inc" : "cm");
+        el.classList.add("olcuyor");
+        clearTimeout(sonZ);
+        sonZ = setTimeout(() => { el.classList.remove("olcuyor"); }, 2600);
+      }
+    };
+    const ucuAl = (e) => { const p = toPageCoords(e, stack, page); uc = [p.x, p.y]; };
+    stack.addEventListener("pointermove", (e) => { if (!ruler) return; ucuAl(e); if (!kare) kare = requestAnimationFrame(guncelle); }, true);
+    // Kalkışta (kalem motoru çizgiyi kapatmadan önce, yakalama evresinde) son ölçü yazılır.
+    stack.addEventListener("pointerup", (e) => { if (!ruler) return; ucuAl(e); if (kare) { cancelAnimationFrame(kare); } guncelle(); uc = null; }, true);
   }
 
   function refreshRulers() {
@@ -2539,8 +2691,8 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
    * sayfanın üstünden kalkıp sola çıkar.
    */
   async function playCover(dir) {
-    // Dikey kaydırmada kapak animasyonu yok: sahne tek yaprak değil, bütün sütun.
-    if (kaydirmaModu()) return false;
+    // Dikey kaydırmada ve dört sayfada kapak animasyonu yok: sahne tek yaprak değil.
+    if (kaydirmaModu() || dortModu()) return false;
     const list = pages();
     const spread = spreadMode();
     const leftPage = spread ? list[spreadLeft()] : selectedPage();
@@ -2957,7 +3109,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
               syncAll(object, owner);
               touchPage(owner);
             }, () => { selectedObjectId = object.id; renderObjects(layer, page, stack); refreshNeighbour(page); renderCovers(stack._layers.coversLayer, page, stack); renderBanner(); },
-            gr.canli, gr.baslangic);
+            gr.canli, gr.baslangic, { nesne: true });
             if (object.id === selectedObjectId) { nesneTutamaklari(el, object); if (menuBurada(object, dx, page)) layer.append(objectMenu(object, owner, textActions(object, owner, ownerStack, layer), () => { touchPage(owner); renderObjects(layer, page, stack); renderBanner(); }, dx)); }
           }
           layer.append(el);
@@ -3026,7 +3178,20 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
         // Yatay/dikey çevirme: fotoğrafta yalnız görsel (polaroid çerçevesi yerinde), çıkartmada hepsi.
         if (object.cevirX || object.cevirY) image.style.transform = `scale(${object.cevirX ? -1 : 1}, ${object.cevirY ? -1 : 1})`;
         store.assetURL(object.asset).then((url) => { if (url) image.src = url; });
-        el.append(image);
+        if (object.kirp) {
+          // Kırpılmış görsel (2.11): kutuyu kırpılan bölge doldurur; yer yüzde olarak (boyutlandırma oranı korur).
+          const pencere = h("div", { class: "kirp-pencere" }, image);
+          image.classList.add("kirpik");
+          // Çevirme kırpılan bölgeyi aynalasın (görselin tamamını değil).
+          if (image.style.transform) { pencere.style.transform = image.style.transform; image.style.transform = ""; }
+          image.addEventListener("load", () => {
+            const kw = Math.max(1, object.rect.w - (object.kind === "photo" ? 14 : 0)), kh = Math.max(1, object.rect.h - (object.kind === "photo" ? 25 : 0));
+            const y = kirpYerlesimi(image.naturalWidth || 1, image.naturalHeight || 1, object.kirp, kw, kh);
+            Object.assign(image.style, { left: y.x / kw * 100 + "%", top: y.y / kh * 100 + "%", width: y.w / kw * 100 + "%", height: y.h / kh * 100 + "%" });
+          }, { once: true });
+          el.append(pencere);
+        } else el.append(image);
+        if (object.saydamlik != null && object.saydamlik < 1) el.style.opacity = String(object.saydamlik);
       }
       placeItem(el, object, dx);
       if (editingObjects) {
@@ -3036,7 +3201,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
           syncAll(object, owner);
           touchPage(owner);
         }, () => { selectedObjectId = object.id; renderObjects(layer, page, stack); refreshNeighbour(page); renderCovers(stack._layers.coversLayer, page, stack); renderBanner(); },
-        gr.canli, gr.baslangic);
+        gr.canli, gr.baslangic, { nesne: true });
         if (object.id === selectedObjectId) {
           nesneTutamaklari(el, object);
           if (menuBurada(object, dx, page)) layer.append(objectMenu(object, owner, textActions(object, owner, ownerStack, layer), () => { touchPage(owner); renderObjects(layer, page, stack); refreshNeighbour(page); renderBanner(); }, dx));
@@ -3098,10 +3263,60 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       { title: object.baglanti ? "Bağlantıyı Düzenle…" : "Bağlantı Ekle…", icon: "link", onSelect: actions.baglanti },
       object.baglanti ? { title: "Bağlantıya Git", icon: "forward", onSelect: actions.git } : null,
       { title: "Kilitle", icon: "lock", onSelect: yap(actions.kilit) },
+      actions.saydamlik ? { title: "Saydamlık…", icon: "saydam", onSelect: actions.saydamlik } : null,
       actions.cevirX ? { title: "Yatay Çevir", icon: "rotate", onSelect: yap(actions.cevirX) } : null,
       actions.cevirY ? { title: "Dikey Çevir", icon: "rotate", onSelect: yap(actions.cevirY) } : null,
       actions.grupCoz ? { title: "Grubu Çöz", icon: "objects", onSelect: yap(actions.grupCoz) } : null
     ]);
+  }
+
+  /**
+   * Görseli kırp (2.11): dosyaya dokunulmaz, nesneye kirp yazılır. Kırpılan bölge sayfada aynı
+   * büyüklükte kalır (kutu kırpılan parçanın oranına küçülür, merkez yerinde). Tek Geri Al adımı.
+   */
+  async function gorseliKirp(object, page) {
+    const url = await store.assetURL(object.asset);
+    if (!url) { toast("Görsel bulunamadı"); return; }
+    const { kirpPenceresi } = await import("./gorsel.js");
+    kirpPenceresi({ url, kirp: object.kirp || null, onUygula: (kirp, dogal) => {
+      const eski = object.kirp || { x: 0, y: 0, w: 1, h: 1 };
+      const yeni = kirp || { x: 0, y: 0, w: 1, h: 1 };
+      if (["x", "y", "w", "h"].every((k) => Math.abs(eski[k] - yeni[k]) < 1e-4)) return;
+      const pad = object.kind === "photo" ? { w: 14, h: 25 } : { w: 0, h: 0 };
+      const kw = Math.max(1, object.rect.w - pad.w), kh = Math.max(1, object.rect.h - pad.h);
+      // Ekrandaki ölçek (nokta / görsel pikseli) korunur: eski görünen bölgenin "cover" ölçeği.
+      const olcek = Math.max(kw / (eski.w * dogal.w), kh / (eski.h * dogal.h));
+      let w = yeni.w * dogal.w * olcek, hh = yeni.h * dogal.h * olcek;
+      // Sayfaya sığmayacak kadar büyürse oranı koruyarak küçült.
+      const sigdir = Math.min(1, (page.size.w * 0.95 - pad.w) / w, (page.size.h * 0.95 - pad.h) / hh);
+      w *= sigdir; hh *= sigdir;
+      const cx = object.rect.x + object.rect.w / 2, cy = object.rect.y + object.rect.h / 2;
+      const rw = Math.max(24, w + pad.w), rh = Math.max(24, hh + pad.h);
+      nesneAdimi(page.id);
+      nesneGuncelle(page, object, (o) => {
+        if (kirp) o.kirp = kirp; else delete o.kirp;
+        o.rect = { x: cx - rw / 2, y: cy - rh / 2, w: rw, h: rh };
+      });
+      nesneKatmaniniYenile(page);
+    } });
+  }
+
+  /** Saydamlık (2.11): kaydırırken canlı, Bitti'de tek Geri Al adımı. Fotoğrafın çerçevesi de saydamlaşır. */
+  function gorselSaydamligi(object, page) {
+    import("./gorsel.js").then(({ saydamlikPenceresi }) => {
+      const eller = () => [...stage.querySelectorAll(`.placed[data-obj="${object.id}"]`)];
+      saydamlikPenceresi({
+        deger: object.saydamlik == null ? 1 : object.saydamlik,
+        onCanli: (v) => { for (const el of eller()) el.style.opacity = v >= 1 ? "" : String(v); },
+        onBitti: (v) => {
+          const eski = object.saydamlik == null ? 1 : object.saydamlik;
+          if (Math.abs(eski - v) < 0.001) return;
+          nesneAdimi(page.id);
+          nesneGuncelle(page, object, (o) => { if (v >= 1) delete o.saydamlik; else o.saydamlik = Math.round(v * 100) / 100; });
+          nesneKatmaniniYenile(page);
+        }
+      });
+    });
   }
 
   /** Kullanılmayan görselleri siler; panodaki nesnenin görseli henüz sayfada olmayabilir, o varken beklenir. */
@@ -3116,6 +3331,8 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
             tablo: object.kind === "table" ? () => tabloMenusu(object.id, page.id) : null,
             todo: object.kind === "text" ? () => toggleTodoMode(object, page) : null,
             cut: (object.kind === "photo" || object.kind === "sticker") ? () => cikartmaYapNesneden(object, page) : null,
+            kirp: (object.kind === "photo" || object.kind === "sticker") && object.asset ? () => gorseliKirp(object, page) : null,
+            saydamlik: (object.kind === "photo" || object.kind === "sticker") ? () => gorselSaydamligi(object, page) : null,
             // Çerçeve: polaroid kenarlı fotoğraf ile çerçevesiz görsel arasında
             // gidip gelmek için. Saydam PNG'ler otomatik çerçevesiz geliyor ama
             // tahmin tutmazsa buradan değiştiriliyor.
@@ -3326,7 +3543,8 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
 
   /** Sürükle → taşı, köşe → ölçekle (merkez sabit), üstteki yuvarlak → döndür. Hepsi sayfa koordinatında. */
   /** onBaslangic: jestin ilk hareketinde, nesne değişmeden önce bir kez (geri al adımı; her pointermove değil). */
-  function makeTransformable(el, item, stack, page, onTransform, onSelect, onLive, onBaslangic) {
+  /** secenek (nesneler için): { nesne: true } → sürüklerken hizalama kılavuzları (2.3) ve başka sayfaya bırakma (2.16). */
+  function makeTransformable(el, item, stack, page, onTransform, onSelect, onLive, onBaslangic, secenek = null) {
     let session = null;
     el.addEventListener("pointerdown", (e) => {
       if (e.pointerType === "mouse" && e.button !== 0) return;
@@ -3336,6 +3554,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       const start = toPageCoords(e, stack, page);
       const center = { x: item.rect.x + item.rect.w / 2, y: item.rect.y + item.rect.h / 2 };
       session = { pointerId: e.pointerId, handle, start, center, rect: { ...item.rect }, rotation: item.rotation || 0, moved: false };
+      if (secenek && secenek.nesne && !handle) session.hiza = hizalamaHazirla(item, stack, page);
       try { el.setPointerCapture(e.pointerId); } catch (_) { /* sentetik olay */ }
     });
     el.addEventListener("pointermove", (e) => {
@@ -3359,6 +3578,13 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
         item.rect = { x: session.center.x - w / 2, y: session.center.y - hh / 2, w, h: hh };
       } else {
         item.rect = { ...session.rect, x: session.rect.x + (p.x - session.start.x), y: session.rect.y + (p.y - session.start.y) };
+        if (session.hiza) {
+          const sonuc = hizala(item.rect, session.hiza.digerleri, page.size, session.hiza.secenek);
+          item.rect = { ...item.rect, x: sonuc.x, y: sonuc.y };
+          kilavuzCiz(stack, sonuc);
+        }
+        // Dikey kaydırmada ve dört sayfada nesne sayfanın dışına çıkabilsin (başka sayfaya bırakılacak).
+        if (secenek && secenek.nesne && !spreadMode() && !stack.classList.contains("nesne-tasiniyor")) stack.classList.add("nesne-tasiniyor");
       }
       placeItem(el, item);
       if (onLive) onLive(item.rect, item.rotation || 0);
@@ -3373,12 +3599,88 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       // aynı yığına koyuyor.
       const r = item.rect, r0 = bas.rect;
       if (bas.adim && r.x === r0.x && r.y === r0.y && r.w === r0.w && r.h === r0.h && (item.rotation || 0) === bas.rotation) adimiGeriCek(page.id, bas.adim);
+      if (bas.hiza) kilavuzCiz(stack, null);
+      stack.classList.remove("nesne-tasiniyor");
       if (moved) onTransform(item.rect, item.rotation || 0);
+      if (moved && !bas.handle && secenek && secenek.nesne && e.type === "pointerup" && nesneyiBaskaSayfayaBirak(item, page, stack, e)) return;
       // Seçim jestin sonunda yapılır; ortasında katmanı yeniden kurmak sürüklemeyi keserdi.
       if (onSelect && (item.id !== selectedObjectId || moved)) onSelect();
     };
     el.addEventListener("pointerup", end);
     el.addEventListener("pointercancel", end);
+  }
+
+  // ---------- hizalama kılavuzları (2.3) ve sayfalar arası sürükleme (2.16) ----------
+
+  /** Sürükleme başında bir kez: öbür nesnelerin kutuları, eşik (ekranda 7 px) ve kareli sayfada ızgara. */
+  function hizalamaHazirla(item, stack, page) {
+    if (store.settings.nesneHizala === false) return null;
+    const genislik = stack.getBoundingClientRect().width || page.size.w;
+    const olcek = genislik / page.size.w;
+    const digerleri = (page.objects || []).filter((o) => o.id !== item.id && o.rect && o.kind !== "link" && !(item.grup && o.grup === item.grup)).map((o) => o.rect);
+    const izgara = page.paper === "grid" && !page.pdf && !page.templateAsset ? 24 * ((page.cizgi && page.cizgi.aralik) || 1) : 0;
+    return { digerleri, secenek: { esik: 7 / olcek, izgara } };
+  }
+
+  /** Kılavuz çizgileri ve eşit aralık işaretleri (sonuc null: temizle). Sayfa biriminde, kalınlık ekranda 1 px. */
+  function kilavuzCiz(stack, sonuc) {
+    let katman = stack.querySelector(":scope > .hiza-katman");
+    if (!sonuc || (!sonuc.cizgiler.length && !sonuc.araliklar.length)) { if (katman) katman.replaceChildren(); return; }
+    if (!katman) { katman = h("div", { class: "hiza-katman", "aria-hidden": "true" }); stack.append(katman); }
+    const parca = [];
+    for (const c of sonuc.cizgiler) {
+      parca.push(h("div", { class: "hiza-cizgi " + c.yon, style: c.yon === "dikey"
+        ? { left: c.konum + "px", top: c.bas + "px", height: (c.son - c.bas) + "px" }
+        : { top: c.konum + "px", left: c.bas + "px", width: (c.son - c.bas) + "px" } }));
+    }
+    for (const a of sonuc.araliklar) {
+      parca.push(h("div", { class: "hiza-aralik " + (a.yon === "x" ? "yatay" : "dikey"), style: a.yon === "x"
+        ? { left: a.bas + "px", top: a.konum + "px", width: Math.max(0, a.son - a.bas) + "px" }
+        : { top: a.bas + "px", left: a.konum + "px", height: Math.max(0, a.son - a.bas) + "px" } }));
+    }
+    katman.replaceChildren(...parca);
+  }
+
+  /**
+   * Sürüklenen nesnenin merkezi kendi sayfasından çıkıp başka bir sayfanın üstünde bırakıldıysa nesne
+   * o sayfaya geçer (dikey kaydırma, dört sayfa ve çift sayfa). Geçtiyse true.
+   * Geri Al iki sayfanın ayrı yığınında; adımlar eşlenir (esAdimlar), tek Geri Al ikisini birlikte geri alır.
+   */
+  function nesneyiBaskaSayfayaBirak(item, owner, ownerStack, e) {
+    if (item.kilitli) return false;
+    const cx = item.rect.x + item.rect.w / 2, cy = item.rect.y + item.rect.h / 2;
+    if (cx >= 0 && cx <= owner.size.w && cy >= 0 && cy <= owner.size.h) return false;
+    const r = ownerStack.getBoundingClientRect();
+    const ekranX = r.left + cx * r.width / owner.size.w, ekranY = r.top + cy * r.height / owner.size.h;
+    const hedefStack = (document.elementsFromPoint ? document.elementsFromPoint(ekranX, ekranY) : [])
+      .map((el) => el.closest && el.closest(".page-stack:not(.static)"))
+      .find((st) => st && st.dataset.pageId && st.dataset.pageId !== owner.id);
+    if (!hedefStack) return false;
+    const hedef = pages().find((p) => p.id === hedefStack.dataset.pageId);
+    if (!hedef) return false;
+    const m = toPageCoords({ clientX: ekranX, clientY: ekranY }, hedefStack, hedef);
+    const kopya = structuredClone(pages().find((p) => p.id === owner.id).objects.find((o) => o.id === item.id) || item);
+    delete kopya.grup;
+    kopya.rect = { ...kopya.rect, x: m.x - kopya.rect.w / 2, y: m.y - kopya.rect.h / 2 };
+    kopya.z = maxZ(hedef) + 1;
+    const kaynakYigin = gecmisYigini(owner.id);
+    const kaynakAdim = kaynakYigin.undo.at(-1);
+    const hedefAdim = nesneAdimi(hedef.id);
+    if (kaynakAdim && hedefAdim) {
+      esAdimlar.set(kaynakAdim, { pageId: hedef.id, adim: hedefAdim });
+      esAdimlar.set(hedefAdim, { pageId: owner.id, adim: kaynakAdim });
+    }
+    store.updatePage(notebookId, hedef.id, (p) => { p.objects.push(kopya); });
+    // Kaynağın adımı sürükleme başında atıldı (onBaslangic): Geri Al önce oraya dönsün.
+    store.updatePage(notebookId, owner.id, (p) => { p.objects = p.objects.filter((o) => o.id !== item.id); });
+    if (inks.get(owner.id)) { activeInk = inks.get(owner.id); geriSayfa = owner.id; }
+    selectedObjectId = kopya.id;
+    selectedPageId = hedef.id;
+    nesneKatmaniniYenile(owner);
+    nesneKatmaniniYenile(hedef);
+    renderTopbar();
+    toast(`Nesne ${pages().findIndex((p) => p.id === hedef.id) + 1}. sayfaya taşındı`);
+    return true;
   }
 
   function objectMenu(item, page, actions, rerender, dx = 0) {
@@ -3403,6 +3705,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       actions.edit && btn(item.kind === "table" ? "Hücreleri yaz" : "Düzenle", "pen", actions.edit), actions.edit && h("div", { class: "sep" }),
       actions.tablo && btn("Tablo", "table", actions.tablo), actions.tablo && h("div", { class: "sep" }),
       actions.todo && btn(item.todo ? "Kutuları kaldır" : "Onay kutuları", "check", actions.todo), actions.todo && h("div", { class: "sep" }),
+      actions.kirp && btn("Kırp", "kirp", actions.kirp, "", false), actions.kirp && h("div", { class: "sep" }),
       actions.cut && btn("Çıkartma yap", "scissors", actions.cut), actions.cut && h("div", { class: "sep" }),
       actions.cerceve && btn(item.kind === "photo" ? "Çerçevesiz" : "Çerçeveli", "photo", actions.cerceve), actions.cerceve && h("div", { class: "sep" }),
       actions.spread && btn("İki sayfayı kapla", "books", actions.spread), actions.spread && h("div", { class: "sep" }),
@@ -3652,7 +3955,8 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       addTable: () => { closePopover(); tabloEkleSecici(); },
       openTranslate: () => { closePopover(); openTranslateDialog(getSelectionText()); },
       isRecording: () => !!recording,
-      toggleAudio: () => { closePopover(); toggleAudioNote(); }
+      toggleAudio: () => { closePopover(); toggleAudioNote(); },
+      imza: () => imzaAc()
     }), "text");
     renderBench();
   }
@@ -4093,19 +4397,11 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       for (const s of clipboard.strokes) for (const p of s.points) { minX = Math.min(minX, p[0]); minY = Math.min(minY, p[1]); maxX = Math.max(maxX, p[0]); maxY = Math.max(maxY, p[1]); }
       const dx = (konum ? konum.x : page.size.w / 2) - (minX + maxX) / 2;
       const dy = (konum ? konum.y : page.size.h / 2) - (minY + maxY) / 2;
-      ink.pushHistory();
       // Basınç ve (kurşunda) eğim olduğu gibi kalır: yalnız x, y kayar.
       const copies = clipboard.strokes.map((s) => ({ ...s, id: uid(), points: s.points.map((q) => { const r = q.slice(); r[0] = Math.round((q[0] + dx) * 10) / 10; r[1] = Math.round((q[1] + dy) * 10) / 10; return r; }) }));
-      page.strokes.push(...copies);
-      ink.selection = { ids: new Set(copies.map((c) => c.id)) };
-      ink.redraw();
-      ink.commit();
       // Mürekkeple kopyalanan bağlantılar aynı kaydırmayla (aynı Geri Al adımında) gelir.
       const baglar = clipboard.objects.filter((o) => o.kind === "link");
-      if (baglar.length) baglantilariEkle(page, baglar, dx, dy);
-      tool.tool = "lasso";
-      renderBench();
-      renderSelection(stage.querySelector(`.page-stack[data-page="${page.id}"]`) || [...stage.querySelectorAll(".page-stack")].find((st) => st._pageId === page.id), page, ink.selectionBounds());
+      cizgileriKoy(page, copies, () => { if (baglar.length) baglantilariEkle(page, baglar, dx, dy); });
     } else if (clipboard.objects.length) {
       const copies = clipboard.objects.map((o) => {
         const c = structuredClone(o); c.id = uid(); delete c.grup; delete c.kilitli;
@@ -4118,6 +4414,63 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       selectedObjectId = copies[copies.length - 1].id;
       setEditing(true);
     }
+  }
+
+  /**
+   * Hazır çizgileri sayfaya koyar ve kement seçimi yapar (Yapıştır, sembol kitaplığı, imza):
+   * tek Geri Al adımı, kalem kutusunda Seçim aracı, seçim çubuğu açık.
+   */
+  function cizgileriKoy(page, copies, sonra = null) {
+    const ink = inks.get(page.id);
+    if (!ink || !copies.length) return false;
+    if (editingObjects) setEditing(false);
+    const ink2 = inks.get(page.id) || ink;   // setEditing sahneyi yeniden kurar
+    ink2.pushHistory();
+    page.strokes.push(...copies);
+    ink2.selection = { ids: new Set(copies.map((c) => c.id)) };
+    ink2.redraw();
+    ink2.commit();
+    if (sonra) sonra();
+    activeInk = ink2;
+    tool.tool = "lasso";
+    renderBench();
+    applyModes();
+    const st = stackFor(page.id);
+    if (st) renderSelection(st, page, ink2.selectionBounds());
+    return true;
+  }
+
+  /** Görünen yerin ortası (dikey kaydırmada sayfanın ortası ekran dışında olabilir). */
+  function koymaMerkezi(page) {
+    const gor = kaydirmaModu() ? gorunenAralik(page.id) : null;
+    return { x: page.size.w / 2, y: gor ? (gor.ust + gor.alt) / 2 : page.size.h / 2 };
+  }
+
+  /** Sembol kitaplığından (2.12): şekil aracının rengi ve kalınlığıyla, seçili gelir. */
+  function sembolEkle(id) {
+    const sm = sembolBul(id);
+    const page = selectedPage();
+    if (!sm || !page) return;
+    closePopover();
+    const genislik = tool.width > 10 ? 3 : tool.width;
+    const kutu = sembolKutusu(sm, koymaMerkezi(page), sm.id === "baglayici" ? 60 : 150);
+    cizgileriKoy(page, sembolCizgileri(sm, kutu, { color: tool.color || "#1C1C1E", width: genislik, alpha: tool.tool === "highlighter" ? 1 : tool.alpha }, uid));
+  }
+
+  /** Kayıtlı imza (4.9): ayarlarda vektör olarak duruyor; sayfaya 200 nokta enle, seçili gelir. */
+  function imzaAc() {
+    closePopover();
+    import("./imza.js").then((m) => m.imzaPenceresi({
+      imzalar: () => (Array.isArray(store.settings.imzalar) ? store.settings.imzalar : []),
+      kaydet: (liste) => store.setSetting("imzalar", liste),
+      koy: (imza) => {
+        const page = selectedPage();
+        if (!page) return;
+        const m2 = koymaMerkezi(page);
+        const en = Math.min(200, page.size.w * 0.4), boy = en * imza.h / imza.w;
+        cizgileriKoy(page, imzaCizgileri(imza, { x: m2.x - en / 2, y: m2.y - boy / 2, w: en, h: boy }, uid));
+      }
+    }));
   }
 
   function addPlainPostIt(tint, style = "plain") {
@@ -4927,6 +5280,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     onizlemeCiz: (tuval, t) => kalemOnizle(tuval, t),
     penIllustration: (pen) => kalemCubugu(CUBUK_TURU[pen.tool] || "kalem", pen.color),
     ruler: { active: () => !!ruler, toggle: () => toggleRuler(), refresh: () => refreshRulers() },
+    sembolEkle: (id) => sembolEkle(id),
     selection: null,
     clearPage: () => confirmDialog("Sayfadaki her şey silinsin mi?", "Bu sayfadaki bütün çizgiler silinir; Geri al ile geri getirilebilir.", "Sil", () => { const ink = inks.get(selectedPageId); if (ink) ink.clearPage(); }),
     rerender: () => renderBench(),
@@ -5155,9 +5509,9 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     acceptsMouse: (e) => !e.target.closest(".page-stack") && !e.target.closest(".mode-banner"),
     getZoom: () => zoom,
     getPan: () => pan,
-    setZoom: (z, p) => { zoom = z; pan = p; applyTransform(); },
+    setZoom: (z, p) => { zoom = z; pan = p; applyTransform(); zoomRozeti(); },
     beginFlip: (dir, at) => {
-      if (editingObjects || flip.active || coverAnim.active) return false;
+      if (editingObjects || flip.active || coverAnim.active || dortModu()) return false;
       ensureNextPage(dir);
       if (!flipTargetId(dir)) return false;
       flipDir = dir;
@@ -5176,7 +5530,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     if (e.detail && ["pens", "palette", "defaultPenId", "benchCollapsed", "favDock"].includes(e.detail.key)) renderBenchKeepPopover();
     if (e.detail && e.detail.key === "defterSekmeleri") renderDefterSekmeleri();
     // Görünüm başka yerden değişti (yan yanadaki öbür bölme, Ayarlar): sahne yeni görünümle kurulur.
-    if (e.detail && (e.detail.key === "spreadMode" || e.detail.key === "surekliKaydirma") && cizilenGorunum !== gorunum()) {
+    if (e.detail && (e.detail.key === "spreadMode" || e.detail.key === "surekliKaydirma" || e.detail.key === "dortSayfa") && cizilenGorunum !== gorunum()) {
       kaydirDur(); zoom = 1; pan = { x: 0, y: 0 }; kay.hazir = false;
       renderStage();
     }
@@ -5190,26 +5544,220 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     openNotebookSearch({ notebook: nb(), sekmeTurleri: sekmeTurleri(), mevcutSayfa: selectedPageId, onJump: (id) => { if (id !== selectedPageId || kaydirmaModu()) selectPage(id); } });
   }
 
-  // Klavye kısayolları (iPad klavyesi ya da Magic Keyboard ile):
-  // ⌘Z / ⇧⌘Z geri-ileri al, ⌘F defterde ara, ← → sayfa çevir, ⌘. odak modu.
+  // ---------- klavye kısayolları (rakip denetimi 12.15; liste kisayol.js'te) ----------
+  //
+  // iPad klavyesi ya da Magic Keyboard ile. Yazı kutusunda / tablo hücresinde yazarken yalnız ⌘Z
+  // (düzenlemeyi bırakır), ⌘F ve ⌘. çalışır; tek harfli araç tuşları ve ⌫ yazıya gider.
+
+  /** Düzenleme kipinde seçili nesne ve sahibi sayfa (yoksa null). */
+  function seciliNesne() {
+    if (!editingObjects || !selectedObjectId) return null;
+    for (const p of pages()) {
+      const o = (p.objects || []).find((x) => x.id === selectedObjectId);
+      if (o) return { object: o, page: p };
+    }
+    return null;
+  }
+  const kementSecimi = () => (activeInk && activeInk.selectionBounds() ? activeInk : null);
+
+  function nesneEylemleri(s) {
+    const st = stackFor(s.page.id);
+    return textActions(s.object, s.page, st, st && st._layers ? st._layers.objectsLayer : null);
+  }
+
+  /** Nesneyi yerinde çoğaltır (⌘D): kopya 24 nokta sağ altta, seçili gelir. */
+  function nesneCogalt(s) {
+    const c = structuredClone(s.object);
+    c.id = uid(); delete c.grup; delete c.kilitli;
+    c.rect = { ...c.rect, x: c.rect.x + 24, y: c.rect.y + 24 };
+    c.z = maxZ(s.page) + 1;
+    nesneAdimi(s.page.id);
+    store.updatePage(notebookId, s.page.id, (p) => { p.objects.push(c); });
+    selectedObjectId = c.id;
+    nesneKatmaniniYenile(s.page);
+  }
+
+  /** ⌘A: sayfadaki bütün çizgiler kement seçimine. */
+  function tumunuSec() {
+    const page = selectedPage();
+    const ink = inks.get(page.id);
+    if (!ink) return;
+    if (!page.strokes.length) { toast("Bu sayfada seçilecek çizgi yok"); return; }
+    if (editingObjects) setEditing(false);
+    const ink2 = inks.get(page.id) || ink;
+    tool.tool = "lasso";
+    ink2.selection = { ids: new Set(page.strokes.map((s) => s.id)) };
+    ink2.redraw();
+    activeInk = ink2;
+    renderBench();
+    applyModes();
+    const st = stackFor(page.id);
+    if (st) renderSelection(st, page, ink2.selectionBounds());
+  }
+
+  // Ok tuşuyla kaydırma: art arda basışlar (0,8 sn içinde) tek Geri Al adımı.
+  let sonKaydirma = { id: null, zaman: 0 };
+  function okIleKaydir(dx, dy) {
+    const s = seciliNesne();
+    const simdi = Date.now();
+    if (s) {
+      if (s.object.kilitli) return true;
+      const ayni = sonKaydirma.id === s.object.id && simdi - sonKaydirma.zaman < 800;
+      if (!ayni) nesneAdimi(s.page.id);
+      sonKaydirma = { id: s.object.id, zaman: simdi };
+      nesneGuncelle(s.page, s.object, (o) => { o.rect = { ...o.rect, x: o.rect.x + dx, y: o.rect.y + dy }; });
+      const guncel = s.page.objects.find((o) => o.id === s.object.id);
+      if (guncel) syncAll(guncel, s.page);
+      touchPage(s.page);
+      return true;
+    }
+    const ink = kementSecimi();
+    if (ink && !secimBaglantilari(ink).length) {
+      const ayni = sonKaydirma.id === "kement" && simdi - sonKaydirma.zaman < 800;
+      if (!ayni) ink.beginSelectionEdit();
+      ink.editBase = null;
+      sonKaydirma = { id: "kement", zaman: simdi };
+      const b = ink.selectionBounds();
+      ink.transformSelection({ dx, dy, center: { x: b.x, y: b.y } });
+      ink.commit();
+      const st = stackFor(ink.page.id);
+      if (st) renderSelection(st, ink.page, ink.selectionBounds());
+      return true;
+    }
+    return false;
+  }
+
+  /** Klavye Kısayolları penceresi (··· menüsü, ⌘/ ya da ⌘ basılı tutunca). */
+  let kisayolAcik = false;
+  function kisayolPenceresi(tutarak = false) {
+    if (kisayolAcik) return;
+    kisayolAcik = true;
+    openModal(h("div", { class: "dialog kisayol-dialog" + (tutarak ? " tutarak" : "") },
+      h("h3", {}, "Klavye Kısayolları"),
+      h("div", { class: "kisayol-gruplar" }, ...kisayolListesi().map((g) => h("section", { class: "kisayol-grup" },
+        h("h4", {}, g.ad),
+        h("div", { class: "sp-grup" }, ...g.liste.map((k) => h("div", { class: "kisayol-satir" }, h("span", {}, k.ad), h("kbd", {}, k.tus))))))),
+      h("p", { class: "kisayol-dip" }, "Harf tuşları yazı yazmıyorken çalışır. ⌘ tuşunu bir saniye basılı tutunca da bu liste açılır."),
+      tutarak ? null : h("div", { class: "dialog-buttons" }, h("button", { class: "btn primary", type: "button", onTap: closeModal }, "Tamam"))
+    ), { wide: true, onClose: () => { kisayolAcik = false; } });
+  }
+  const komutTutma = komutTutmaIzleyicisi({
+    goster: () => { if (!document.querySelector(".modal-backdrop") && !(bolme && !screen.parentElement?.classList.contains("aktif"))) kisayolPenceresi(true); },
+    gizle: () => { if (kisayolAcik && document.querySelector(".kisayol-dialog.tutarak")) closeModal(); }
+  });
+  const onKeyUp = (e) => komutTutma.keyup(e);
+  const onPencereBlur = () => komutTutma.birak();
+
+  /** Eylemi yapar; tarayıcının kendi davranışı sürsün diye false dönebilir (ör. boş panoya ⌘V). */
+  function kisayolCalistir(eylem, e) {
+    const s = seciliNesne();
+    switch (eylem) {
+      case "geriAl":
+        if (popover && popover.dataset.kind === "yazi") { closePopover(); return true; }
+        geriIleri(false); return true;
+      case "ileriAl": geriIleri(true); return true;
+      case "ara": aramaAc(); return true;
+      case "odak": odakModu(!screen.classList.contains("odak")); return true;
+      case "yazdir": flushInk(); openExportPanel({ yazdir: true }); return true;
+      case "kisayollar": kisayolPenceresi(); return true;
+      case "kopyala": {
+        const ink = kementSecimi();
+        if (ink) { selectionActions(ink).copy(); return true; }
+        if (s) { nesneEylemleri(s).duplicate(); return true; }
+        return false;   // PDF metni seçiliyse tarayıcı kopyalasın
+      }
+      case "kes": {
+        const ink = kementSecimi();
+        if (ink) { selectionActions(ink).cut(); return true; }
+        if (s && !s.object.kilitli) { const a = nesneEylemleri(s); a.duplicate(); a.remove(); nesneKatmaniniYenile(s.page); return true; }
+        return false;
+      }
+      case "yapistir":
+        if (!clipboard.strokes.length && !clipboard.objects.length) return false;
+        pasteClipboard(); return true;
+      case "cogalt": {
+        const ink = kementSecimi();
+        if (ink) { selectionActions(ink).duplicate(); return true; }
+        if (s) { nesneCogalt(s); return true; }
+        return true;   // tarayıcının yer imi kısayolu açılmasın
+      }
+      case "tumunuSec": tumunuSec(); return true;
+      case "sil": {
+        const ink = kementSecimi();
+        if (ink) { secimiSil(ink); return true; }
+        if (s && !s.object.kilitli) { nesneEylemleri(s).remove(); nesneKatmaniniYenile(s.page); return true; }
+        return false;
+      }
+      case "birak":
+        if (popover) { closePopover(); return true; }
+        if (kementSecimi()) { clearSelections(); return true; }
+        if (editingObjects) { setEditing(false); return true; }
+        return false;
+      case "kalem": kalemUcuSec(sonKalemUcu); return true;
+      case "fosforlu": selectTool("highlighter"); return true;
+      case "kursun": kalemUcuSec("pencil"); return true;
+      case "silgi": selectTool("eraser"); return true;
+      case "kement": selectTool("lasso"); return true;
+      case "nesne": setEditing(!editingObjects); return true;
+      case "sekil": selectTool("shape"); return true;
+      case "cetvel": toggleRuler(); return true;
+      case "yazi": addText(false); return true;
+      case "lazer": selectTool("lazer"); return true;
+      case "sonraki":
+        if (e.repeat) return true;
+        movePage(1); return true;
+      case "onceki":
+        if (e.repeat) return true;
+        movePage(-1); return true;
+      case "ilk": if (selectedIndex() > 0 || kaydirmaModu()) selectPage(pages()[0].id); return true;
+      case "son": selectPage(pages()[pages().length - 1].id); return true;
+      case "yeniSayfa": {
+        const id = store.addPage(notebookId, selectedIndex() + 1, store.initialTemplate());
+        if (id) { selectPage(id); toast("Yeni sayfa eklendi"); }
+        return true;
+      }
+      case "yakinlastir": zoomAdim(1); return true;
+      case "uzaklastir": zoomAdim(-1); return true;
+      case "sayfayaSigdir": zoomOnAyar("sayfa"); return true;
+      case "gercekBoyut": zoomOnAyar("gercek"); return true;
+      case "genisligeSigdir": zoomOnAyar("genislik"); return true;
+      case "gorunumTek": gorunumSec("tek"); return true;
+      case "gorunumCift": gorunumSec("cift"); return true;
+      case "gorunumKaydir": gorunumSec("kaydir"); return true;
+      case "gorunumDort": gorunumSec("dort"); return true;
+      default: return false;
+    }
+  }
+
+  // Yazarken de çalışanlar: geri al (düzenlemeyi bırakır), ara, odak.
+  const YAZARKEN = new Set(["ara", "odak"]);
   const onKey = (e) => {
+    komutTutma.keydown(e);
     // Yan yanada klavye yalnız son dokunulan bölmeye gidiyor.
     if (bolme && !screen.parentElement?.classList.contains("aktif")) return;
     const yaziyor = e.target && (e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName));
     const komut = e.metaKey || e.ctrlKey;
-    // Yazıyı düzenle açıkken ⌘Z / ⌘⇧Z yalnız düzenlemeyi bırakır ve paneli kapatır (önceki adımı geri almaz).
-    if (komut && e.key.toLowerCase() === "z" && !yaziyor && popover && popover.dataset.kind === "yazi") { e.preventDefault(); closePopover(); return; }
-    if (komut && e.key.toLowerCase() === "z" && !yaziyor) { e.preventDefault(); geriIleri(e.shiftKey); return; }
-    if (komut && e.key.toLowerCase() === "f") { e.preventDefault(); aramaAc(); return; }
-    if (komut && e.key === ".") { e.preventDefault(); odakModu(!screen.classList.contains("odak")); return; }
-    if (yaziyor || komut || e.altKey || document.querySelector(".modal-backdrop")) return;
-    // Dikey kaydırmada ↑ ↓ kaydırır (basılı tutunca sürer); ← → ve PageUp/PageDown sayfa sayfa gider.
-    if (kaydirmaModu() && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); kaydirAdim(e.key === "ArrowUp" ? -1 : 1); return; }
-    if (e.repeat && ["ArrowRight", "ArrowLeft", "PageDown", "PageUp"].includes(e.key)) { e.preventDefault(); return; }
-    if (e.key === "ArrowRight" || e.key === "PageDown") { e.preventDefault(); movePage(1); }
-    else if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); movePage(-1); }
+    const k = kisayolBul(e);
+    if (yaziyor) {
+      if (k && YAZARKEN.has(k.eylem)) { e.preventDefault(); kisayolCalistir(k.eylem, e); }
+      return;
+    }
+    // Açık pencere (modal) varken yalnız ⌘ kısayolları değil, hiçbiri: pencere kendi tuşlarını alır.
+    if (document.querySelector(".modal-backdrop")) return;
+    // Dikey kaydırmada ↑ ↓ kaydırır (basılı tutunca sürer); seçili nesne / kement seçimi varsa okla kayar.
+    if (!komut && !e.altKey && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
+      const adim = e.shiftKey ? 10 : 1;
+      const d = { ArrowUp: [0, -adim], ArrowDown: [0, adim], ArrowLeft: [-adim, 0], ArrowRight: [adim, 0] }[e.key];
+      if ((seciliNesne() || kementSecimi()) && okIleKaydir(d[0], d[1])) { e.preventDefault(); return; }
+      if (e.shiftKey) return;
+      if (kaydirmaModu() && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); kaydirAdim(e.key === "ArrowUp" ? -1 : 1); return; }
+    }
+    if (!k) return;
+    if (kisayolCalistir(k.eylem, e)) e.preventDefault();
   };
   window.addEventListener("keydown", onKey);
+  window.addEventListener("keyup", onKeyUp);
+  window.addEventListener("blur", onPencereBlur);
 
   rememberOpen(notebookId, selectedPageId);
   sonSayfaYaz(notebookId, selectedPageId);
@@ -5252,6 +5800,10 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       store.removeEventListener("settings", onSettings);
       store.removeEventListener("change", onStoreChange);
       window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onPencereBlur);
+      komutTutma.birak();
+      clearTimeout(zoomRozetZ);
       document.removeEventListener("keydown", odakTusu);
       document.removeEventListener("selectionchange", onSecimDegisti);
       isaretCubugu.kaldir();

@@ -2,6 +2,27 @@
 // Hem dışa aktarma hem de defter önizlemeleri aynı çizimi kullanır; böylece önizleme sayfanın gerçeğidir.
 import { store } from "./store.js";
 import { paintPaper, drawImageURL, pdfPageImage, PDF_GENISLIK, sayfaSablonEki } from "./paper.js";
+import { kirpYerlesimi } from "./olcu.js";
+
+/** Görseli kutuya çizer; kirp varsa kırpılan bölge kutuyu doldurur (editördeki .kirp-pencere ile aynı hesap). */
+function gorselCiz(ctx, url, x, y, w, h, kirp) {
+  if (!kirp) return drawImageURL(ctx, url, x, y, w, h);
+  return new Promise((resolve) => {
+    const image = new Image();
+    image.onload = () => {
+      const r = kirpYerlesimi(image.width || 1, image.height || 1, kirp, w, h);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x, y, w, h);
+      ctx.clip();
+      ctx.drawImage(image, x + r.x, y + r.y, r.w, r.h);
+      ctx.restore();
+      resolve(true);
+    };
+    image.onerror = () => resolve(false);
+    image.src = url;
+  });
+}
 import { arkaAlan, kenarVar } from "./sayfaislem.js";
 import { drawStroke, orderForDrawing, koyuTuvalIsaretle, vurguCarpimIsaretle, acikKagit } from "./ink.js";
 import { tabloCiz } from "./tablo.js";
@@ -100,6 +121,8 @@ export async function renderPageCanvas(page, scale, opts = {}) {
     ctx.rotate((object.rotation || 0) * Math.PI / 180);
     // Yatay/dikey çevirme (editördeki gibi): post-it ve çıkartma bütünüyle, fotoğrafta yalnız görsel.
     const sx = object.cevirX ? -1 : 1, sy = object.cevirY ? -1 : 1;
+    // Görsel saydamlığı (2.11): fotoğrafta çerçeveyle birlikte, editördeki opacity gibi.
+    if (object.saydamlik != null && object.saydamlik < 1 && (object.kind === "photo" || object.kind === "sticker")) ctx.globalAlpha = Math.max(0.05, object.saydamlik);
     if ((sx < 0 || sy < 0) && (object.kind === "postit" || object.kind === "sticker")) ctx.scale(sx, sy);
     if (object.kind === "postit") {
       // Ekrandaki .placed.postit: 160° degrade, gölge ve kıvrık köşe.
@@ -203,7 +226,7 @@ export async function renderPageCanvas(page, scale, opts = {}) {
           ctx.save();
           ctx.translate(gx + gw / 2, gy + gh / 2);
           ctx.scale(sx, sy);
-          await drawImageURL(ctx, url, -gw / 2, -gh / 2, gw, gh);
+          await gorselCiz(ctx, url, -gw / 2, -gh / 2, gw, gh, object.kirp);
           ctx.restore();
         }
         ctx.strokeStyle = "rgba(0,0,0,0.06)";
@@ -215,7 +238,7 @@ export async function renderPageCanvas(page, scale, opts = {}) {
         const pul = document.createElement("canvas");
         pul.width = Math.max(1, Math.round(w));
         pul.height = Math.max(1, Math.round(h));
-        await drawImageURL(pul.getContext("2d"), url, 0, 0, pul.width, pul.height);
+        await gorselCiz(pul.getContext("2d"), url, 0, 0, pul.width, pul.height, object.kirp);
         ctx.save();
         ctx.shadowColor = "rgba(0,0,0,0.3)";
         ctx.shadowBlur = golge(10);
