@@ -1,6 +1,6 @@
 // Dışa Aktar paneli: PDF / PNG / JPG / SVG, sayfa aralığı, kalite, arka plan.
-// PDF iki türlü: "Görüntü" sayfa başına bir JPEG gömen küçük yazıcı (buildPdf); "Vektör" kalem çizgilerini
-// PDF yol komutu olarak yazar (vektor-pdf.js). Ek kütüphane yok.
+// PDF iki türlü: "Görüntü" (varsayılan) sayfa başına bir JPEG gömen küçük yazıcı (buildPdf); "Keskin"
+// (ayar adı "vektor") kalem çizgilerini PDF yol komutu olarak yazar (vektor-pdf.js). Ek kütüphane yok.
 import { h, svgIcon, toast, promptDialog } from "./ui.js";
 import { shell } from "./panels.js";
 import { KayitTuvali, vektorPdf, vektorSvg, renkCoz, pdfYazilabilir } from "./vektor-pdf.js";
@@ -41,7 +41,7 @@ export async function dosyalariPaylas(files, baslik) {
 
 /** opts.yazdir → panel Yazdır olarak açılır (··· menüsünden). */
 export function exportPanel(ctx, opts = {}) {
-  const state = { format: "pdf", pdfTuru: (ctx.pdfTuru && ctx.pdfTuru()) === "goruntu" ? "goruntu" : "vektor", range: "current", rangeText: "", quality: 1, background: true, ortuler: ctx.ortuler ? !!ctx.ortuler() : false, yorumlar: ctx.yorumlar ? !!ctx.yorumlar() : false, custom: null, yazdir: !!opts.yazdir, kagit: (ctx.kagit && ctx.kagit()) || "A4" };
+  const state = { format: "pdf", pdfTuru: (ctx.pdfTuru && ctx.pdfTuru()) === "vektor" ? "vektor" : "goruntu", range: "current", rangeText: "", quality: 1, background: true, ortuler: ctx.ortuler ? !!ctx.ortuler() : false, yorumlar: ctx.yorumlar ? !!ctx.yorumlar() : false, custom: null, yazdir: !!opts.yazdir, kagit: (ctx.kagit && ctx.kagit()) || "A4" };
   if (!KAGITLAR[state.kagit]) state.kagit = "A4";
   const body = h("div");
   let panel = null;
@@ -89,14 +89,14 @@ export function exportPanel(ctx, opts = {}) {
       h("div", { class: "sp-cards", style: { gridTemplateColumns: "repeat(4, 1fr)" } }, card("pdf", "PDF", "page"), card("png", "PNG", "photo"), card("jpg", "JPG", "photo"), card("svg", "SVG", "penTool")),
       state.format === "pdf" ? h("div", { class: "sp-section" }, "PDF Türü") : null,
       state.format === "pdf" ? h("div", { class: "sp-radios" },
-        turSecenegi("vektor", "Vektör (keskin, küçük dosya)", "Kalem çizgileri yol olarak; yakınlaştırınca bozulmaz."),
-        turSecenegi("goruntu", "Görüntü", "Her sayfa tek bir resim.")) : null,
+        turSecenegi("goruntu", "Görüntü", "Her sayfa tek resim."),
+        turSecenegi("vektor", "Keskin", "Kalem yazısı büyütünce bozulmaz.")) : null,
       state.format === "svg" ? h("div", { class: "sp-row-sub", style: { marginTop: "8px" } }, "Her sayfa ayrı bir SVG dosyası olur.") : null,
       ...aralik,
       h("div", { class: "sp-section" }, "Kalite"),
       seg([[1, "Standart"], [2, "Yüksek"], [3, "En Yüksek"]], state.quality, (v) => { state.quality = v; build(); }),
       h("div", { class: "sp-row-sub", style: { marginTop: "8px" } }, vektorMu()
-        ? "Çizgiler ve sistem yazı tipindeki yazılar her kalitede keskin; kalite yalnız görüntü katmanını (PDF sayfası, fotoğraf, el yazısı yazı tipi…) etkiler."
+        ? "Kalem yazısı her kalitede keskin. Kalite fotoğrafları, PDF sayfalarını ve el yazısı yazı tipindeki yazıları etkiler."
         : state.quality === 1 ? "Daha küçük dosya boyutu, günlük kullanım için idealdir." : state.quality === 2 ? "Baskı ve paylaşım için net görüntü." : "En ayrıntılı çıktı, büyük dosya."),
       toggleRow("Arka Planı Dahil Et", "Sayfa arka planını dışa aktar.", state.background, (v) => { state.background = v; }),
       ortuSatiri(),
@@ -137,10 +137,10 @@ export function exportPanel(ctx, opts = {}) {
       const title = ctx.title().replace(/[\\/:*?"<>|]+/g, "-") || "defter";
       if (vektorMu()) {
         if (!ctx.page) throw new Error("sayfa verisi yok");
-        const olcek = [2, 2.5, 3][state.quality - 1] || 2;
         const sayfalar = [];
         for (const i of indexes) {
           const page = ctx.page(i);
+          const olcek = vektorGorselOlcegi(page, state.quality);
           sayfalar.push({ w: page.size.w, h: page.size.h, index: i, ops: await vektorIslemleri(page, olcek, { background: state.background, ortuler: state.ortuler, svg: state.format === "svg", yorumlar: state.yorumlar && state.format === "svg" }),
             links: ctx.pageLinks ? await ctx.pageLinks(i) : [],
             // Yorumlar: PDF'te açılır not (görüntü PDF'iyle aynı), SVG'de numaralı iğne.
@@ -286,6 +286,18 @@ export async function yazdirmaGorunumu(sayfalar, kagit = "A4", baslik = "") {
 }
 
 // ---------- vektör dışa aktarma (8.4) ----------
+
+/**
+ * Keskin PDF/SVG'de mürekkep dışı resim katmanının (kâğıt + PDF sayfası, fotoğraf, el yazısı yazı tipi)
+ * çözünürlük çarpanı. Standart'ta görüntü PDF'i gibi 1; PDF sayfası, şablon görseli ya da fotoğraf
+ * taşıyan sayfada en çok 1,5 (önceden 2: dosya 3-5 kat, tuval belleği 4 kat oluyordu).
+ */
+export function vektorGorselOlcegi(page, kalite) {
+  if (kalite === 2) return 2.5;
+  if (kalite === 3) return 3;
+  const resimli = !!(page && (page.pdf || page.templateAsset || (page.objects || []).some((o) => o && o.asset)));
+  return resimli ? 1.5 : 1;
+}
 
 /** Tuvali JPEG kaynağına çevirir (PDF'e DCTDecode ile gömülür; SVG'de data: adresi), tuvali boşaltır. */
 function jpegKaynagi(canvas, svg) {

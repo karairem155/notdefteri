@@ -250,6 +250,25 @@ kontrol("hr ve tablo", ebTur("cizgi").length === 1 && eb.some((x) => x.tur === "
 const eb2 = A.enmlBloklari(A.enexNotCoz(notlar[1]).enml);
 kontrol("ikinci not: paragraf ve pre (boşluk korunur)", eb2[0].metin === "Tek paragraf" && eb2[1].tur === "kod" && eb2[1].metin === "  kod\n  satırı", JSON.stringify(eb2));
 
+// en-crypt: kapanmamış etiket sonsuz döngüye girmemeli. Ayrı süreçte, zaman aşımıyla (döngü testi kilitlemesin).
+{
+  const { spawnSync } = await import("child_process");
+  const kod = `const A = await import(${JSON.stringify(pathToFileURL(path.join(kok, "web", "js", "aktar-cozum.js")).href)});
+const r = [
+  A.enmlBloklari('<en-note><div>önce</div><en-crypt cipher="AES">gizli<div>yok</div></en-note>'),
+  A.enmlBloklari('<en-note><div>bir</div><en-crypt hint="x"/><div>iki</div></en-note>'),
+  A.enmlBloklari('<en-note><div>a</div><EN-CRYPT>şifre</EN-CRYPT><div>b</div></en-note>')
+];
+process.stdout.write(JSON.stringify(r.map((b) => b.map((x) => x.metin).join("|"))));`;
+  const c = spawnSync(process.execPath, ["--input-type=module", "-e", kod], { timeout: 5000, encoding: "utf8" });
+  const zamanAsimi = c.error && c.error.code === "ETIMEDOUT";
+  let sonuc = null;
+  try { sonuc = JSON.parse(c.stdout); } catch {}
+  kontrol("kapanmamış <en-crypt> 5 sn içinde biter, içeriği atlanır", !zamanAsimi && sonuc && sonuc[0] === "önce", zamanAsimi ? "ZAMAN AŞIMI" : (c.stderr || "").slice(0, 200) + JSON.stringify(sonuc));
+  kontrol("kendinden kapanan <en-crypt/> sonrasını yutmaz", sonuc && /bir/.test(sonuc[1]) && /iki/.test(sonuc[1]), JSON.stringify(sonuc));
+  kontrol("büyük harfli EN-CRYPT kapanışı bulunur", sonuc && /a/.test(sonuc[2]) && /b/.test(sonuc[2]) && !/şifre/.test(sonuc[2]), JSON.stringify(sonuc));
+}
+
 // ---------- kayıt tuvali ----------
 const r = new V.KayitTuvali();
 r.translate(10, 20); r.scale(2, 2);

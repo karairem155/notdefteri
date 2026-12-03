@@ -611,7 +611,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       if (index - (index % 4) === dortSol()) return null;
     } else if (spreadMode()) {
       index = Math.min(Math.max(spreadLeft() + dir * 2, 0), list.length - 1);
-      if (index === spreadLeft()) return null;
+      if (index - (index % 2) === spreadLeft()) return null;   // aynı çift sayfa (sonda sayfa eklenmediyse)
     } else {
       index = selectedIndex() + dir;
       if (index < 0 || index >= list.length) return null;
@@ -619,10 +619,11 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
     return list[index].id;
   }
 
-  function movePage(offset) {
+  // ekleme: false → sonda yeni sayfa açılmaz (sunum).
+  function movePage(offset, { ekleme = true } = {}) {
     // Dikey kaydırmada ve dört sayfada çevirme yok: önceki / sonraki sayfaya (dörtlüye) geçilir.
     if (kaydirmaModu() || dortModu()) {
-      ensureNextPage(offset);
+      if (ekleme) ensureNextPage(offset);
       const hedef = flipTargetId(offset);
       if (hedef) selectPage(hedef);
       return;
@@ -639,7 +640,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       yetisti = true;
     }
     bekleyenHedef = null;
-    if (!yetisti) ensureNextPage(offset);
+    if (!yetisti && ekleme) ensureNextPage(offset);
     const target = flipTargetId(offset);
     if (!target) return;
     if (editingObjects || zoomed() || flip.active || !flip.run(offset, (committed) => { if (bekleyenHedef === target) bekleyenHedef = null; if (committed) selectPage(target); })) {
@@ -839,13 +840,26 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       seciliSayfa: () => selectedPageId,
       sayfayaGit: (id) => { if (id !== selectedPageId || kaydirmaModu()) selectPage(id); },
       yenile: () => renderStage(),
+      // Geri Al'a girmeyen toplu değişiklikten sonra (daktilo dizme): o sayfaların geçmişi boşalır.
+      gecmisTemizle: (ids) => {
+        for (const id of ids || []) {
+          for (const g of [gecmisler.get(id), inks.get(id) && inks.get(id).gecmis]) if (g) { g.undo.length = 0; g.redo.length = 0; }
+          gecmisler.delete(id);
+          const p = pages().find((x) => x.id === id);
+          if (p) invalidateSnapshot(p);
+        }
+        renderTopbar();
+      },
       zoom: () => zoom,
       zoomAyarla: (z) => { if (kaydirmaModu()) { zoom = Math.max(KAYDIR_ZOOM[0], Math.min(KAYDIR_ZOOM[1], z)); kaydirSigdir(); } else { zoom = Math.max(0.4, Math.min(6, z)); pan = { x: 0, y: 0 }; applyTransform(); } },
       kaydir: (dx, dy) => {   // ekran pikseli
         if (kaydirmaModu() && kay.kolon) { const s = fitScale * zoom; kay.x -= dx / s; kay.y -= dy / s; kay.algila = true; kaydirUygula(); }
         else if (zoomed()) { pan = { x: pan.x + dx, y: pan.y + dy }; applyTransform(); }
       },
-      sayfaDegistir: (yon) => movePage(yon),
+      sayfaDegistir: (yon, secenek) => movePage(yon, secenek),
+      ekranSayfa: () => (kaydirmaModu() ? 1 : dortModu() ? 4 : spreadMode() ? 2 : 1),   // bir ekranda kaç sayfa
+      // Avuç: kalem yazarken ya da kalkalı PDF_BAG_KALEM_ARA ms olmadan inen parmak (PDF bağlantısıyla aynı kural).
+      avucMu: (e) => e.pointerType === "touch" && (yaziyor() || performance.now() - kalem.son < PDF_BAG_KALEM_ARA),
       odak: odakModu,
       lazerAc: () => { const yedek = { ...tool }; selectTool("lazer"); return () => { tool = yedek; renderBench(); renderTopbar(); applyModes(); }; },
       koy: (g) => panelCtx.putMySticker(g)
@@ -2065,7 +2079,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
   function baglantilariEkle(page, baglar, dx, dy) {
     const kopyalar = baglar.map((o) => {
       const c = structuredClone(o);
-      c.id = uid(); delete c.grup; delete c.kilitli;
+      c.id = uid(); delete c.grup; delete c.kilitli; delete c.daktilo;
       c.rect = { ...o.rect, x: o.rect.x + dx, y: o.rect.y + dy };
       c.z = maxZ(page) + 1;
       return c;
@@ -4420,7 +4434,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
       cizgileriKoy(page, copies, () => { if (baglar.length) baglantilariEkle(page, baglar, dx, dy); });
     } else if (clipboard.objects.length) {
       const copies = clipboard.objects.map((o) => {
-        const c = structuredClone(o); c.id = uid(); delete c.grup; delete c.kilitli;
+        const c = structuredClone(o); c.id = uid(); delete c.grup; delete c.kilitli; delete c.daktilo;
         c.rect = konum ? { x: konum.x - o.rect.w / 2, y: konum.y - o.rect.h / 2, w: o.rect.w, h: o.rect.h } : centeredRect(page, o.rect.w, o.rect.h);
         c.z = maxZ(page) + 1; return c;
       });
@@ -5485,7 +5499,7 @@ export function renderEditor(root, notebookId, initialPageId, opts = {}) {
   /** Nesneyi yerinde çoğaltır (⌘D): kopya 24 nokta sağ altta, seçili gelir. */
   function nesneCogalt(s) {
     const c = structuredClone(s.object);
-    c.id = uid(); delete c.grup; delete c.kilitli;
+    c.id = uid(); delete c.grup; delete c.kilitli; delete c.daktilo;
     c.rect = { ...c.rect, x: c.rect.x + 24, y: c.rect.y + 24 };
     c.z = maxZ(s.page) + 1;
     nesneAdimi(s.page.id);

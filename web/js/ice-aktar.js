@@ -171,9 +171,15 @@ export async function iceAktar(dosyalar, { kip = "ayri", klasor = null, ilerleme
     return ilk ? dosyaAdi(ilk.zipAdi || ilk.ad) : "İçe aktarılan";
   };
 
+  // Durdur'da yalnız yarım kalan dosya (Evernote'ta yarım kalan not) atılır: işlenmeye başlamadan önce
+  // hedef defterin o anki sayfa/dosya sayısı işaretlenir, durdurulunca bu işarete geri sarılır.
+  let isaret = null;
+  const isaretle = () => { isaret = hedef ? { sayfa: hedef.pages.length, varlik: hedef.varliklar.length } : null; };
+
   try {
     if (kip === "tek") hedef = yeniHedef(tekBaslik());
     for (let bi = 0; bi < birimler.length; bi++) {
+      isaretle();
       kontrol();
       const b = birimler[bi];
       if (b.tur === "gorsel" && mdGorselleri.has(b.zipAdi + "/" + b.ad)) continue;
@@ -181,6 +187,7 @@ export async function iceAktar(dosyalar, { kip = "ayri", klasor = null, ilerleme
       if (kip === "ayri") {
         const ayniGrup = b.tur === "gorsel" && hedef && hedef.grup === "gorsel:" + b.grup;
         if (!ayniGrup) { hedefiYaz(); hedef = yeniHedef(dosyaAdi(b.tur === "gorsel" && b.zipAdi ? (b.klasorYolu || b.zipAdi) : b.ad), b.tur === "gorsel" ? "gorsel:" + b.grup : null); }
+        isaretle();
       }
       try {
         if (b.tur === "pdf") {
@@ -211,11 +218,12 @@ export async function iceAktar(dosyalar, { kip = "ayri", klasor = null, ilerleme
           const dosya = await b.blob();
           let sira = 0;
           for await (const xml of enexNotlari(dosya.stream())) {
+            isaretle();
             kontrol();
             sira++;
             ilerleme({ sira: bi + 1, toplam: birimler.length, ad: b.ad.split("/").pop(), ek: `not ${sira}` });
             const not = enexNotCoz(xml);
-            if (kip === "ayri") { hedefiYaz(); hedef = yeniHedef(not.baslik || `${dosyaAdi(b.ad)} ${sira}`); hedef.olusturma = not.olusturma; }
+            if (kip === "ayri") { hedefiYaz(); hedef = yeniHedef(not.baslik || `${dosyaAdi(b.ad)} ${sira}`); hedef.olusturma = not.olusturma; isaretle(); }
             // Kaynaklar: MD5 → kaynak (ENML'deki en-media hash'i içeriğin MD5'i).
             const kaynaklar = new Map();
             for (const k of not.kaynaklar) {
@@ -254,8 +262,14 @@ export async function iceAktar(dosyalar, { kip = "ayri", klasor = null, ilerleme
     return { defterler, sayfa: toplamSayfa, atlanan, iptal: false };
   } catch (e) {
     if (!(e instanceof Iptal)) throw e;
-    // Durduruldu: yarım kalan defter yazılmaz, dosyaları silinir; bitmiş defterler kalır.
-    if (hedef) { for (const a of hedef.varliklar) { korunan.delete(a); await store.removeAsset(a).catch(() => {}); } hedef = null; }
+    // Durduruldu: yarım kalan dosyanın sayfaları ve dosyaları atılır; o ana kadar tamamlananlar ("Hepsi
+    // tek defterde"de aynı defterde, aynı yerden gelen görsellerde aynı grupta) yazılır.
+    if (hedef) {
+      const k = isaret || { sayfa: 0, varlik: 0 };
+      for (const a of hedef.varliklar.splice(k.varlik)) { korunan.delete(a); await store.removeAsset(a).catch(() => {}); }
+      hedef.pages.length = Math.min(hedef.pages.length, k.sayfa);
+      hedefiYaz();
+    }
     return { defterler, sayfa: toplamSayfa, atlanan, iptal: true };
   } finally {
     birak();
@@ -350,7 +364,7 @@ export function iceAktarPenceresi({ klasor = null, ac = null } = {}) {
     const satirlar = [];
     if (s.defterler.length) satirlar.push(h("p", {}, `${s.defterler.length} defter oluşturuldu, toplam ${s.sayfa} sayfa.`));
     else satirlar.push(h("p", {}, "Hiç defter oluşturulmadı."));
-    if (s.iptal) satirlar.push(h("p", { class: "aktar-not" }, "Durduruldu: yarım kalan dosya eklenmedi."));
+    if (s.iptal) satirlar.push(h("p", { class: "aktar-not" }, "Durduruldu: o ana kadar tamamlananlar eklendi, yarım kalan dosya eklenmedi."));
     if (s.atlanan.length) {
       satirlar.push(h("div", { class: "aktar-bolum-baslik" }, `Atlanan (${s.atlanan.length})`));
       satirlar.push(h("div", { class: "aktar-liste", role: "list" }, ...s.atlanan.slice(0, 50).map((a) =>

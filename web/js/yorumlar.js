@@ -70,6 +70,8 @@ function igne(ctx, stack, page, yorum, no) {
   el.addEventListener("pointerdown", (e) => {
     e.stopPropagation();
     e.preventDefault();
+    // Avuç koruması: kalemle yazarken (ya da kalem yeni kalktıysa) iğneye değen parmak yok sayılır.
+    if (ctx.avucMu && ctx.avucMu(e)) return;
     bas = { x: e.clientX, y: e.clientY, kayiyor: false, id: e.pointerId };
     try { el.setPointerCapture(e.pointerId); } catch (_) { /* eski Safari */ }
   });

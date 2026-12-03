@@ -12,7 +12,7 @@ import { store, uid } from "./store.js";
 import { h, svgIcon, toast, actionSheet, promptDialog, confirmDialog, pressable } from "./ui.js";
 import { levhaAc, mdlGrup, mdlBolum } from "./levha.js";
 import { paketleriOku, paketGorselMi, gorselTuru, paketAdi, PAKET_EN_COK, PAKET_DOSYA_EN_COK } from "./moduller-veri.js";
-import { zipGirdileri, zipAc } from "./zip.js";
+import { zipDosyaGirdileri, zipGirdiBlob, zipGirdisiAtlanir } from "./zip.js";
 
 const EN_UZUN = 1200;   // içe aktarılan görselin en uzun kenarı (piksel): paket yüzlerce görsel olabilir
 
@@ -53,22 +53,25 @@ async function gorseliAl(blob, ad) {
   return { asset, w, h: hh };
 }
 
-/** Seçilen dosyalardan paketin görsellerini çıkarır: [{ blob, ad }]. Zip'ler açılır. */
+/**
+ * Seçilen dosyalardan paketin görsellerini sıraya koyar: [{ al: async () => Blob, ad }]. Zip bütünüyle
+ * belleğe alınmaz: yalnız sondaki dizini okunur, her görsel kendi dilimiyle sırası gelince açılır
+ * (ice-aktar.js ile aynı yol). Sınırlar açmadan önce uygulanır: en çok PAKET_EN_COK görsel, tek görsel
+ * en çok PAKET_DOSYA_EN_COK bayt (dizindeki açık boyuta göre; açılan sonuç gorseliAl'da yeniden ölçülür).
+ */
 async function gorselleriTopla(dosyalar) {
   const out = [];
   for (const f of dosyalar) {
     if (out.length >= PAKET_EN_COK) break;
     if (/\.zip$/i.test(f.name) || f.type === "application/zip" || f.type === "application/x-zip-compressed") {
-      const veri = new Uint8Array(await f.arrayBuffer());
-      const girdiler = zipGirdileri(veri).filter((g) => paketGorselMi(g.ad) && g.boyut <= PAKET_DOSYA_EN_COK)
+      const girdiler = (await zipDosyaGirdileri(f))
+        .filter((g) => !g.sifreli && !zipGirdisiAtlanir(g) && paketGorselMi(g.ad) && g.boyut <= PAKET_DOSYA_EN_COK)
         .sort((a, b) => a.ad.localeCompare(b.ad, "tr", { numeric: true }));
-      for (const g of girdiler) {
-        if (out.length >= PAKET_EN_COK) break;
-        try { out.push({ blob: new Blob([await zipAc(veri, g)], { type: gorselTuru(g.ad) }), ad: g.ad.split("/").pop() }); }
-        catch (_) { /* bozuk girdi atlanır */ }
+      for (const g of girdiler.slice(0, PAKET_EN_COK - out.length)) {
+        out.push({ al: () => zipGirdiBlob(f, g, gorselTuru(g.ad)), ad: g.ad.split("/").pop() });
       }
     } else if (paketGorselMi(f.name) || /^image\/(png|jpeg|webp|gif)$/.test(f.type)) {
-      out.push({ blob: f, ad: f.name });
+      out.push({ al: async () => f, ad: f.name });
     }
   }
   return out;
@@ -88,7 +91,12 @@ export async function paketIceAktar(sonra) {
     try {
       const ham = await gorselleriTopla(dosyalar);
       if (!ham.length) { birak(); toast("Pakette görsel bulunamadı (PNG, JPG, WEBP, GIF)"); return; }
-      for (const g of ham) { const al = await gorseliAl(g.blob, g.ad); if (al) gorseller.push(al); }
+      for (const g of ham) {
+        let blob = null;
+        try { blob = await g.al(); } catch (_) { /* bozuk girdi atlanır */ }
+        const al = await gorseliAl(blob, g.ad);
+        if (al) gorseller.push(al);
+      }
     } catch (e) {
       birak();
       toast("İçe aktarılamadı: " + e.message);

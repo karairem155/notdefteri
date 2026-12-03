@@ -450,7 +450,12 @@ export function enmlBloklari(enml) {
       if (hash) bloklar.push({ tur: "gorsel", hash: hash.toLowerCase() });
       continue;
     }
-    if (ad === "en-crypt") { if (!kapanis) { re.lastIndex = html.indexOf("</en-crypt>", re.lastIndex) + 11 || html.length; } continue; }
+    // Şifreli bölüm içeriği atlanır. Kendinden kapanan <en-crypt/> atlanacak içerik taşımaz; kapanmamışsa
+    // belgenin sonuna kadar atlanır (indexOf -1 iken lastIndex geriye dönüp sonsuz döngüye girmesin).
+    if (ad === "en-crypt") {
+      if (!kapanis && m[4] !== "/") { const k = html.toLowerCase().indexOf("</en-crypt>", re.lastIndex); re.lastIndex = k < 0 ? html.length : k + 11; }
+      continue;
+    }
     if (ad === "hr") { satiriBitir(false); paragrafiBitir(); bloklar.push({ tur: "cizgi" }); continue; }
     if (ad === "td" || ad === "th") { if (kapanis) hucre = true; else if (hucre && satir.trim()) satir += "\u0001"; continue; }
     if (ad === "style" || ad === "script" || ad === "title" || ad === "head") {

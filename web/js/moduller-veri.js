@@ -117,6 +117,17 @@ export function sunumAdimi(i, yon, adet) {
   return Math.min(adet - 1, Math.max(0, i + (yon < 0 ? -1 : 1)));
 }
 
+/**
+ * Sayfalarla sunumda konum: ekranda `ekranda` sayfa (tek 1, çift 2, dört 4) yan yana durur.
+ * Döner: { ekran (0'dan), toplam, oncekiVar, sonrakiVar }. Son ekrandan sonra "sonraki" yok (sayfa eklenmez).
+ */
+export function sunumEkrani(sayfaDizini, sayfaSayisi, ekranda = 1) {
+  const e = Math.max(1, ekranda | 0);
+  const toplam = Math.max(1, Math.ceil(sayfaSayisi / e));
+  const ekran = Math.max(0, Math.min(toplam - 1, Math.floor(Math.max(0, sayfaDizini) / e)));
+  return { ekran, toplam, oncekiVar: ekran > 0, sonrakiVar: ekran < toplam - 1 };
+}
+
 // ---------- alt sayfalar ----------
 //
 // Alt sayfa defterde sıradan bir sayfa: üst sayfasının hemen arkasında durur, `ustSayfa` alanı üstün
@@ -162,10 +173,28 @@ export function cipler(page) {
   return (page.objects || []).filter((o) => o.kind === "link" && o.altSayfa);
 }
 
-/** Hedefi defterde olmayan çipler (silinmiş alt sayfa). */
-export function kopukCipler(page, pages) {
+/** Kullanıcının taşımadığı çipleri sıraya dizer (biri kalkınca boşluk kalmasın). */
+export function cipleriDiz(page) {
+  cipler(page).forEach((o, i) => {
+    const yer = cipYeri(page, i);
+    // Elle taşınmış çip (kendiliğinden yerinde değil) yerinde kalır.
+    if (o.rect && Math.abs(o.rect.x - yer.x) < 1 && o.rect.w === yer.w && o.rect.h === yer.h) o.rect = yer;
+  });
+}
+
+/**
+ * Hedefi olmayan çipler (silinmiş alt sayfa). Sayfa başka deftere taşınınca bağlantının defteri o deftere
+ * çevrilir (baglantilariYonlendir): `defterId` bu defterse ve çip başka defteri gösteriyorsa hedef orada
+ * aranır (`disVar(defter, sayfa)`; verilmezse çip geçerli sayılır, silinmez).
+ */
+export function kopukCipler(page, pages, { defterId = null, disVar = null } = {}) {
   const ids = new Set(pages.map((p) => p.id));
-  return cipler(page).filter((o) => !o.baglanti || !ids.has(o.baglanti.sayfa));
+  return cipler(page).filter((o) => {
+    const b = o.baglanti;
+    if (!b) return true;
+    if (defterId && b.defter && b.defter !== defterId) return disVar ? !disVar(b.defter, b.sayfa) : false;
+    return !ids.has(b.sayfa);
+  });
 }
 
 // ---------- çıkartma / washi paketleri (settings.cikartmaPaketleri) ----------
@@ -260,6 +289,135 @@ export function daktiloSayfalari(metin, size, olcu, boyut = DAKTILO.boyut) {
 /** Yazı nesnesinin kutusu (kenar boşluğu içinde, sayfa birimi). */
 export function daktiloKutusu(size) {
   return { x: DAKTILO.kenar, y: DAKTILO.kenar, w: size.w - 2 * DAKTILO.kenar, h: size.h - 2 * DAKTILO.kenar };
+}
+
+/** Kısa metin izi (FNV-1a, 32 bit, onaltılık): dizilen parçanın sonradan elle değişip değişmediğini anlamak için. */
+export function daktiloIzi(metin) {
+  let h = 0x811c9dc5;
+  const s = String(metin == null ? "" : metin);
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(16);
+}
+
+/**
+ * Sayfadaki, `belgeId` belgesinin yazı nesnesi. Sayfa `daktilo.nesne` ile kimliği tutar; eski sayfalarda
+ * (kimlik yok) ilk daktilo nesnesi. Sayfa bu belgenin değilse null.
+ */
+export function daktiloNesnesi(page, belgeId) {
+  const d = page && page.daktilo;
+  if (!d || d.belge !== belgeId) return null;
+  const nesneler = page.objects || [];
+  if (d.nesne) return nesneler.find((o) => o.id === d.nesne) || null;
+  return nesneler.find((o) => o.daktilo) || null;
+}
+
+/** Belgenin defterdeki sayfaları, parça sırasıyla. */
+export function daktiloBelgeSayfalari(pages, belgeId) {
+  return (pages || []).filter((p) => p.daktilo && p.daktilo.belge === belgeId)
+    .map((p, i) => ({ p, i })).sort((a, b) => ((a.p.daktilo.parca | 0) - (b.p.daktilo.parca | 0)) || a.i - b.i).map((x) => x.p);
+}
+
+/** Belgenin sayfalardaki yazısı (parçalar alt alta). Belge kaydı kaybolmuşsa metin buradan geri kurulur. */
+export function daktiloSayfalardanMetin(pages, belgeId) {
+  const parcalar = daktiloBelgeSayfalari(pages, belgeId).map((p) => { const o = daktiloNesnesi(p, belgeId); return o ? String(o.text || "") : ""; });
+  while (parcalar.length > 1 && parcalar[parcalar.length - 1] === "") parcalar.pop();
+  return parcalar.join("\n");
+}
+
+/** Sayfalardaki yazı en son dizilenden farklı mı (kilit açılıp elle düzeltilmiş ya da silinmiş)? */
+export function daktiloElleDegisti(pages, belgeId) {
+  return daktiloBelgeSayfalari(pages, belgeId).some((p) => {
+    if (p.daktilo.iz == null) return false;   // eski dizme: iz yok, bilinemez
+    const o = daktiloNesnesi(p, belgeId);
+    return !o || daktiloIzi(o.text) !== p.daktilo.iz;
+  });
+}
+
+// Daktilo sayfasında içerik sayılmayan alanlar (yeni sayfanın kendi alanları). Başka her dolu alan
+// (yorum, yer işareti, alt sayfa bağı, renk, kenar, ...) içerik sayılır: güvenli taraf.
+const DAKTILO_BOS_ALAN = new Set(["id", "paper", "templateAsset", "pdf", "size", "strokes", "objects", "covers", "daktilo"]);
+
+/**
+ * Artan daktilo sayfası silinebilir mi: üzerinde belgenin yazısından başka HİÇBİR şey yoksa ve hiçbir
+ * yer ona bağlı değilse (başka sayfadan bağlantı, alt sayfa, elle bilgi kartı).
+ */
+export function daktiloSayfasiBosMu(page, nb, belgeId) {
+  for (const [k, v] of Object.entries(page)) {
+    if (DAKTILO_BOS_ALAN.has(k)) continue;
+    if (v == null || v === false || v === "" || (Array.isArray(v) && !v.length)) continue;
+    return false;
+  }
+  if (page.pdf || page.templateAsset || (page.paper && page.paper !== "plain")) return false;
+  if ((page.strokes || []).length || (page.covers || []).length) return false;
+  const yazi = daktiloNesnesi(page, belgeId);
+  if ((page.objects || []).some((o) => o !== yazi)) return false;
+  for (const p of (nb && nb.pages) || []) {
+    if (p === page) continue;
+    if (p.ustSayfa === page.id) return false;
+    if ((p.objects || []).some((o) => o.baglanti && o.baglanti.sayfa === page.id)) return false;
+  }
+  const elle = nb && nb.kartlar && nb.kartlar.elle;
+  if (Array.isArray(elle) && elle.some((e) => e && e.pageId === page.id)) return false;
+  return true;
+}
+
+/**
+ * Belgeyi defterin sayfalarına dizer (defteri yerinde değiştirir; store.mutate içinde çağrılır).
+ * Belgenin var olan sayfaları parça sırasıyla yeniden kullanılır, gerekirse sonuncusunun arkasına
+ * (yeni belgede `sonra` sayfasının arkasına) sayfa eklenir. Her sayfada YALNIZ belgenin kendi yazı
+ * nesnesi (sayfadaki `daktilo.nesne` kimliği) değişir; çizimler ve öteki nesneler yerinde kalır.
+ * Artan sayfa yalnız daktilo yazısından başka içeriği yoksa silinir, yoksa yazısı kalkar, sayfa kalır.
+ * `yeniSayfa(size)` boş sayfa, `yeniId()` kimlik verir. Döner: { ilk, degisen: [sayfa kimlikleri] }.
+ */
+export function daktiloDiziUygula(n, belgeId, metin, { sonra = null, olcu, yeniSayfa, yeniId }) {
+  const belgeler = Array.isArray(n.daktiloBelgeleri) ? n.daktiloBelgeleri : (n.daktiloBelgeleri = []);
+  let belge = belgeler.find((b) => b.id === belgeId);
+  if (!belge) { belge = { id: belgeId, metin: "", tarih: Date.now() }; belgeler.push(belge); }
+  belge.metin = metin;
+  belge.tarih = Date.now();
+  const mevcut = daktiloBelgeSayfalari(n.pages, belgeId);
+  const ornek = mevcut[0] || n.pages.find((p) => p.id === sonra) || n.pages[0];
+  const size = { w: ornek.size.w, h: ornek.size.h };
+  const parcalar = daktiloSayfalari(metin, size, olcu);
+  const sonMevcut = mevcut.length ? Math.max(...mevcut.map((p) => n.pages.indexOf(p))) : -1;
+  let konum = sonMevcut >= 0 ? sonMevcut + 1 : (sonra ? n.pages.findIndex((p) => p.id === sonra) + 1 : n.pages.length);
+  if (konum <= 0) konum = n.pages.length;
+  const degisen = [];
+  let ilk = null;
+  parcalar.forEach((yazi, k) => {
+    let page = mevcut[k];
+    if (!page) {
+      page = yeniSayfa(size);
+      page.paper = "plain";
+      n.pages.splice(konum, 0, page);
+      konum++;
+    }
+    const eski = daktiloNesnesi(page, belgeId);
+    page.objects = (page.objects || []).filter((o) => o !== eski);
+    const z = eski ? eski.z : Math.max(0, ...page.objects.map((o) => o.z || 0)) + 1;
+    const nesne = {
+      ...(eski || {}),
+      id: eski ? eski.id : yeniId(),
+      kind: "text", daktilo: true, kilitli: true,
+      rect: daktiloKutusu(page.size), rotation: 0, z,
+      text: yazi, font: DAKTILO.yazi, size: DAKTILO.boyut, color: (eski && eski.color) || "#1C1C1E"
+    };
+    page.objects.push(nesne);
+    page.daktilo = { belge: belgeId, parca: k, nesne: nesne.id, iz: daktiloIzi(yazi) };
+    degisen.push(page.id);
+    if (k === 0) ilk = page.id;
+  });
+  for (const page of mevcut.slice(parcalar.length)) {
+    degisen.push(page.id);
+    if (n.pages.length > 1 && daktiloSayfasiBosMu(page, n, belgeId)) {
+      n.pages.splice(n.pages.indexOf(page), 1);
+    } else {
+      const eski = daktiloNesnesi(page, belgeId);
+      page.objects = (page.objects || []).filter((o) => o !== eski);
+      delete page.daktilo;
+    }
+  }
+  return { ilk, degisen };
 }
 
 // ---------- PDF ----------

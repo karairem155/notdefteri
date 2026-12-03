@@ -61,6 +61,10 @@ export function cizgiAyari(ayar) {
 export function sayfaKopyasi(page, uid, { hedefDefter = null } = {}) {
   const kopya = structuredClone(page);
   kopya.id = uid();
+  // Daktilo işareti kopyaya geçmez: kopya sıradan bir sayfa (yazısı kalır), belgenin yeniden dizmesi
+  // onu kendi sayfası sanıp ezmesin.
+  delete kopya.daktilo;
+  for (const o of kopya.objects || []) delete o.daktilo;
   const gruplar = new Map();
   const nesneler = new Map();   // eski nesne kimliği -> yeni
   for (const s of kopya.strokes || []) s.id = uid();
@@ -144,6 +148,25 @@ export function baglantilariYonlendir(notebook, kaynakDefter, hedefDefter, sayfa
       const b = o.baglanti;
       if (b && b.tur === "sayfa" && b.defter === kaynakDefter && b.sayfa === sayfaId) { b.defter = hedefDefter; sayi++; }
     }
+  }
+  return sayi;
+}
+
+/**
+ * Sayfa silinirken (store.deletePage) alt sayfa bağının (altsayfa.js) artıkları: silinen sayfanın
+ * çocuklarındaki `ustSayfa` ve öteki sayfalarda ona giden alt/üst çipleri (link nesnesi, `altSayfa`
+ * işaretli, bu defterde) kalkar. Kalan çipler yeniden dizilmez (Alt Sayfalar penceresi dizer).
+ * Değişen sayfa sayısı döner.
+ */
+export function silinenSayfaBaglariniTemizle(pages, silinenId, defterId) {
+  let sayi = 0;
+  for (const p of pages || []) {
+    let degisti = false;
+    if (p.ustSayfa === silinenId) { delete p.ustSayfa; degisti = true; }
+    const objeler = p.objects || [];
+    const kalan = objeler.filter((o) => !(o && o.kind === "link" && o.altSayfa && o.baglanti && o.baglanti.sayfa === silinenId && (!o.baglanti.defter || o.baglanti.defter === defterId)));
+    if (kalan.length !== objeler.length) { p.objects = kalan; degisti = true; }
+    if (degisti) sayi++;
   }
   return sayi;
 }

@@ -10,19 +10,20 @@
   position: absolute; width: 30px; height: 36px; margin: 0; padding: 0; border: 0; background: none; cursor: pointer;
   pointer-events: auto; touch-action: none; -webkit-tap-highlight-color: transparent;
   transform-origin: 50% 100%; transform: translate(-50%, -100%) scale(calc(1 / var(--sahne-olcek, 1)));
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.25));
 }
+/* Gölge yerine ince koyu halka: filter: drop-shadow Safari'de taşınan/ölçeklenen öğede iz bırakabiliyor. */
 .yorum-igne::before {   /* balon + aşağı uç */
   content: ""; position: absolute; left: 1px; top: 1px; width: 28px; height: 28px; border-radius: 50% 50% 50% 4px;
-  transform: rotate(-45deg); transform-origin: 50% 50%; background: #ff9f0a; box-shadow: inset 0 0 0 2px #ffffff;
+  transform: rotate(-45deg); transform-origin: 50% 50%; background: #ff9f0a; box-shadow: inset 0 0 0 2px #ffffff, 0 0 0 1px rgba(0, 0, 0, 0.22);
 }
 .yorum-igne::after { content: ""; position: absolute; inset: -8px; }   /* parmak için geniş dokunma alanı */
 .yorum-igne-ic { position: absolute; left: 0; top: 1px; width: 30px; height: 28px; display: grid; place-items: center; color: #fff; font: 700 13px/1 -apple-system, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 .yorum-igne.cozuldu { opacity: 0.7; }
 .yorum-igne.cozuldu::before { background: #34c759; }
-.yorum-igne.suruklen { opacity: 0.85; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.3)); }
+.yorum-igne.suruklen { opacity: 0.85; }
+.yorum-igne.suruklen::before { box-shadow: inset 0 0 0 2px #ffffff, 0 0 0 1px rgba(0, 0, 0, 0.22), 0 0 0 5px rgba(0, 0, 0, 0.12); }
 .yorum-igne.parla::before { animation: yorum-parla 0.5s ease-in-out 3; }
-@keyframes yorum-parla { 50% { box-shadow: inset 0 0 0 2px #ffffff, 0 0 0 8px rgba(255, 159, 10, 0.35); } }
+@keyframes yorum-parla { 50% { box-shadow: inset 0 0 0 2px #ffffff, 0 0 0 1px rgba(0, 0, 0, 0.22), 0 0 0 8px rgba(255, 159, 10, 0.35); } }
 @media (prefers-reduced-motion: reduce) { .yorum-igne.parla::before { animation: none; box-shadow: inset 0 0 0 2px #fff, 0 0 0 6px rgba(255, 159, 10, 0.35); } }
 
 /* Yorum ekleme kipi: sayfanın üstünde dokunuşu yakalayan saydam örtü + üstte ipucu kapsülü. */

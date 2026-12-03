@@ -75,6 +75,16 @@ const gl = M.gorunumListesi(defter);
 dene("görünüm listesi: sayfa no ve kayıp sayfa", gl[0].sayfaNo === 3 && !gl[0].kayip && gl[1].kayip);
 dene("görünümü olmayan defter boş liste", M.gorunumListesi({ pages: [] }).length === 0);
 dene("sunum adımı sınırda durur", M.sunumAdimi(0, -1, 3) === 0 && M.sunumAdimi(2, 1, 3) === 2 && M.sunumAdimi(1, 1, 3) === 2 && M.sunumAdimi(0, 1, 0) === -1);
+{
+  const e1 = M.sunumEkrani(4, 6, 2), e2 = M.sunumEkrani(4, 5, 4), e3 = M.sunumEkrani(2, 6, 2), e4 = M.sunumEkrani(5, 6, 1);
+  dene("sunum ekranı: çift sayfada son çift (5-6) sonraki yok", e1.ekran === 2 && e1.toplam === 3 && !e1.sonrakiVar && e1.oncekiVar);
+  dene("sunum ekranı: dört sayfada 5 sayfa = 2 ekran, sonda sonraki yok", e2.ekran === 1 && e2.toplam === 2 && !e2.sonrakiVar);
+  dene("sunum ekranı: ortada iki yön de var; tekte son sayfa sınır", e3.sonrakiVar && e3.oncekiVar && !e4.sonrakiVar && e4.toplam === 6);
+  const gsrc = fs.readFileSync(path.join(kok, "web", "js", "gorunumler.js"), "utf8");
+  dene("sunum sayfa eklemeden çevirir, odak kipini eski hâline döndürür", gsrc.includes("{ ekleme: false }") && gsrc.includes("if (!odaktaydi) ctx.odak(false)") && !/ctx\.odak\(false\);/.test(gsrc.replace("if (!odaktaydi) ctx.odak(false);", "")));
+  const esrc = fs.readFileSync(path.join(kok, "web", "js", "editor.js"), "utf8");
+  dene("editör: movePage ekleme seçeneği iki yolda da ensureNextPage'i atlıyor", /function movePage\(offset, \{ ekleme = true \} = \{\}\)/.test(esrc) && esrc.includes("if (ekleme) ensureNextPage(offset);") && esrc.includes("if (!yetisti && ekleme) ensureNextPage(offset);"));
+}
 
 // ---------- alt sayfalar ----------
 const pp = [{ id: "a" }, { id: "b", ustSayfa: "a" }, { id: "c", ustSayfa: "b" }, { id: "d" }, { id: "e", ustSayfa: "a" }];
@@ -93,6 +103,16 @@ dene("dar sayfada çip sığar", M.cipYeri({ size: { w: 100, h: 100 } }, 0).x >=
 cs.objects = [{ id: "o1", kind: "link", altSayfa: "alt", baglanti: { tur: "sayfa", sayfa: "b" } }, { id: "o2", kind: "link", altSayfa: "alt", baglanti: { tur: "sayfa", sayfa: "silindi" } }, { id: "o3", kind: "link", baglanti: { tur: "sayfa", sayfa: "silindi" } }];
 dene("çipler yalnız altSayfa işaretli bağlantılar", M.cipler(cs).length === 2);
 dene("kopuk çip yalnız silinmiş hedefli", M.kopukCipler(cs, pp).map((o) => o.id).join() === "o2");
+{
+  // Alt sayfa başka deftere taşındı: üstteki çipin bağlantısı o deftere çevrilmiş (baglantilariYonlendir).
+  const ust = { id: "u", size: { w: 595, h: 842 }, objects: [
+    { id: "t1", kind: "link", altSayfa: "alt", baglanti: { tur: "sayfa", defter: "nB", sayfa: "tasinan" } },
+    { id: "t2", kind: "link", altSayfa: "alt", baglanti: { tur: "sayfa", defter: "nB", sayfa: "orada-yok" } },
+    { id: "t3", kind: "link", altSayfa: "alt", baglanti: { tur: "sayfa", defter: "nA", sayfa: "silindi" } }] };
+  const disVar = (d, s) => d === "nB" && s === "tasinan";
+  dene("başka deftere taşınmış geçerli çip kopuk sayılmaz; gerçekten olmayan hedefler kopuk", M.kopukCipler(ust, [ust], { defterId: "nA", disVar }).map((o) => o.id).join() === "t2,t3");
+  dene("dış defter denetimi verilmezse başka defterin çipi silinmez", M.kopukCipler(ust, [ust], { defterId: "nA" }).map((o) => o.id).join() === "t3");
+}
 
 // ---------- paketler ----------
 dene("paket görseli: png/jpg/webp/gif", ["a.png", "b/C.JPG", "x.jpeg", "y.webp", "z.gif"].every(M.paketGorselMi));
@@ -101,6 +121,17 @@ dene("tür", M.gorselTuru("A.JPG") === "image/jpeg" && M.gorselTuru("a.webp") ==
 dene("paket adı zip'ten", M.paketAdi("C:\\indir\\cicek_paketi-2026.zip") === "cicek paketi 2026");
 const pk = M.paketleriOku([{ id: "1", ad: "A", tur: "washi", gorseller: [{ asset: "x", w: 1, h: 1 }, null, { w: 2 }] }, null, { ad: "kimliksiz" }, { id: "2", gorseller: [] }]);
 dene("bozuk paket kayıtları atılır", pk.length === 2 && pk[0].gorseller.length === 1 && pk[0].tur === "washi" && pk[1].tur === "cikartma");
+{
+  const psrc = fs.readFileSync(path.join(kok, "web", "js", "paketler.js"), "utf8");
+  dene("paket zip'i dilimli okunuyor (arrayBuffer yok), sınırlar açmadan önce", psrc.includes("zipDosyaGirdileri(f)") && psrc.includes("zipGirdiBlob(f, g") && !psrc.includes("arrayBuffer()") && /g\.boyut <= PAKET_DOSYA_EN_COK/.test(psrc) && psrc.includes("slice(0, PAKET_EN_COK - out.length)"));
+  const isrc = fs.readFileSync(path.join(kok, "web", "js", "ice-aktar.js"), "utf8");
+  dene("içe aktarma Durdur: yarım kalan geri sarılıp tamamlananlar yazılıyor", isrc.includes("hedef.varliklar.splice(k.varlik)") && isrc.includes("hedef.pages.length = Math.min(hedef.pages.length, k.sayfa)") && /iptal: true/.test(isrc) && !isrc.includes("\"Durduruldu: yarım kalan dosya eklenmedi.\""));
+  const xsrc = fs.readFileSync(path.join(kok, "web", "js", "export.js"), "utf8");
+  const olcekKod = xsrc.slice(xsrc.indexOf("export function vektorGorselOlcegi"), xsrc.indexOf("}", xsrc.indexOf("return resimli")) + 1);
+  const vektorGorselOlcegi = new Function(olcekKod.replace("export ", "") + "\nreturn vektorGorselOlcegi;")();
+  dene("keskin PDF Standart: resim katmanı 1 (resimli sayfada 1,5), Yüksek 2,5, En Yüksek 3", vektorGorselOlcegi({ objects: [] }, 1) === 1 && vektorGorselOlcegi({ pdf: { asset: "a" } }, 1) === 1.5 && vektorGorselOlcegi({ objects: [{ asset: "f" }] }, 1) === 1.5 && vektorGorselOlcegi({}, 2) === 2.5 && vektorGorselOlcegi({}, 3) === 3);
+  dene("dışa aktarma: varsayılan PDF türü görüntü, teknik terim yok", /disaPdfTuru: "goruntu"/.test(fs.readFileSync(path.join(kok, "web", "js", "store.js"), "utf8")) && xsrc.includes('=== "vektor" ? "vektor" : "goruntu"') && !/küçük dosya\)|yol olarak|görüntü katmanını|"Vektör/.test(xsrc));
+}
 
 // store.js: ayar anahtarları DEFAULT_SETTINGS'te ve temizlik paketleri sayıyor (load() yalnız oradakileri okur).
 const storeSrc = fs.readFileSync(path.join(kok, "web", "js", "store.js"), "utf8");
@@ -165,6 +196,66 @@ dene("her sayfa en çok sığan satır kadar", ds.every((s) => s.split("\n").len
 dene("boş metin tek boş sayfa; sondaki boş satırlar sayfa açmaz", M.daktiloSayfalari("", { w: 595, h: 842 }, tek).length === 1 && M.daktiloSayfalari("a" + "\n".repeat(200), { w: 595, h: 842 }, tek).length === 1);
 const dkk = M.daktiloKutusu({ w: 595, h: 842 });
 dene("yazı kutusu kenar boşluğu içinde", dkk.x === 48 && dkk.y === 48 && dkk.w === 499 && dkk.h === 746);
+
+// daktilo dizme (daktiloDiziUygula): artan sayfa yalnız daktilodan başka içeriği yoksa silinir.
+{
+  let sayac = 0;
+  const yeniId = () => "id" + (++sayac);
+  const yeniSayfa = (size) => ({ id: yeniId(), paper: "ruled", templateAsset: null, pdf: null, size: { ...size }, strokes: [], objects: [], covers: [] });
+  const A4 = { w: 595, h: 842 };
+  const secenek = { olcu: tek, yeniSayfa, yeniId };
+  const nb = { id: "nD", pages: [{ id: "bas", paper: "ruled", size: A4, strokes: [], objects: [], covers: [] }] };
+  const satirlar = (k) => Array.from({ length: k }, (_, i) => "satır " + (i + 1)).join("\n");
+  const d1 = M.daktiloDiziUygula(nb, "B", satirlar(dk.satir * 6), { ...secenek, sonra: "bas" });
+  const bs = () => M.daktiloBelgeSayfalari(nb.pages, "B");
+  dene("dizme: 6 sayfa, ilk sayfa döner", bs().length === 6 && d1.ilk === bs()[0].id && nb.pages[1].id === d1.ilk);
+  dene("sayfa nesne kimliği ve iz taşıyor", bs().every((p) => { const o = M.daktiloNesnesi(p, "B"); return o && p.daktilo.nesne === o.id && p.daktilo.iz === M.daktiloIzi(o.text); }));
+  const [s2, s3, s4, s5, s6] = bs().slice(1);
+  s2.yorumlar = [{ id: "y", x: 1, y: 1, metin: "not" }];
+  s3.sekme = { tur: 2, ad: "Yer" };
+  s4.objects.push({ id: "foto", kind: "photo", asset: "a", rect: { x: 0, y: 0, w: 10, h: 10 } });
+  nb.pages[0].objects.push({ id: "bag", kind: "link", rect: { x: 0, y: 0, w: 1, h: 1 }, baglanti: { tur: "sayfa", defter: "nD", sayfa: s5.id } });
+  const s6Id = s6.id, s2Id = s2.id;
+  const once = nb.pages.length;
+  const d2 = M.daktiloDiziUygula(nb, "B", "kısa", secenek);
+  dene("yeniden dizme: tek parça kaldı", bs().length === 1 && M.daktiloNesnesi(bs()[0], "B").text === "kısa");
+  dene("yorumlu, yer işaretli, fotoğraflı, bağlantı hedefi sayfalar silinmedi", [s2, s3, s4, s5].every((p) => nb.pages.includes(p)) && !s2.daktilo && !s2.objects.some((o) => o.daktilo));
+  dene("yalnız daktilo yazısı olan artan sayfa silindi", !nb.pages.some((p) => p.id === s6Id) && nb.pages.length === once - 1);
+  dene("değişen sayfalar listelendi (Geri Al temizliği için)", d2.degisen.includes(s2Id) && d2.degisen.includes(s6Id) && d2.degisen.includes(bs()[0].id));
+  dene("fotoğraf yerinde kaldı", s4.objects.some((o) => o.id === "foto"));
+  // Kopya daktilo nesnesi (işaret silinmeden yapıştırılmış eski veri) ezilmez: yalnız kimliği eşleşen değişir.
+  const bp = bs()[0];
+  bp.objects.push({ id: "kopya", kind: "text", daktilo: true, text: "elle kopya", rect: { x: 0, y: 0, w: 1, h: 1 } });
+  M.daktiloDiziUygula(nb, "B", "yeni metin", secenek);
+  dene("aynı sayfadaki başka daktilo nesnesi dokunulmadan kaldı", bp.objects.find((o) => o.id === "kopya").text === "elle kopya" && M.daktiloNesnesi(bp, "B").text === "yeni metin");
+  dene("elle değişiklik yok → uyarı yok", M.daktiloElleDegisti(nb.pages, "B") === false);
+  M.daktiloNesnesi(bp, "B").text = "yeni metin (düzeltildi)";
+  dene("kilit açılıp metin değişti → fark edilir", M.daktiloElleDegisti(nb.pages, "B") === true);
+  dene("metin sayfalardan geri kurulur", M.daktiloSayfalardanMetin(nb.pages, "B") === "yeni metin (düzeltildi)");
+  // Belge kaydı yok (sayfa başka deftere taşındı): metin sayfalardan, parça sırasıyla.
+  const tasinan = [{ id: "t2", daktilo: { belge: "X", parca: 1, nesne: "o2" }, objects: [{ id: "o2", daktilo: true, text: "iki" }] }, { id: "t1", daktilo: { belge: "X", parca: 0, nesne: "o1" }, objects: [{ id: "o1", daktilo: true, text: "bir" }] }];
+  dene("taşınan belge: sayfalardan sırayla geri kuruldu", M.daktiloSayfalardanMetin(tasinan, "X") === "bir\niki");
+  const eskiSayfa = { id: "e", daktilo: { belge: "Y", parca: 0 }, objects: [{ id: "x", kind: "text", daktilo: true, text: "eski" }] };
+  dene("eski dizme (nesne kimliği/iz yok): ilk daktilo nesnesi, değişti sayılmaz", M.daktiloNesnesi(eskiSayfa, "Y").id === "x" && M.daktiloElleDegisti([eskiSayfa], "Y") === false);
+  dene("boşluk ölçütü: bilinmeyen dolu alan içerik sayılır", !M.daktiloSayfasiBosMu({ id: "q", paper: "plain", size: A4, strokes: [], objects: [], covers: [], kenar: { sol: 10 } }, { pages: [] }, "B")
+    && M.daktiloSayfasiBosMu({ id: "q", paper: "plain", size: A4, strokes: [], objects: [], covers: [], yorumlar: [] }, { pages: [] }, "B"));
+  dene("alt sayfası ya da elle kartı olan sayfa boş sayılmaz", !M.daktiloSayfasiBosMu({ id: "q", paper: "plain", size: A4, objects: [] }, { pages: [{ id: "c", ustSayfa: "q" }] }, "B")
+    && !M.daktiloSayfasiBosMu({ id: "q", paper: "plain", size: A4, objects: [] }, { pages: [], kartlar: { elle: [{ id: "k", pageId: "q" }] } }, "B"));
+}
+
+// Kopyalarda daktilo işareti kalmaz (sayfa kopyası ve nesne kopyaları).
+{
+  const S = await yukle("sayfaislem.js");
+  let k = 0;
+  const kopya = S.sayfaKopyasi({ id: "p", daktilo: { belge: "B", parca: 0, nesne: "o" }, strokes: [], objects: [{ id: "o", kind: "text", daktilo: true, kilitli: true, text: "a" }], covers: [] }, () => "k" + (++k));
+  dene("sayfa kopyası: sayfa ve nesne daktilo işareti silindi, yazı kaldı", !("daktilo" in kopya) && !("daktilo" in kopya.objects[0]) && kopya.objects[0].text === "a");
+  const ed = fs.readFileSync(path.join(kok, "web", "js", "editor.js"), "utf8");
+  const kilitSilen = ed.match(/delete c\.kilitli;[^\n]*/g) || [];
+  dene("editör nesne kopyaları (3 yer) daktilo işaretini siliyor", kilitSilen.length === 3 && kilitSilen.every((s) => s.includes("delete c.daktilo")));
+  const silinen = [{ id: "u", objects: [{ id: "c1", kind: "link", altSayfa: "alt", baglanti: { tur: "sayfa", defter: "n", sayfa: "x" } }, { id: "c2", kind: "link", altSayfa: "alt", baglanti: { tur: "sayfa", defter: "baska", sayfa: "x" } }] }, { id: "c", ustSayfa: "x", objects: [{ id: "c3", kind: "link", altSayfa: "ust", baglanti: { tur: "sayfa", defter: "n", sayfa: "x" } }] }];
+  dene("sayfa silinince: çocuğun ustSayfa'sı ve bu defterdeki çipler kalkar, başka defterin çipi kalır", S.silinenSayfaBaglariniTemizle(silinen, "x", "n") === 2 && !("ustSayfa" in silinen[1]) && !silinen[1].objects.length && silinen[0].objects.map((o) => o.id).join() === "c2");
+  dene("store.deletePage alt sayfa bağlarını temizliyor", /deletePage\(notebookId, pageId\) \{[\s\S]{0,400}silinenSayfaBaglariniTemizle\(n\.pages, pageId, n\.id\)/.test(fs.readFileSync(path.join(kok, "web", "js", "store.js"), "utf8")));
+}
 
 // ---------- PDF metni ----------
 dene("PDF UTF-16 metin: BOM + Türkçe", M.pdfUnicode("Ağ") === "<FEFF0041011F>");

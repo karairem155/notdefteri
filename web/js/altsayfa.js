@@ -14,7 +14,7 @@
 import { store, uid, newPage, applyTemplate, templateOf } from "./store.js";
 import { h, svgIcon, toast, confirmDialog } from "./ui.js";
 import { levhaAc, mdlGrup, mdlBolum } from "./levha.js";
-import { altSayfaKonumu, altSayfalar, cipYeri, cipler, kopukCipler } from "./moduller-veri.js";
+import { altSayfaKonumu, altSayfalar, cipYeri, cipler, cipleriDiz, kopukCipler } from "./moduller-veri.js";
 
 const defter = (ctx) => store.notebook(ctx.notebookId);
 
@@ -61,30 +61,27 @@ export function altSayfaBaginiCoz(notebookId, altId) {
   });
 }
 
-/** Silinmiş sayfalara giden çipleri ve sahipsiz `ustSayfa` alanlarını temizler; değiştiyse true. */
+/**
+ * Gerçekten var olmayan sayfalara giden çipleri ve sahipsiz `ustSayfa` alanlarını temizler; değiştiyse true.
+ * Başka deftere taşınmış sayfaya giden çip (bağlantısı o defteri gösterir) o defterde aranır; sayfa
+ * oradaysa çip kalır (çöpteki defter de sayılır: geri getirilebilir).
+ */
 export function altSayfaTemizle(notebookId) {
   const n = store.notebook(notebookId);
   if (!n) return false;
   const ids = new Set(n.pages.map((p) => p.id));
-  const kirli = n.pages.some((p) => kopukCipler(p, n.pages).length || (p.ustSayfa && !ids.has(p.ustSayfa)));
+  const disVar = (defterId, sayfaId) => { const d = store.notebook(defterId); return !!d && (!Array.isArray(d.pages) || d.pages.some((p) => p.id === sayfaId)); };
+  const secenek = { defterId: n.id, disVar };
+  const kirli = n.pages.some((p) => kopukCipler(p, n.pages, secenek).length || (p.ustSayfa && !ids.has(p.ustSayfa)));
   if (!kirli) return false;
   store.mutate(notebookId, (d) => {
     for (const p of d.pages) {
-      const kopuk = new Set(kopukCipler(p, d.pages).map((o) => o.id));
+      const kopuk = new Set(kopukCipler(p, d.pages, secenek).map((o) => o.id));
       if (kopuk.size) { p.objects = p.objects.filter((o) => !kopuk.has(o.id)); cipleriDiz(p); }
       if (p.ustSayfa && !ids.has(p.ustSayfa)) delete p.ustSayfa;
     }
   });
   return true;
-}
-
-/** Kullanıcının taşımadığı çipleri sıraya dizer (biri kalkınca boşluk kalmasın). */
-function cipleriDiz(page) {
-  cipler(page).forEach((o, i) => {
-    const yer = cipYeri(page, i);
-    // Elle taşınmış çip (kendiliğinden yerinde değil) yerinde kalır.
-    if (Math.abs(o.rect.x - yer.x) < 1 && o.rect.w === yer.w && o.rect.h === yer.h) o.rect = yer;
-  });
 }
 
 export function altSayfalarAc(ctx) {

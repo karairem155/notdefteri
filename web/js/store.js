@@ -2,7 +2,7 @@
 // her sayfa kendi şablonunu, boyutunu, çizimini, nesnelerini ve örtülerini taşır.
 import { db } from "./db.js";
 import { surumAl, surumVarliklari, surumleriSil } from "./surum.js";
-import { cizgiAyari, sayfaKopyasi, baglantilariYonlendir, kenarUygula, kenarUygulanabilir, kenarAyni, kartVerisiniTasi } from "./sayfaislem.js";
+import { cizgiAyari, sayfaKopyasi, baglantilariYonlendir, kenarUygula, kenarUygulanabilir, kenarAyni, kartVerisiniTasi, silinenSayfaBaglariniTemizle } from "./sayfaislem.js";
 import { planlayiciSayfalari } from "./planlayici.js";
 
 export const A4 = { w: 595, h: 842 };
@@ -202,7 +202,10 @@ const DEFAULT_SETTINGS = {
   paletteSeeded: false,      // alt bar paleti favori kalem renkleriyle bir kez dolduruldu mu
   yazdirmaKagidi: "A4",      // yazdırma kâğıdı
   disaOrtuler: false,        // dışa aktarma/yazdırmada ezber örtüleri de basılsın mı
-  disaPdfTuru: "vektor",     // Dışa Aktar > PDF: "vektor" (çizgiler yol olarak) | "goruntu" (sayfa başına resim)
+  // Dışa Aktar > PDF: "goruntu" (sayfa başına resim) | "vektor" (çizgiler yol olarak). Varsayılan görüntü:
+  // vektör iPad'de büyük defterle denenmeden varsayılan olmayacak. Ayar anahtar anahtar saklandığı için
+  // daha önce "vektor" seçen kullanıcıda seçimi kalır.
+  disaPdfTuru: "goruntu",
   gorunum: "acik",           // arayüz: "acik" | "koyu" | "sistem" (prefers-color-scheme)
   koyuSayfa: false,          // koyu görünümde açık kâğıtlar koyu, koyu mürekkep açık gösterilsin (yalnız ekranda)
   benchCollapsed: false,     // alt tezgahın kalem sırası gizli mi
@@ -603,6 +606,8 @@ class Store extends EventTarget {
     if (!notebook || notebook.pages.length <= 1) return false;
     this.mutate(notebookId, (n) => {
       n.pages = n.pages.filter((p) => p.id !== pageId);
+      // Alt sayfa bağı (altsayfa.js): çocuklardaki `ustSayfa` ve silinen sayfaya giden çipler kalkar.
+      silinenSayfaBaglariniTemizle(n.pages, pageId, n.id);
     });
     this.removeUnreferencedAssets();
     return true;

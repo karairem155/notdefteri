@@ -17,7 +17,7 @@
 import { store, uid } from "./store.js";
 import { h, svgIcon, toast, actionSheet, promptDialog, confirmDialog } from "./ui.js";
 import { levhaAc, mdlGrup, mdlBolum } from "./levha.js";
-import { gorunumKaydi, gorunumListesi, gorunumZoom, sunumAdimi } from "./moduller-veri.js";
+import { gorunumKaydi, gorunumListesi, gorunumZoom, sunumAdimi, sunumEkrani } from "./moduller-veri.js";
 
 const defter = (ctx) => store.notebook(ctx.notebookId);
 const sayfaYiginlari = () => [...document.querySelectorAll(".spread-stage .page-stack")].filter((s) => !s.classList.contains("static"));
@@ -150,6 +150,7 @@ export function sunumBaslat(ctx, kip = "sayfa") {
   if (kip === "gorunum" && !gorunumler.length) { toast("Kayıtlı görünüm yok"); return; }
   let i = 0;
   const lazerKapat = ctx.lazerAc();
+  const odaktaydi = ctx.ekran.classList.contains("odak");   // sunum bitince eski hâline döner
   ctx.odak(true);
   ctx.ekran.classList.add("sunum");
   const tamEkran = document.documentElement;
@@ -167,20 +168,22 @@ export function sunumBaslat(ctx, kip = "sayfa") {
     const d = defter(ctx);
     if (!d) return;
     if (kip === "gorunum") { sayac.textContent = `${i + 1} / ${gorunumler.length}`; geri.disabled = i === 0; ileri.disabled = i === gorunumler.length - 1; return; }
-    const k = d.pages.findIndex((p) => p.id === ctx.seciliSayfa());
-    sayac.textContent = `${k + 1} / ${d.pages.length}`;
-    geri.disabled = k <= 0;
-    ileri.disabled = k >= d.pages.length - 1;
+    const e = konum(d);
+    sayac.textContent = `${e.ekran + 1} / ${e.toplam}`;
+    geri.disabled = !e.oncekiVar;
+    ileri.disabled = !e.sonrakiVar;
   };
+  // Çift sayfada iki, dört sayfada dört sayfa bir ekran: sınır ve sayaç ekrana göre.
+  const konum = (d) => sunumEkrani(d.pages.findIndex((p) => p.id === ctx.seciliSayfa()), d.pages.length, ctx.ekranSayfa ? ctx.ekranSayfa() : 1);
   function adim(yon) {
     if (kip === "gorunum") {
       const j = sunumAdimi(i, yon, gorunumler.length);
       if (j !== i) { i = j; gorunumeGit(ctx, gorunumler[i]); }
     } else {
       const d = defter(ctx);
-      const k = d ? d.pages.findIndex((p) => p.id === ctx.seciliSayfa()) : -1;
-      // Sunumda son sayfadan sonra yeni sayfa açılmasın.
-      if (d && sunumAdimi(k, yon, d.pages.length) !== k) ctx.sayfaDegistir(yon < 0 ? -1 : 1);
+      const e = d ? konum(d) : null;
+      // Sunum hiçbir görünümde sayfa eklemez: sınırda durur, editöre de "ekleme" denir.
+      if (e && (yon < 0 ? e.oncekiVar : e.sonrakiVar)) ctx.sayfaDegistir(yon < 0 ? -1 : 1, { ekleme: false });
     }
     setTimeout(yaz, 30);
   }
@@ -211,7 +214,7 @@ export function sunumBaslat(ctx, kip = "sayfa") {
     clearInterval(tazele);
     kapsul.remove();
     ctx.ekran.classList.remove("sunum");
-    ctx.odak(false);
+    if (!odaktaydi) ctx.odak(false);
     lazerKapat();
     try {
       if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
